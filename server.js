@@ -8,7 +8,7 @@ const { ipKeyGenerator } = rateLimit;
 require('dotenv').config();
 
 const { pool, initPromise } = require('./database');
-const { login, verificarToken } = require('./auth');
+const { login, verificarToken, esSuperAdmin } = require('./auth');
 const { construirWorkbookInventario } = require('./excelInventario');
 const { construirWorkbookGastos } = require('./excelGastos');
 const { construirWorkbookBajas } = require('./excelBajas');
@@ -1342,6 +1342,9 @@ app.delete('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
     error500(res, err);
   }
 });
+
+// ── Correos corporativos (personas, cuentas, claves cifradas, importación) ──
+app.use('/api/correos', require('./correos')({ pool, error500, esSuperAdmin }));
 
 // ── Servir frontend compilado (producción) ────────────────────────────────────
 const DIST = path.join(__dirname, 'frontend', 'dist');

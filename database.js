@@ -317,6 +317,167 @@ async function initSchema() {
   }
   if (equiposDeBaja.length > 0) console.log(`Migrados ${equiposDeBaja.length} equipo(s) desde el estado "De baja" a la sección Bajas.`);
 
+  // ── Correos corporativos ──────────────────────────────────────────────
+  // Una persona (con su área, equipo/mesa y jerarquía) puede tener varias
+  // cuentas de correo, cada una de un servicio (dominio/proveedor) y una
+  // oficina. Las oficinas son propias de este módulo: hay oficinas fuera de
+  // los edificios del inventario; se pueden vincular a un edificio.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_oficinas (
+      id          SERIAL PRIMARY KEY,
+      nombre      TEXT NOT NULL UNIQUE,
+      edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL,
+      created_at  TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_servicios (
+      id         SERIAL PRIMARY KEY,
+      nombre     TEXT NOT NULL,
+      dominio    TEXT NOT NULL UNIQUE,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_personas (
+      id         SERIAL PRIMARY KEY,
+      orden      INTEGER NOT NULL DEFAULT 0,
+      nombre     TEXT NOT NULL,
+      area       TEXT NOT NULL DEFAULT '',
+      equipo     TEXT NOT NULL DEFAULT '',
+      jerarquia  TEXT NOT NULL DEFAULT 'Agente',
+      nota       TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE correo_personas DROP CONSTRAINT IF EXISTS correo_personas_jerarquia_check`);
+  await pool.query(`ALTER TABLE correo_personas ADD CONSTRAINT correo_personas_jerarquia_check CHECK (jerarquia IN ('Head','Responsable de área','Team Leader','Agente'))`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_cuentas (
+      id                SERIAL PRIMARY KEY,
+      persona_id        INTEGER NOT NULL REFERENCES correo_personas(id) ON DELETE CASCADE,
+      servicio_id       INTEGER REFERENCES correo_servicios(id) ON DELETE SET NULL,
+      oficina_id        INTEGER REFERENCES correo_oficinas(id) ON DELETE SET NULL,
+      direccion         TEXT,
+      estado            TEXT NOT NULL DEFAULT 'Pendiente',
+      rol_servicio      TEXT NOT NULL DEFAULT '',
+      ultimo_acceso     TEXT NOT NULL DEFAULT '',
+      clave_cifrada     TEXT,
+      clave_actualizada TIMESTAMPTZ,
+      created_at        TIMESTAMPTZ DEFAULT NOW(),
+      updated_at        TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE correo_cuentas DROP CONSTRAINT IF EXISTS correo_cuentas_estado_check`);
+  await pool.query(`ALTER TABLE correo_cuentas ADD CONSTRAINT correo_cuentas_estado_check CHECK (estado IN ('Pendiente','Solicitado','Creado','Activo','Suspendido','Dado de baja'))`);
+  // Una dirección no puede repetirse (sin distinguir mayúsculas); vacía sí.
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_cuentas_direccion_unique ON correo_cuentas (LOWER(direccion)) WHERE direccion IS NOT NULL AND direccion != ''`);
+  // Historial: quién cambió qué. Ver una clave también queda registrado.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_historial (
+      id             SERIAL PRIMARY KEY,
+      persona_id     INTEGER REFERENCES correo_personas(id) ON DELETE SET NULL,
+      cuenta_id      INTEGER,
+      persona_nombre TEXT NOT NULL DEFAULT '',
+      usuario_id     INTEGER,
+      usuario_nombre TEXT NOT NULL DEFAULT '',
+      campo          TEXT NOT NULL,
+      valor_ant      TEXT NOT NULL DEFAULT '',
+      valor_nuevo    TEXT NOT NULL DEFAULT '',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  // Fase 2 de Correos: la estructura es Oficina → Área → Equipo → Persona, así
+  // que la oficina es de la persona (no de cada correo). Cada servicio es un
+  // proveedor (Google Workspace, Zoho…) con dominio y país, y las reglas
+  // dicen qué proveedor corresponde a cada jerarquía.
+  await pool.query(`ALTER TABLE correo_oficinas ADD COLUMN IF NOT EXISTS pais TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS pais TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS proveedor TEXT NOT NULL DEFAULT 'Otro'`);
+  await pool.query(`ALTER TABLE correo_servicios DROP CONSTRAINT IF EXISTS correo_servicios_proveedor_check`);
+  await pool.query(`ALTER TABLE correo_servicios ADD CONSTRAINT correo_servicios_proveedor_check CHECK (proveedor IN ('Google Workspace','Zoho','Otro'))`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS oficina_id INTEGER REFERENCES correo_oficinas(id) ON DELETE SET NULL`);
+  // Migración: la persona toma la oficina de su primer correo que tenga una
+  await pool.query(`
+    UPDATE correo_personas p SET oficina_id = c.oficina_id
+    FROM (SELECT DISTINCT ON (persona_id) persona_id, oficina_id FROM correo_cuentas
+          WHERE oficina_id IS NOT NULL ORDER BY persona_id, id) c
+    WHERE p.id = c.persona_id AND p.oficina_id IS NULL
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_reglas (
+      jerarquia   TEXT PRIMARY KEY,
+      proveedores TEXT[] NOT NULL DEFAULT '{}'
+    )
+  `);
+
+  // Fase 3 de Correos: integración del Gestor de Correos (antes una app
+  // aparte). Cuentas de Zoho conectadas por API, equipos (oficina + área)
+  // con su Slack y Telegram, qué dominios usa cada equipo, y buzones libres
+  // (correos sin persona asignada).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_zoho_cuentas (
+      id                SERIAL PRIMARY KEY,
+      nombre            TEXT NOT NULL UNIQUE,
+      dc                TEXT NOT NULL DEFAULT 'com',
+      zoid              TEXT,
+      client_id         TEXT,
+      client_secret_enc TEXT,
+      refresh_token_enc TEXT,
+      ultimo_sync       TIMESTAMPTZ,
+      notas             TEXT NOT NULL DEFAULT '',
+      created_at        TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE correo_oficinas ADD COLUMN IF NOT EXISTS ubicacion TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_equipos (
+      id         SERIAL PRIMARY KEY,
+      oficina_id INTEGER NOT NULL REFERENCES correo_oficinas(id) ON DELETE CASCADE,
+      area       TEXT NOT NULL,
+      slack      TEXT NOT NULL DEFAULT '',
+      telegram   TEXT NOT NULL DEFAULT '',
+      notas      TEXT NOT NULL DEFAULT '',
+      UNIQUE (oficina_id, area)
+    )
+  `);
+  await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS zoho_cuenta_id INTEGER REFERENCES correo_zoho_cuentas(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS verificado BOOLEAN`);
+  await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS notas TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_servicio_equipos (
+      servicio_id INTEGER NOT NULL REFERENCES correo_servicios(id) ON DELETE CASCADE,
+      equipo_id   INTEGER NOT NULL REFERENCES correo_equipos(id) ON DELETE CASCADE,
+      PRIMARY KEY (servicio_id, equipo_id)
+    )
+  `);
+  // Un buzón puede estar libre (sin persona). Los campos zuid/account_id lo
+  // vinculan con su usuario en Zoho.
+  await pool.query(`ALTER TABLE correo_cuentas ALTER COLUMN persona_id DROP NOT NULL`);
+  // Eliminar a una persona deja sus buzones libres (el buzón sigue existiendo
+  // en Zoho), en vez de borrarlos.
+  await pool.query(`ALTER TABLE correo_cuentas DROP CONSTRAINT IF EXISTS correo_cuentas_persona_id_fkey`);
+  await pool.query(`ALTER TABLE correo_cuentas ADD CONSTRAINT correo_cuentas_persona_id_fkey FOREIGN KEY (persona_id) REFERENCES correo_personas(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE correo_cuentas ADD COLUMN IF NOT EXISTS zuid TEXT`);
+  await pool.query(`ALTER TABLE correo_cuentas ADD COLUMN IF NOT EXISTS account_id TEXT`);
+  await pool.query(`ALTER TABLE correo_cuentas ADD COLUMN IF NOT EXISTS notas TEXT NOT NULL DEFAULT ''`);
+
+  // Fase 4 de Correos: misma forma que Agentes. Cada oficina de Correos es un
+  // edificio (los del sistema quedan vinculados; otros existen solo aquí), con
+  // pisos. La persona y el equipo (área con Slack/Telegram) tienen su piso.
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS piso TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_equipos ADD COLUMN IF NOT EXISTS piso TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_equipos DROP CONSTRAINT IF EXISTS correo_equipos_oficina_id_area_key`);
+  // Un edificio puede tener varios proyectos con las mismas áreas (p. ej. PY: Orbex y Aurum),
+  // así que el proyecto también distingue al equipo.
+  await pool.query(`DROP INDEX IF EXISTS correo_equipos_oficina_piso_area`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_equipos_oficina_piso_area_proyecto ON correo_equipos (oficina_id, piso, area, proyecto)`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_oficinas_edificio_unico ON correo_oficinas (edificio_id) WHERE edificio_id IS NOT NULL`);
+  // Proyecto del equipo (ej: ScreenerMarket, EC Ete Group): dos proyectos pueden
+  // compartir edificio y área en pisos distintos.
+  await pool.query(`ALTER TABLE correo_equipos ADD COLUMN IF NOT EXISTS proyecto TEXT NOT NULL DEFAULT ''`);
+
   // Crear admin por defecto si no hay usuarios
   const { rows } = await pool.query('SELECT COUNT(*) n FROM usuarios');
   if (parseInt(rows[0].n) === 0) {

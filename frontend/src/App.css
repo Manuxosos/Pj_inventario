@@ -427,7 +427,10 @@
 /* Sin transform: cualquier transform en un ancestro rompe el position:fixed
    de los modales (los reposiciona relativo a este contenedor en vez del
    viewport). Solo animamos opacity para evitar ese problema. */
-.tab-fade { animation: tab-fade-in 0.18s ease both; }
+/* "backwards" y no "both": al terminar, la animación deja de aplicarse y la
+   sección no queda como contexto de apilamiento (si no, los modales que abre
+   quedan debajo de la barra lateral). */
+.tab-fade { animation: tab-fade-in 0.18s ease backwards; }
 @keyframes tab-fade-in {
   from { opacity: 0; }
   to   { opacity: 1; }

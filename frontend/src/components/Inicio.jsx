@@ -24,12 +24,12 @@ const ZONAS = [
       { tab: 'inventario', titulo: 'Inventario', detalle: 'Equipos y accesorios',           Icono: ClipboardList },
       { tab: 'bajas',      titulo: 'Bajas',      detalle: 'Equipos y accesorios dañados',   Icono: Ban },
       { tab: 'agentes',    titulo: 'Agentes',    detalle: 'Personal y asignaciones',        Icono: Armchair },
-      { tab: null,         titulo: 'Correos',    detalle: 'Cuentas de correo corporativas', Icono: Mail, ancho: true },
+      { tab: 'correos',    titulo: 'Correos',    detalle: 'Cuentas de correo corporativas', Icono: Mail, ancho: true },
     ],
   },
 ];
 
-export default function Inicio({ onGoToTab, userBadge, onLogout }) {
+export default function Inicio({ onGoToTab, userBadge, onLogout, ocultar = [] }) {
   return (
     <div className="inicio">
       <div className="inicio-top">
@@ -55,7 +55,7 @@ export default function Inicio({ onGoToTab, userBadge, onLogout }) {
               <p>{zona.descripcion}</p>
             </header>
             <div className="inicio-tiles">
-              {zona.modulos.map(({ tab, titulo, detalle, Icono, ancho }) => (
+              {zona.modulos.filter(m => !ocultar.includes(m.tab)).map(({ tab, titulo, detalle, Icono, ancho }) => (
                 <button
                   key={titulo}
                   className={`inicio-tile ${ancho ? 'inicio-tile-ancho' : ''}`}

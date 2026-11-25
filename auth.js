@@ -15,6 +15,15 @@ const JWT_ALGORITHM = 'HS256';
 const LOGIN_MAX_INTENTOS = 5;
 const LOGIN_BLOQUEO_MIN = 15;
 
+// Super admins: acceso exclusivo a módulos sensibles (Correos). Se definen
+// solo en el .env del servidor (CORREOS_SUPER_ADMINS=usuario1,usuario2) y
+// deben tener rol admin: nadie puede darse este permiso desde la app.
+function esSuperAdmin(usuario, rol) {
+  if (rol !== 'admin' || !usuario) return false;
+  const lista = (process.env.CORREOS_SUPER_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  return lista.includes(String(usuario).toLowerCase());
+}
+
 async function login(usuario, password) {
   const { rows } = await pool.query(
     'SELECT * FROM usuarios WHERE usuario = $1 AND activo = true',
@@ -47,7 +56,9 @@ async function login(usuario, password) {
   }
 
   return jwt.sign(
-    { id: user.id, usuario: user.usuario, rol: user.rol, nombre: user.nombre, edificio_id: user.edificio_id },
+    // super_admin solo sirve para mostrar u ocultar menús; el servidor lo
+    // vuelve a comprobar con esSuperAdmin() en cada petición.
+    { id: user.id, usuario: user.usuario, rol: user.rol, nombre: user.nombre, edificio_id: user.edificio_id, super_admin: esSuperAdmin(user.usuario, user.rol) },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES, algorithm: JWT_ALGORITHM }
   );
@@ -65,4 +76,4 @@ function verificarToken(req, res, next) {
   }
 }
 
-module.exports = { login, verificarToken };
+module.exports = { login, verificarToken, esSuperAdmin };

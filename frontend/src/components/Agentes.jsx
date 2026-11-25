@@ -10,9 +10,13 @@ import './Agentes.css';
 export default function Agentes({ rol, esGlobal, onOpenEquipo, onEditEquipo, onGoToInventario, refresh, showToast }) {
   const [edificios, setEdificios] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [abierto, setAbierto] = useState(null); // { edificio, origen: {x, y} }
 
-  const cargar = () => getAgentesEdificios().then(d => { setEdificios(d); setLoading(false); });
+  const cargar = () => getAgentesEdificios()
+    .then(d => { setEdificios(d); setError(false); })
+    .catch(() => setError(true))
+    .finally(() => setLoading(false));
   useEffect(() => { cargar(); }, [refresh]);
 
   const abrir = (ed, e) => {
@@ -37,6 +41,11 @@ export default function Agentes({ rol, esGlobal, onOpenEquipo, onEditEquipo, onG
       {loading ? (
         <div className="edificios-grid">
           {[1, 2, 3, 4].map(i => <div key={i} className="edificio-card card"><div className="skeleton-bar" style={{ height: 170, borderRadius: 12 }} /></div>)}
+        </div>
+      ) : error ? (
+        <div className="table-empty">
+          <p>No se pudieron cargar los edificios. Revisa tu conexión y vuelve a intentarlo.</p>
+          <button className="btn btn-primary btn-sm" onClick={() => { setLoading(true); cargar(); }}>Reintentar</button>
         </div>
       ) : edificios.length === 0 ? (
         <div className="table-empty">

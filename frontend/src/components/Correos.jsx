@@ -1,0 +1,1468 @@
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
+  Sparkles, Trash2, KeyRound, Eye, X, Network, Table2, Crown, UserCog, User, Link2, Globe, ShieldCheck,
+  CircleDashed, Send, MailCheck, CheckCircle2, PauseCircle, Ban, Inbox,
+  PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, ChevronDown, LayoutGrid,
+} from 'lucide-react';
+import {
+  getCorreos, crearPersonaCorreo, editarPersonaCorreo, borrarPersonaCorreo, crearCuentaCorreo,
+  editarCuentaCorreo, borrarCuentaCorreo, guardarClaveCorreo, verClaveCorreo, crearCatalogoCorreo,
+  editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
+  guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
+  crearZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho,
+} from '../api';
+import EdificioIso from './EdificioIso';
+import './Agentes.css';
+import './EdificioPopup.css';
+import './Correos.css';
+
+// Estado de una cuenta de correo. Usa los colores de estado de la marca con
+// su icono y su palabra, igual que los estados de equipo.
+const ESTADO_CORREO = {
+  'Pendiente':    { Icon: CircleDashed, token: 'sin',        desc: 'Pedido recibido, falta solicitarlo al proveedor' },
+  'Solicitado':   { Icon: Send,         token: 'revision',   desc: 'Pedido al proveedor, aún no creado' },
+  'Creado':       { Icon: MailCheck,    token: 'uso',        desc: 'Creado, la persona todavía no entra' },
+  'Activo':       { Icon: CheckCircle2, token: 'disponible', desc: 'En uso' },
+  'Suspendido':   { Icon: PauseCircle,  token: 'revision',   desc: 'Bloqueado temporalmente' },
+  'Dado de baja': { Icon: Ban,          token: 'baja',       desc: 'Eliminado o desactivado' },
+};
+const ABIERTOS = ['Pendiente', 'Solicitado'];
+const metaCorreo = (e) => ESTADO_CORREO[e] || ESTADO_CORREO.Pendiente;
+const JER_ICON = { 'Head': Crown, 'Responsable de área': UserCog, 'Team Leader': Users, 'Agente': User };
+const LIDERES = ['Head', 'Responsable de área'];
+const SIN_OFICINA = { id: null, nombre: 'Sin edificio', pais: '', pisos: [], equipos: [] };
+const ordenPiso = (a, b) => String(a || '~').localeCompare(String(b || '~'), 'es', { numeric: true });
+
+const slug = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const errorDe = (e, porDefecto) => e?.response?.data?.error || porDefecto;
+// Un proyecto es su edificio más, si lo tiene, el nombre del proyecto (PY · Orbex Arg/Py).
+const proyectoDe = (o, e) => ({ clave: `${o.id}|${slug(e.proyecto).trim()}`, nombre: e.proyecto ? `${o.nombre} · ${e.proyecto}` : o.nombre });
+// Proyectos que usan cada dominio: id de servicio → [nombres]. Si son dos o más, el dominio está compartido.
+function proyectosPorDominio(datos) {
+  const out = new Map();
+  for (const sv of datos.servicios) {
+    const m = new Map();
+    for (const o of datos.oficinas) for (const e of o.equipos) {
+      if (sv.equipo_ids.includes(e.id)) { const pr = proyectoDe(o, e); m.set(pr.clave, pr.nombre); }
+    }
+    out.set(sv.id, [...m.values()]);
+  }
+  return out;
+}
+const etiquetaServicio = (s) => `${s.proveedor} · ${s.dominio}${s.pais ? ` (${s.pais})` : ''}`;
+
+function sugerirCorreo(nombre, dominio) {
+  if (!dominio) return '';
+  const partes = slug(nombre).split(/[^a-z]+/).filter(Boolean);
+  if (!partes.length) return '';
+  return `${partes.length > 1 ? `${partes[0]}.${partes[partes.length - 1]}` : partes[0]}@${dominio}`;
+}
+
+// La regla de una jerarquía es la lista de proveedores permitidos (vacía = cualquiera)
+const permitido = (reglas, jerarquia, proveedor) => {
+  const r = reglas?.[jerarquia] || [];
+  return r.length === 0 || r.includes(proveedor);
+};
+
+// Servicio sugerido para un pedido: del país pedido (o el de la oficina) y
+// que cumpla la regla de la jerarquía.
+function servicioSugerido(datos, jerarquia, pais) {
+  const delPais = datos.servicios.filter(s => !pais || s.pais === pais);
+  const lista = delPais.length ? delPais : datos.servicios;
+  return lista.find(s => permitido(datos.reglas, jerarquia, s.proveedor)) || lista[0] || null;
+}
+
+function OpcionesServicio({ datos, jerarquia }) {
+  const paises = [...new Set(datos.servicios.map(s => s.pais || 'Sin país'))];
+  return paises.map(pais => (
+    <optgroup key={pais} label={pais}>
+      {datos.servicios.filter(s => (s.pais || 'Sin país') === pais).map(s => (
+        <option key={s.id} value={s.id}>
+          {etiquetaServicio(s)}{jerarquia && !permitido(datos.reglas, jerarquia, s.proveedor) ? ' — no corresponde' : ''}
+        </option>
+      ))}
+    </optgroup>
+  ));
+}
+
+const etiquetaOficina = (o) => `${o.pais ? `${o.pais} · ` : ''}${o.nombre}`;
+
+export default function Correos({ showToast }) {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState('');
+  const [vista, setVista] = useState('edificios'); // 'edificios' | 'tabla' | 'jerarquia'
+  const [panel, setPanel] = useState(null);    // 'catalogos' | 'persona' | 'importar' | {historial: persona|null}
+  const [avisoAbierto, setAvisoAbierto] = useState(false);
+  const [f, setF] = useState({ q: '', pais: '', oficina: '', piso: '', area: '', jerarquia: '', proveedor: '', estado: '', pendientes: false, fueraDeRegla: false });
+
+  const cargar = () => getCorreos().then(d => { setDatos(d); setError(''); })
+    .catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
+  useEffect(() => { cargar(); }, []);
+
+  const toast = (m, t) => showToast?.(m, t);
+  const guardar = async (promesa, ok) => {
+    try { await promesa; await cargar(); if (ok) toast(ok); }
+    catch (e) { toast(errorDe(e, 'No se pudo guardar'), 'error'); await cargar(); }
+  };
+
+  const personas = useMemo(() => datos?.personas || [], [datos]);
+  const servicioPorId = useMemo(() => new Map((datos?.servicios || []).map(s => [s.id, s])), [datos]);
+  const oficinaPorId = useMemo(() => new Map((datos?.oficinas || []).map(o => [o.id, o])), [datos]);
+  const oficinaDe = (p) => oficinaPorId.get(p.oficina_id) || SIN_OFICINA;
+  const fueraDeRegla = (p, c) => {
+    const s = servicioPorId.get(c.servicio_id);
+    return !!s && !permitido(datos?.reglas, p.jerarquia, s.proveedor);
+  };
+
+  const visibles = personas.filter(p => {
+    const q = slug(f.q.trim());
+    const of = oficinaDe(p);
+    if (q && !slug(p.nombre).includes(q) && !p.cuentas.some(c => (c.direccion || '').includes(q))) return false;
+    if (f.pais && of.pais !== f.pais && !p.cuentas.some(c => servicioPorId.get(c.servicio_id)?.pais === f.pais)) return false;
+    if (f.oficina && String(p.oficina_id ?? '') !== f.oficina) return false;
+    if (f.piso && p.piso !== f.piso) return false;
+    if (f.area && (p.area || 'Sin área') !== f.area) return false;
+    if (f.jerarquia && p.jerarquia !== f.jerarquia) return false;
+    if (f.proveedor && !p.cuentas.some(c => servicioPorId.get(c.servicio_id)?.proveedor === f.proveedor)) return false;
+    if (f.estado && !p.cuentas.some(c => c.estado === f.estado)) return false;
+    if (f.pendientes && !(p.cuentas.length === 0 || !p.oficina_id || p.cuentas.some(c => !c.direccion || !c.servicio_id))) return false;
+    if (f.fueraDeRegla && !p.cuentas.some(c => fueraDeRegla(p, c))) return false;
+    return true;
+  });
+
+  // Oficina → (área · equipo) → personas, líderes primero
+  const oficinas = useMemo(() => {
+    const rango = (j) => Math.max(0, (datos?.jerarquias || []).indexOf(j));
+    const m = new Map();
+    [...visibles].sort((a, b) => a.orden - b.orden).forEach(p => {
+      const of = oficinaPorId.get(p.oficina_id) || SIN_OFICINA;
+      const ko = of.id ?? 'sin';
+      if (!m.has(ko)) m.set(ko, { oficina: of, grupos: new Map() });
+      const kg = `${p.piso}|${p.area || 'Sin área'}|${p.equipo || ''}`;
+      const gs = m.get(ko).grupos;
+      if (!gs.has(kg)) gs.set(kg, { piso: p.piso || '', area: p.area || 'Sin área', equipo: p.equipo, personas: [] });
+      gs.get(kg).personas.push(p);
+    });
+    return [...m.values()]
+      .sort((a, b) => (a.oficina.id == null) - (b.oficina.id == null) || etiquetaOficina(a.oficina).localeCompare(etiquetaOficina(b.oficina), 'es'))
+      .map(o => ({ ...o, grupos: [...o.grupos.values()]
+        .sort((a, b) => ordenPiso(a.piso, b.piso))
+        .map(g => ({ ...g, personas: g.personas.sort((a, b) => rango(a.jerarquia) - rango(b.jerarquia) || a.orden - b.orden) })) }));
+  }, [visibles, datos, oficinaPorId]);
+
+  if (error) return (
+    <div className="table-empty">
+      <p>{error}</p>
+      {!error.includes('super') && <button className="btn btn-primary btn-sm" onClick={cargar}>Reintentar</button>}
+    </div>
+  );
+  if (!datos) return <div className="correos"><div className="skeleton-bar" style={{ height: 320, borderRadius: 14 }} /></div>;
+
+  const cuentas = personas.flatMap(p => p.cuentas.map(c => ({ ...c, p })));
+  const paises = [...new Set([...datos.oficinas.map(o => o.pais), ...datos.servicios.map(s => s.pais)].filter(Boolean))].sort();
+  const areas = [...new Set(personas.map(p => p.area || 'Sin área'))];
+  const grupoKey = (p) => `${p.oficina_id}|${p.area}|${p.equipo}`;
+  const mesasSinTL = new Set(personas.filter(p => p.equipo && p.jerarquia === 'Agente').map(grupoKey)
+    .filter(k => !personas.some(p => grupoKey(p) === k && p.jerarquia === 'Team Leader')));
+  const porProveedor = (prov) => cuentas.filter(c => servicioPorId.get(c.servicio_id)?.proveedor === prov && c.estado !== 'Dado de baja').length;
+
+  const usoDominio = proyectosPorDominio(datos);
+  const compartidos = datos.servicios.filter(sv => usoDominio.get(sv.id).length > 1);
+  const stats = [
+    { n: personas.length, label: 'Personas', Icon: Users },
+    { n: datos.oficinas.length, label: 'Edificios', Icon: Building2 },
+    { n: cuentas.filter(c => ABIERTOS.includes(c.estado)).length, label: 'Pedidos abiertos', Icon: Inbox, alerta: true, accion: () => setF({ ...f, estado: 'Pendiente' }) },
+    { n: porProveedor('Google Workspace'), label: 'Google Workspace', Icon: Mail },
+    { n: porProveedor('Zoho'), label: 'Zoho', Icon: Mail },
+    { n: personas.filter(p => !p.oficina_id).length, label: 'Sin edificio', Icon: Building2, alerta: true },
+    { n: cuentas.filter(c => fueraDeRegla(c.p, c)).length, label: 'Fuera de regla', Icon: ShieldCheck, alerta: true, accion: () => setF({ ...f, fueraDeRegla: true }) },
+    { n: mesasSinTL.size, label: 'Mesas sin TL', Icon: Users, alerta: true },
+    { n: compartidos.length, label: 'Dominios compartidos', Icon: Link2, alerta: true,
+      accion: compartidos.length ? () => { setAvisoAbierto(true); document.getElementById('correos-compartidos')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } : undefined },
+    { n: datos.libres.length, label: 'Buzones libres', Icon: Mail },
+    { n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') },
+  ];
+  // Los buzones libres respetan los filtros que aplican a un correo
+  const libres = datos.libres.filter(c => {
+    const sv = servicioPorId.get(c.servicio_id);
+    const q = slug(f.q.trim());
+    if (q && !(c.direccion || '').includes(q) && !slug(c.notas).includes(q)) return false;
+    if (f.proveedor && sv?.proveedor !== f.proveedor) return false;
+    if (f.estado && c.estado !== f.estado) return false;
+    if (f.pais && sv?.pais !== f.pais) return false;
+    return !f.oficina && !f.area && !f.jerarquia && !f.pendientes && !f.fueraDeRegla;
+  });
+
+  const ctx = { datos, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, abrirHistorial: (p) => setPanel({ historial: p }) };
+
+  return (
+    <div className="correos">
+      <header className="correos-top">
+        <div>
+          <h2>Correos</h2>
+          <p>Pedidos y cuentas de correo por edificio, piso, área y jerarquía. <span className="correos-exclusivo"><ShieldCheck size={12} /> Solo super administradores</span></p>
+        </div>
+        <div className="correos-acciones">
+          <button className="btn btn-secondary btn-sm" onClick={() => setPanel({ historial: null })}><History size={14} /> Historial</button>
+          <button className="btn btn-secondary btn-sm" onClick={async () => {
+            try {
+              const blob = await exportarCorreos();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url; a.download = `correos_${new Date().toISOString().slice(0, 10)}.xlsx`; a.click();
+              URL.revokeObjectURL(url);
+              toast('Excel exportado');
+            } catch { toast('No se pudo exportar', 'error'); }
+          }}><Download size={14} /> Exportar</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => setPanel('importar')}><Upload size={14} /> Importar</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => setPanel('zoho')}><Cloud size={14} /> Zoho</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => setPanel('catalogos')}><FolderCog size={14} /> Edificios, equipos y dominios</button>
+          <button className="btn btn-primary btn-sm" onClick={() => setPanel('persona')}><Plus size={14} /> Nuevo pedido</button>
+        </div>
+      </header>
+
+      <section className="correos-stats">
+        {stats.map(s => (
+          <button key={s.label} type="button" disabled={!s.accion}
+            className={`correos-stat card ${s.alerta && s.n > 0 ? 'correos-stat-alerta' : ''}`}
+            onClick={s.accion} title={s.accion ? 'Filtrar' : undefined}>
+            <s.Icon size={16} />
+            <b>{s.n}</b>
+            <span>{s.label}</span>
+          </button>
+        ))}
+      </section>
+
+      {compartidos.length > 0 && (
+        <details id="correos-compartidos" className="correos-compartidos card" open={avisoAbierto} onToggle={e => setAvisoAbierto(e.currentTarget.open)}>
+          <summary>
+            <AlertTriangle size={15} />
+            <b>{compartidos.length === 1 ? '1 dominio se usa' : `${compartidos.length} dominios se usan`} en más de un proyecto</b>
+            <span>Revisa que sea a propósito: los correos de esos dominios no identifican a un solo proyecto.</span>
+          </summary>
+          <ul>
+            {compartidos.map(sv => (
+              <li key={sv.id}>
+                <span className="mono">{sv.dominio}</span>
+                <span className="correos-compartidos-proy">{usoDominio.get(sv.id).map(n => <span key={n} className="chip-grupo">{n}</span>)}</span>
+                <small>{sv.uso} correos</small>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      <div className="correos-filtros card">
+        <label className="correos-buscar">
+          <Search size={15} />
+          <input className="form-input" type="search" placeholder="Buscar nombre o correo" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} aria-label="Buscar" />
+        </label>
+        <select className="form-input" value={f.pais} onChange={e => setF({ ...f, pais: e.target.value, oficina: '' })} aria-label="País">
+          <option value="">Todos los países</option>{paises.map(a => <option key={a}>{a}</option>)}
+        </select>
+        <select className="form-input" value={f.oficina} onChange={e => setF({ ...f, oficina: e.target.value, piso: '' })} aria-label="Edificio">
+          <option value="">Todos los edificios</option>
+          {datos.oficinas.filter(o => !f.pais || o.pais === f.pais).map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
+        </select>
+        <select className="form-input" value={f.piso} onChange={e => setF({ ...f, piso: e.target.value })} aria-label="Piso">
+          <option value="">Todos los pisos</option>
+          {[...new Set((f.oficina ? datos.oficinas.filter(o => String(o.id) === f.oficina) : datos.oficinas).flatMap(o => o.pisos))].sort(ordenPiso).map(x => <option key={x}>{x}</option>)}
+        </select>
+        <select className="form-input" value={f.area} onChange={e => setF({ ...f, area: e.target.value })} aria-label="Área">
+          <option value="">Todas las áreas</option>{areas.map(a => <option key={a}>{a}</option>)}
+        </select>
+        <select className="form-input" value={f.jerarquia} onChange={e => setF({ ...f, jerarquia: e.target.value })} aria-label="Jerarquía">
+          <option value="">Toda jerarquía</option>{datos.jerarquias.map(a => <option key={a}>{a}</option>)}
+        </select>
+        <select className="form-input" value={f.proveedor} onChange={e => setF({ ...f, proveedor: e.target.value })} aria-label="Proveedor">
+          <option value="">Todo proveedor</option>{datos.proveedores.map(a => <option key={a}>{a}</option>)}
+        </select>
+        <select className="form-input" value={f.estado} onChange={e => setF({ ...f, estado: e.target.value })} aria-label="Estado del correo">
+          <option value="">Todo estado</option>{datos.estados.map(a => <option key={a}>{a}</option>)}
+        </select>
+        <label className="correos-check"><input type="checkbox" checked={f.pendientes} onChange={e => setF({ ...f, pendientes: e.target.checked })} /> Con datos pendientes</label>
+        <label className="correos-check"><input type="checkbox" checked={f.fueraDeRegla} onChange={e => setF({ ...f, fueraDeRegla: e.target.checked })} /> Fuera de regla</label>
+        <div className="correos-vistas" role="tablist" aria-label="Vista">
+          <button role="tab" aria-selected={vista === 'edificios'} className={vista === 'edificios' ? 'activo' : ''} onClick={() => setVista('edificios')}><Building2 size={14} /> Edificios</button>
+          <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => setVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
+          <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => setVista('tabla')}><Table2 size={14} /> Tabla</button>
+          <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => setVista('jerarquia')}><Network size={14} /> Jerarquía</button>
+        </div>
+      </div>
+
+      {personas.length === 0 ? (
+        <div className="table-empty card"><p>Todavía no hay personas. Crea el primer pedido o importa un Excel o el CSV de usuarios de Zoho Mail.</p></div>
+      ) : oficinas.length === 0 && libres.length === 0 ? (
+        <div className="table-empty card"><p>Ningún resultado. Cambia los filtros para ver más personas.</p></div>
+      ) : vista === 'clasificacion' ? (
+        <VistaClasificacion datos={datos} personas={personas} ctx={ctx} />
+      ) : vista === 'edificios' ? (
+        <VistaEdificios oficinas={oficinas} todas={datos.oficinas} ctx={ctx} onElegir={(id) => { setF({ ...f, oficina: String(id) }); setVista('tabla'); }} />
+      ) : vista === 'tabla' ? (
+        <VistaTabla oficinas={oficinas} libres={libres} ctx={ctx} />
+      ) : (
+        <VistaJerarquia oficinas={oficinas} ctx={ctx} />
+      )}
+
+      {panel === 'zoho' && <PanelZoho datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
+      {panel === 'catalogos' && <PanelCatalogos datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
+      {panel === 'persona' && <PanelPedido datos={datos} areas={areas} ctx={ctx} onClose={() => setPanel(null)} />}
+      {panel === 'importar' && <PanelImportar onClose={() => setPanel(null)} onHecho={cargar} toast={toast} />}
+      {panel?.historial !== undefined && <PanelHistorial persona={panel.historial} onClose={() => setPanel(null)} />}
+    </div>
+  );
+}
+
+// ── Vista tabla ──────────────────────────────────────────────────────────
+function VistaTabla({ oficinas, libres, ctx }) {
+  return (
+    <div className="correos-tabla card">
+      <table>
+        <thead>
+          <tr><th>Persona</th><th>Jerarquía</th><th>Edificio y piso</th><th>Servicio</th><th>Correo</th><th>Estado</th><th>Clave</th><th aria-label="Acciones" /></tr>
+        </thead>
+        {oficinas.map(o => (
+          <OficinaFilas key={o.oficina.id ?? 'sin'} o={o} ctx={ctx} />
+        ))}
+        {libres.length > 0 && (
+          <tbody>
+            <tr className="correos-oficina correos-libres">
+              <td colSpan={8}>
+                <Inbox size={15} /><b>Buzones libres</b>
+                <span className="correos-grupo-meta">{libres.length} sin persona asignada · asígnalos a alguien o déjalos disponibles</span>
+              </td>
+            </tr>
+            {libres.map(c => <FilaLibre key={`${c.id}-${c.direccion}`} c={c} ctx={ctx} />)}
+          </tbody>
+        )}
+      </table>
+    </div>
+  );
+}
+
+// Buzón libre: existe (normalmente en Zoho) pero nadie lo usa.
+function FilaLibre({ c, ctx }) {
+  const { datos, guardar } = ctx;
+  const [asignar, setAsignar] = useState('');
+  return (
+    <tr className="correos-fila correos-fila-primera">
+      <td className="correos-persona" colSpan={3}>
+        <div className="correos-nombre"><Inbox size={14} /> Libre</div>
+        {c.notas && <div className="correos-nota">{c.notas}</div>}
+        <div className="correos-asignar">
+          <select className="form-input" value={asignar} onChange={e => setAsignar(e.target.value)} aria-label={`Asignar ${c.direccion}`}>
+            <option value="">Asignar a…</option>
+            {[...datos.personas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+          </select>
+          <button className="btn btn-secondary btn-sm" disabled={!asignar}
+            onClick={() => guardar(editarCuentaCorreo(c.id, { persona_id: asignar }), 'Buzón asignado')}><UserPlus size={13} /> Asignar</button>
+        </div>
+      </td>
+      <CeldasCuenta c={c} p={{ nombre: c.direccion, jerarquia: '' }} ctx={ctx} />
+      <td className="correos-acciones-fila">
+        <BotonBorrar titulo="Quitar este buzón de OfficeTech" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Buzón quitado')} />
+      </td>
+    </tr>
+  );
+}
+
+function OficinaFilas({ o, ctx }) {
+  const total = o.grupos.reduce((s, g) => s + g.personas.length, 0);
+  const areas = [...new Set(o.grupos.map(g => g.area))];
+  return (
+    <tbody>
+      <tr className="correos-oficina">
+        <td colSpan={8}>
+          <Building2 size={15} />
+          {o.oficina.pais && <span className="correos-pais"><Globe size={12} /> {o.oficina.pais}</span>}
+          <b>{o.oficina.nombre}</b>
+          {o.oficina.edificio_nombre && <span className="chip-grupo">Edificio {o.oficina.edificio_nombre}</span>}
+          <span className="correos-grupo-meta">{total} {total === 1 ? 'persona' : 'personas'} · {areas.join(', ')}</span>
+          {o.oficina.equipos?.length > 0 && (
+            <div className="correos-equipos">
+              {o.oficina.equipos.map(e => (
+                <span key={e.id} className="correos-equipo" title={e.notas || undefined}>
+                  <b>{e.proyecto ? `${e.proyecto} · ` : ''}{e.piso ? `${e.piso} · ` : ''}{e.area}</b>
+                  {e.slack && <span><Hash size={11} /> {e.slack}</span>}
+                  {e.telegram && <span><MessageCircle size={11} /> {e.telegram}</span>}
+                </span>
+              ))}
+            </div>
+          )}
+        </td>
+      </tr>
+      {o.grupos.map((g, gi) => {
+        const tl = g.personas.filter(p => p.jerarquia === 'Team Leader');
+        const sinTL = g.equipo && !tl.length && g.personas.some(p => p.jerarquia === 'Agente');
+        const nuevoPiso = gi === 0 || o.grupos[gi - 1].piso !== g.piso;
+        return [
+          nuevoPiso && (
+            <tr key={`p-${g.piso}`} className="correos-piso">
+              <td colSpan={8}><Layers size={13} /> {g.piso || 'Sin piso'}</td>
+            </tr>
+          ),
+          <tr key={`g-${g.area}|${g.equipo}`} className="correos-grupo">
+            <td colSpan={8}>
+              <b>{g.area}</b>{g.equipo && <> · {g.equipo}</>}
+              <span className="correos-grupo-meta">
+                {g.personas.length} {g.personas.length === 1 ? 'persona' : 'personas'}
+                {tl.length > 0 && <> · TL: {tl.map(p => p.nombre).join(', ')}</>}
+              </span>
+              {sinTL && <span className="correos-sin-tl"><AlertTriangle size={12} /> Sin TL asignado</span>}
+            </td>
+          </tr>,
+          ...g.personas.map(p => <FilasPersona key={p.id} p={p} ctx={ctx} />),
+        ];
+      })}
+    </tbody>
+  );
+}
+
+// Edificio y piso de una persona. Si es agente del inventario, vienen de
+// Agentes (se cambian allá); si no, se eligen aquí.
+function UbicacionPersona({ p, ctx }) {
+  const { datos, guardar, oficinaPorId } = ctx;
+  const of = oficinaPorId.get(p.oficina_id);
+  if (p.agente) return (
+    <div className="correos-ubicacion-agente" title="Viene de Agentes: se cambia trasladando al agente">
+      <span><Building2 size={12} /> {of?.nombre || p.agente.edificio}{p.piso && ` · ${p.piso}`}</span>
+      <span className="correos-zoho-chip"><Link2 size={10} /> desde Agentes</span>
+    </div>
+  );
+  const idLista = `pisos-${p.id}`;
+  return (
+    <div className="correos-ubicacion">
+      <select className={`form-input ${!p.oficina_id ? 'correos-vacio' : ''}`} value={p.oficina_id ?? ''}
+        onChange={e => guardar(editarPersonaCorreo(p.id, { oficina_id: e.target.value }))} aria-label="Edificio">
+        <option value="">— edificio —</option>
+        {datos.oficinas.map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
+      </select>
+      <input className={`form-input ${!p.piso ? 'correos-vacio' : ''}`} key={p.piso} defaultValue={p.piso} list={idLista} placeholder="Piso"
+        onBlur={e => e.target.value.trim().toUpperCase() !== p.piso && guardar(editarPersonaCorreo(p.id, { piso: e.target.value }))}
+        onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} aria-label="Piso" />
+      <datalist id={idLista}>{(of?.pisos || []).map(x => <option key={x} value={x} />)}</datalist>
+    </div>
+  );
+}
+
+// ── Vista Clasificación: oficinas, equipos y dominios, agrupados ──────────
+// Muestra la clasificación de cada oficina (equipo = piso + área, con sus
+// dominios, Slack y Telegram) y, al revés, qué oficinas usan cada dominio.
+const normArea = (a) => slug(a).replace(/\s+/g, ' ').trim();
+function VistaClasificacion({ datos, personas, ctx }) {
+  const [modo, setModo] = useState('oficinas'); // 'oficinas' | 'dominios'
+  const servicioPorId = ctx.servicioPorId;
+  // Personas de un equipo: mismo edificio y área (y mismo piso si el equipo lo tiene)
+  const personasDe = (o, e) => personas.filter(p => p.oficina_id === o.id && normArea(p.area) === normArea(e.area) && (!e.piso || p.piso === e.piso));
+  const correosDe = (ps, dominio) => ps.flatMap(p => p.cuentas).filter(c => c.direccion && (!dominio || servicioPorId.get(c.servicio_id)?.dominio === dominio));
+  const oficinasConEquipos = datos.oficinas.filter(o => o.equipos.length);
+  const sinEquipos = datos.oficinas.filter(o => !o.equipos.length);
+
+  return (
+    <div className="clas">
+      <div className="clas-modos" role="tablist" aria-label="Agrupar por">
+        <button role="tab" aria-selected={modo === 'oficinas'} className={modo === 'oficinas' ? 'activo' : ''} onClick={() => setModo('oficinas')}><Building2 size={14} /> Por oficina</button>
+        <button role="tab" aria-selected={modo === 'dominios'} className={modo === 'dominios' ? 'activo' : ''} onClick={() => setModo('dominios')}><AtSign size={14} /> Por dominio</button>
+      </div>
+
+      {modo === 'oficinas' ? (
+        <div className="clas-oficinas">
+          {oficinasConEquipos.map((o, i) => (
+            <section key={o.id} className="clas-oficina card" style={{ '--i': i }}>
+              <header>
+                <EdificioIso nombre={o.nombre} pisos={o.pisos.length || 1} size={46} />
+                <div>
+                  <h3>{o.nombre}</h3>
+                  <p>
+                    {o.pais && <span className="correos-pais"><Globe size={11} /> {o.pais}</span>}
+                    <span className={`correos-zoho-chip ${o.edificio_id ? '' : 'correos-zoho-no'}`}>{o.edificio_id ? 'También en Inventario' : 'Solo en Correos'}</span>
+                  </p>
+                </div>
+              </header>
+              <div className="clas-equipos">
+                {[...o.equipos].sort((a, b) => ordenPiso(a.piso, b.piso) || a.area.localeCompare(b.area, 'es')).map(e => {
+                  const ps = personasDe(o, e);
+                  const doms = datos.servicios.filter(sv => sv.equipo_ids.includes(e.id));
+                  return (
+                    <div key={e.id} className="clas-equipo">
+                      <div className="clas-equipo-top">
+                        {e.proyecto && <b className="clas-proyecto">{e.proyecto}</b>}
+                        <b className={e.proyecto ? 'clas-area' : ''}>{e.area}</b>
+                        {e.piso && <span className="chip-grupo"><Layers size={10} /> {e.piso}</span>}
+                        {e.notas && <span className="clas-pendiente" title="Nota del equipo"><AlertTriangle size={11} /> {e.notas}</span>}
+                        <span className="clas-cuenta" title="Personas · correos de este equipo"><Users size={12} /> {ps.length} · <Mail size={12} /> {correosDe(ps).length}</span>
+                      </div>
+                      <div className="clas-fila">
+                        <span className="clas-etq"><AtSign size={12} /> Dominios</span>
+                        <div className="clas-chips">
+                          {doms.length ? doms.map(sv => (
+                            <span key={sv.id} className={`clas-dominio mono ${ctx.usoDominio.get(sv.id).length > 1 ? 'clas-compartido' : ''}`}
+                              title={`${sv.proveedor}${sv.pais ? ` · ${sv.pais}` : ''}${ctx.usoDominio.get(sv.id).length > 1 ? ` · Compartido con: ${ctx.usoDominio.get(sv.id).filter(n => n !== proyectoDe(o, e).nombre).join(', ')}` : ''}`}>
+                              {ctx.usoDominio.get(sv.id).length > 1 && <Link2 size={11} />}{sv.dominio}<em>{correosDe(ps, sv.dominio).length}</em>
+                            </span>
+                          )) : <span className={/pendiente/i.test(e.notas) ? 'clas-pendiente' : 'clas-vacio'}>{/pendiente/i.test(e.notas) ? 'Pendiente' : 'Sin dominio asignado'}</span>}
+                        </div>
+                      </div>
+                      <div className="clas-fila">
+                        <span className="clas-etq"><Hash size={12} /> Slack</span>
+                        <span className={e.slack ? '' : 'clas-vacio'}>{e.slack || 'Sin canal'}</span>
+                      </div>
+                      <div className="clas-fila">
+                        <span className="clas-etq"><MessageCircle size={12} /> Telegram</span>
+                        <span className={e.telegram ? '' : 'clas-vacio'}>{e.telegram || 'Sin grupo'}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          {sinEquipos.length > 0 && (
+            <p className="correos-ayuda">Sin equipos cargados: {sinEquipos.map(o => o.nombre).join(', ')}. Se agregan en "Edificios, equipos y dominios".</p>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="clas-matriz card">
+            <table>
+              <thead>
+                <tr>
+                  <th>Dominio</th>
+                  {oficinasConEquipos.map(o => <th key={o.id}><span>{o.nombre}</span>{o.pais && <small>{o.pais}</small>}</th>)}
+                  <th>Correos</th>
+                </tr>
+              </thead>
+              <tbody>
+                {datos.servicios.map(sv => (
+                  <tr key={sv.id}>
+                    <td className="mono">{sv.dominio}<small>{sv.proveedor}{ctx.usoDominio.get(sv.id).length > 1 && <span className="clas-compartido-txt"> · compartido</span>}</small></td>
+                    {oficinasConEquipos.map(o => {
+                      const eqs = o.equipos.filter(e => sv.equipo_ids.includes(e.id));
+                      return (
+                        <td key={o.id} className="clas-celda">
+                          {eqs.length > 0 && (
+                            <span className="clas-punto" title={eqs.map(e => `${e.proyecto ? `${e.proyecto} · ` : ''}${e.piso ? `${e.piso} · ` : ''}${e.area}`).join(', ')}>
+                              {eqs.map(e => e.proyecto || e.area.slice(0, 4)).join(' · ')}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="clas-num">{sv.uso}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="clas-dominios">
+            {datos.servicios.map(sv => {
+              const cuentas = [...personas.flatMap(p => p.cuentas), ...datos.libres].filter(c => c.servicio_id === sv.id);
+              const usos = oficinasConEquipos.flatMap(o => o.equipos.filter(e => sv.equipo_ids.includes(e.id)).map(e => ({ o, e })));
+              return (
+                <section key={sv.id} className="clas-dominio-card card">
+                  <header>
+                    <h3 className="mono">{sv.dominio}</h3>
+                    <span className="correos-zoho-chip">{sv.proveedor}</span>
+                    {sv.pais && <span className="correos-pais"><Globe size={11} /> {sv.pais}</span>}
+                    {ctx.usoDominio.get(sv.id).length > 1 && (
+                      <span className="clas-pendiente" title={ctx.usoDominio.get(sv.id).join(', ')}><Link2 size={11} /> Compartido · {ctx.usoDominio.get(sv.id).length} proyectos</span>
+                    )}
+                  </header>
+                  <div className="clas-usos">
+                    {usos.length ? usos.map(({ o, e }) => (
+                      <span key={e.id} className="correos-equipo"><b>{o.nombre}</b> {e.proyecto && `${e.proyecto} · `}{e.piso && `${e.piso} · `}{e.area}</span>
+                    )) : <span className="clas-vacio">Ninguna oficina lo usa todavía</span>}
+                  </div>
+                  <div className="clas-estados">
+                    <span className="clas-total"><Mail size={13} /> {cuentas.length} correos</span>
+                    {datos.estados.map(est => {
+                      const n = cuentas.filter(c => c.estado === est).length;
+                      if (!n) return null;
+                      const m = metaCorreo(est);
+                      return <span key={est} className="jer-estado" style={{ '--c': `var(--estado-${m.token})` }}><m.Icon size={11} /> {n} {est}</span>;
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── Vista Edificios: igual que Agentes, un icono 3D por edificio ─────────
+function VistaEdificios({ oficinas, todas, ctx, onElegir }) {
+  const [abierto, setAbierto] = useState(null); // { oficina, origen }
+  const porId = new Map(oficinas.map(o => [o.oficina.id ?? 'sin', o]));
+  const tarjetas = [...todas.map(o => ({ oficina: o, grupos: porId.get(o.id)?.grupos || [] })),
+                    ...(porId.has('sin') ? [porId.get('sin')] : [])];
+  return (
+    <>
+      <div className="edificios-grid">
+        {tarjetas.map((t, i) => {
+          const personas = t.grupos.flatMap(g => g.personas);
+          const correos = personas.reduce((n, p) => n + p.cuentas.filter(c => c.direccion).length, 0);
+          const pisos = [...new Set([...(t.oficina.pisos || []), ...t.grupos.map(g => g.piso).filter(Boolean)])];
+          return (
+            <button key={t.oficina.id ?? 'sin'} className="edificio-card card" style={{ '--i': i }}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setAbierto({ t, origen: { x: r.left + r.width / 2 - window.innerWidth / 2, y: r.top + r.height / 2 - window.innerHeight / 2 } });
+              }}>
+              <span className="edificio-escena"><EdificioIso nombre={t.oficina.nombre} pisos={pisos.length || 1} size={130} /></span>
+              <span className="edificio-nombre">{t.oficina.nombre}</span>
+              <span className="edificio-datos">
+                {t.oficina.pais && <span><Globe size={13} /> {t.oficina.pais}</span>}
+                <span><Users size={13} /> {personas.length}</span>
+                <span><Mail size={13} /> {correos}</span>
+              </span>
+              <span className={`correos-zoho-chip ${t.oficina.edificio_id ? '' : 'correos-zoho-no'}`}>
+                {t.oficina.edificio_id ? 'También en Inventario' : t.oficina.id ? 'Solo en Correos' : 'Sin asignar'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {abierto && <VentanaEdificio t={abierto.t} origen={abierto.origen} ctx={ctx} onClose={() => setAbierto(null)} onTabla={() => { setAbierto(null); if (abierto.t.oficina.id) onElegir(abierto.t.oficina.id); }} />}
+    </>
+  );
+}
+
+// Ventana de un edificio: pisos desplegables y, dentro, áreas y mesas con
+// las personas y sus correos. Las ediciones se hacen en la tabla.
+function VentanaEdificio({ t, origen, ctx, onClose, onTabla }) {
+  const [cerrando, setCerrando] = useState(false);
+  const pisos = [...new Set(t.grupos.map(g => g.piso))].sort(ordenPiso).reverse();
+  const [abiertos, setAbiertos] = useState(new Set(pisos.slice(0, 1)));
+  const cerrar = () => { setCerrando(true); setTimeout(onClose, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240); };
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && cerrar();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+  const total = t.grupos.reduce((n, g) => n + g.personas.length, 0);
+  return createPortal(
+    <div className={`edp-overlay ${cerrando ? 'edp-cerrando' : ''}`} onClick={e => e.target === e.currentTarget && cerrar()}>
+      <div className="edp-caja" role="dialog" aria-modal="true" aria-label={`Edificio ${t.oficina.nombre}`}
+        style={{ '--ox': `${origen?.x ?? 0}px`, '--oy': `${origen?.y ?? 0}px` }}>
+        <header className="edp-header">
+          <div className="edp-titulo">
+            <EdificioIso nombre={t.oficina.nombre} pisos={pisos.length || 1} size={64} activo />
+            <div>
+              <h2>{t.oficina.nombre}</h2>
+              <p className="edp-sub"><Users size={13} /> {total} personas · {pisos.filter(Boolean).length} pisos{t.oficina.pais && ` · ${t.oficina.pais}`}{t.oficina.ubicacion && ` · ${t.oficina.ubicacion}`}</p>
+            </div>
+          </div>
+          <div className="edp-controles">
+            {t.oficina.id && <button className="btn btn-secondary btn-sm" onClick={onTabla}><Table2 size={13} /> Editar en la tabla</button>}
+            <button className="modal-close" onClick={cerrar} aria-label="Cerrar"><X size={18} /></button>
+          </div>
+        </header>
+        {t.oficina.equipos?.length > 0 && (
+          <div className="edp-barra"><div className="correos-equipos">
+            {t.oficina.equipos.map(e => (
+              <span key={e.id} className="correos-equipo"><b>{e.proyecto ? `${e.proyecto} · ` : ''}{e.piso ? `${e.piso} · ` : ''}{e.area}</b>
+                {e.slack && <span><Hash size={11} /> {e.slack}</span>}{e.telegram && <span><MessageCircle size={11} /> {e.telegram}</span>}</span>
+            ))}
+          </div></div>
+        )}
+        <div className="edp-cuerpo">
+          {pisos.length === 0 && <p className="edp-vacio">Todavía no hay personas en este edificio.</p>}
+          {pisos.map((piso, idx) => {
+            const abierto = abiertos.has(piso);
+            const gs = t.grupos.filter(g => g.piso === piso);
+            const n = gs.reduce((s2, g) => s2 + g.personas.length, 0);
+            return (
+              <section key={piso || 'sin'} className={`edp-piso ${abierto ? 'edp-piso-abierto' : ''}`} style={{ '--i': idx }}>
+                <button className="edp-piso-losa" aria-expanded={abierto}
+                  onClick={() => setAbiertos(prev => { const x = new Set(prev); if (x.has(piso)) x.delete(piso); else x.add(piso); return x; })}>
+                  <Layers size={16} />
+                  <span className="edp-piso-nombre">{piso || 'Sin piso'}</span>
+                  <span className="edp-piso-meta">{n} personas · {[...new Set(gs.map(g => g.area))].join(', ')}</span>
+                  <ChevronDown size={16} className="edp-piso-chevron" />
+                </button>
+                <div className="edp-piso-contenido"><div className="edp-piso-interior">
+                  <div className="correos-ventana-grupos">
+                    {gs.map(g => (
+                      <div key={`${g.area}|${g.equipo}`} className="jer-mesa">
+                        <h5>{g.area}{g.equipo && ` · ${g.equipo}`}</h5>
+                        {g.personas.map(p => <PersonaJer key={p.id} p={p} ctx={ctx} />)}
+                      </div>
+                    ))}
+                  </div>
+                </div></div>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function FilasPersona({ p, ctx }) {
+  const { datos, guardar, oficinaPorId } = ctx;
+  const [borrando, setBorrando] = useState(false);
+  const cuentas = p.cuentas.length ? p.cuentas : [null];
+  const JIcon = JER_ICON[p.jerarquia] || User;
+  const n = cuentas.length;
+  const agregarCorreo = () => {
+    const s = servicioSugerido(datos, p.jerarquia, oficinaPorId.get(p.oficina_id)?.pais);
+    guardar(crearCuentaCorreo({ persona_id: p.id, servicio_id: s?.id ?? null, estado: 'Pendiente' }), 'Pedido de correo agregado');
+  };
+  return cuentas.map((c, i) => (
+    <tr key={c?.id ?? `nueva-${p.id}`} className={`correos-fila ${i === 0 ? 'correos-fila-primera' : ''}`} data-jer={p.jerarquia}>
+      {i === 0 && <>
+        <td rowSpan={n} className="correos-persona">
+          <div className="correos-nombre"><JIcon size={14} /> {p.nombre}</div>
+          {p.nota && <div className="correos-nota">{p.nota}</div>}
+          {p.agente && (
+            <div className="correos-agente" title={`${p.agente.equipos} equipo(s) en el inventario`}>
+              <Link2 size={11} /> Agente · {p.agente.edificio}{p.agente.piso && ` · ${p.agente.piso}`}
+            </div>
+          )}
+          <div className="correos-persona-acciones">
+            <button className="correos-link" onClick={() => ctx.abrirHistorial(p)}><History size={11} /> Historial</button>
+            <button className="correos-link" onClick={agregarCorreo}><Plus size={11} /> Otro correo</button>
+          </div>
+        </td>
+        <td rowSpan={n}>
+          <select className="form-input correos-jer" data-jer={p.jerarquia} value={p.jerarquia}
+            onChange={e => guardar(editarPersonaCorreo(p.id, { jerarquia: e.target.value }))} aria-label="Jerarquía">
+            {datos.jerarquias.map(j => <option key={j}>{j}</option>)}
+          </select>
+        </td>
+        <td rowSpan={n}><UbicacionPersona p={p} ctx={ctx} /></td>
+      </>}
+      {c ? <CeldasCuenta key={`${c.id}-${c.direccion}`} c={c} p={p} ctx={ctx} /> : (
+        <td colSpan={4} className="correos-sin-cuenta">Sin correo · <button className="correos-link" onClick={agregarCorreo}><Plus size={11} /> Agregar pedido</button></td>
+      )}
+      <td className="correos-acciones-fila">
+        {c && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
+        {i === 0 && (
+          <button className={`btn-icon-neon correos-borrar-persona ${borrando ? 'armado' : ''}`}
+            title="Eliminar persona" aria-label="Eliminar persona"
+            onClick={() => { if (!borrando) { setBorrando(true); setTimeout(() => setBorrando(false), 3000); } else guardar(borrarPersonaCorreo(p.id), `${p.nombre} eliminado`); }}>
+            {borrando ? '¿Eliminar?' : <Trash2 size={13} />}
+          </button>
+        )}
+      </td>
+    </tr>
+  ));
+}
+
+function CeldasCuenta({ c, p, ctx }) {
+  const { datos, servicioPorId, guardar, toast } = ctx;
+  // El componente se remonta (key) cuando cambia la dirección guardada,
+  // así el campo vuelve a mostrar el valor real.
+  const [dir, setDir] = useState(c.direccion || '');
+  const meta = metaCorreo(c.estado);
+  const servicio = servicioPorId.get(c.servicio_id);
+  const fuera = ctx.fueraDeRegla(p, c);
+  const guardarDir = (valor) => {
+    const v = valor.trim().toLowerCase();
+    if (v === (c.direccion || '')) return;
+    guardar(editarCuentaCorreo(c.id, { direccion: v }));
+  };
+  return (
+    <>
+      <td>
+        <select className={`form-input ${!c.servicio_id ? 'correos-vacio' : ''} ${fuera ? 'correos-fuera' : ''}`} value={c.servicio_id ?? ''}
+          onChange={e => guardar(editarCuentaCorreo(c.id, { servicio_id: e.target.value }))} aria-label="Servicio">
+          <option value="">— elegir —</option>
+          <OpcionesServicio datos={datos} jerarquia={p.jerarquia} />
+        </select>
+        {fuera && (
+          <div className="correos-regla" title={`La regla de ${p.jerarquia} permite: ${datos.reglas[p.jerarquia].join(', ')}`}>
+            <AlertTriangle size={11} /> {servicio.proveedor} no corresponde a {p.jerarquia}
+          </div>
+        )}
+      </td>
+      <td>
+        <div className="correos-dir">
+          <input className={`form-input mono ${!c.direccion ? 'correos-vacio' : ''}`}
+            value={dir} placeholder="nombre.apellido@dominio" spellCheck="false" autoComplete="off"
+            onChange={e => setDir(e.target.value)} onBlur={e => guardarDir(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setDir(c.direccion || ''); e.currentTarget.blur(); } }}
+            aria-label={`Correo de ${p.nombre}`} />
+          {!c.direccion && (
+            <button className="correos-link" title="Sugerir con nombre y dominio" onClick={() => {
+              const s = sugerirCorreo(p.nombre, servicio?.dominio);
+              if (!s) { toast('Elige primero el servicio de este correo', 'error'); return; }
+              guardar(editarCuentaCorreo(c.id, { direccion: s }), `Sugerido: ${s}`);
+            }}><Sparkles size={12} /> Sugerir</button>
+          )}
+        </div>
+        {(c.rol_servicio || c.ultimo_acceso) && (
+          <div className="correos-meta-servicio">{c.rol_servicio}{c.rol_servicio && c.ultimo_acceso && ' · '}{c.ultimo_acceso && `Último acceso: ${c.ultimo_acceso}`}</div>
+        )}
+        {c.notas && c.persona_id && <div className="correos-meta-servicio">{c.notas}</div>}
+        <AccionesZoho c={c} servicio={servicio} ctx={ctx} />
+      </td>
+      <td>
+        <span className="correos-estado" style={{ '--c': `var(--estado-${meta.token})` }} title={meta.desc}>
+          <meta.Icon size={13} />
+          <select className="form-input" value={c.estado}
+            onChange={e => guardar(editarCuentaCorreo(c.id, { estado: e.target.value }))} aria-label="Estado del correo">
+            {datos.estados.map(e => <option key={e}>{e}</option>)}
+          </select>
+        </span>
+      </td>
+      <td><Clave c={c} ctx={ctx} /></td>
+    </>
+  );
+}
+
+// Clave: "Ver" la muestra 10 segundos (queda en el historial); "Cambiar" la
+// reemplaza. Nunca se guarda en el navegador.
+function Clave({ c, ctx }) {
+  const [visible, setVisible] = useState(null);
+  const [editando, setEditando] = useState(false);
+  const [nueva, setNueva] = useState('');
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  if (editando) return (
+    <form className="correos-clave-form" onSubmit={async e => {
+      e.preventDefault();
+      await ctx.guardar(guardarClaveCorreo(c.id, nueva), nueva ? 'Clave guardada' : 'Clave borrada');
+      setNueva(''); setEditando(false);
+    }}>
+      <input className="form-input mono" type="password" autoComplete="new-password" value={nueva} onChange={e => setNueva(e.target.value)} placeholder="Nueva clave" aria-label="Nueva clave" autoFocus />
+      <button className="btn btn-primary btn-sm" type="submit">Guardar</button>
+      <button className="btn btn-ghost btn-sm" type="button" onClick={() => { setNueva(''); setEditando(false); }} aria-label="Cancelar"><X size={13} /></button>
+    </form>
+  );
+  return (
+    <div className="correos-clave">
+      {visible != null ? (
+        <>
+          <button className="correos-clave-valor mono" onClick={() => { clearTimeout(timer.current); setVisible(null); }} title="Ocultar">{visible}</button>
+          <button className="correos-link" title="Copiar" aria-label="Copiar clave" onClick={() => navigator.clipboard?.writeText(visible).then(() => ctx.toast('Clave copiada'), () => {})}><Copy size={12} /></button>
+        </>
+      ) : c.tiene_clave ? (
+        <button className="correos-link" onClick={async () => {
+          try {
+            const { clave } = await verClaveCorreo(c.id);
+            setVisible(clave);
+            timer.current = setTimeout(() => setVisible(null), 10000);
+          } catch (e) { ctx.toast(errorDe(e, 'No se pudo leer la clave'), 'error'); }
+        }}><Eye size={12} /> Ver</button>
+      ) : <span className="correos-sin-clave">Sin clave</span>}
+      <button className="correos-link" onClick={() => setEditando(true)} title="Escribir una clave a mano"><KeyRound size={12} /> {c.tiene_clave ? 'Cambiar' : 'Agregar'}</button>
+      <GenerarClave c={c} ctx={ctx} onGenerada={(clave) => { clearTimeout(timer.current); setVisible(clave); timer.current = setTimeout(() => setVisible(null), 30000); }} />
+    </div>
+  );
+}
+
+// Genera una clave segura. Si el buzón está vinculado a Zoho, pregunta si
+// aplicarla también allá (si no, solo cambia la guardada en OfficeTech).
+function GenerarClave({ c, ctx, onGenerada }) {
+  const [preguntando, setPreguntando] = useState(false);
+  const generar = async (aplicarEnZoho) => {
+    setPreguntando(false);
+    try {
+      const { clave, enZoho } = await generarClaveCorreo(c.id, { aplicarEnZoho });
+      await ctx.guardar(Promise.resolve(), enZoho ? 'Clave nueva aplicada en Zoho' : 'Clave nueva guardada (solo en OfficeTech)');
+      onGenerada(clave);
+    } catch (e) { ctx.toast(errorDe(e, 'No se pudo generar la clave'), 'error'); }
+  };
+  if (preguntando) return (
+    <span className="correos-confirmar">
+      <button className="btn btn-primary btn-sm" onClick={() => generar(true)}><Cloud size={12} /> También en Zoho</button>
+      <button className="btn btn-ghost btn-sm" onClick={() => generar(false)}>Solo aquí</button>
+      <button className="btn btn-ghost btn-sm" onClick={() => setPreguntando(false)} aria-label="Cancelar"><X size={12} /></button>
+    </span>
+  );
+  return (
+    <button className="correos-link" title="Generar una clave segura nueva"
+      onClick={() => (c.en_zoho ? setPreguntando(true) : generar(false))}><WandSparkles size={12} /> Generar</button>
+  );
+}
+
+// Estado del buzón en Zoho y sus acciones: crearlo, suspenderlo o reactivarlo.
+function AccionesZoho({ c, servicio, ctx }) {
+  const [confirmar, setConfirmar] = useState(null); // 'crear' | 'activar' | 'desactivar'
+  const [trabajando, setTrabajando] = useState(false);
+  if (servicio?.proveedor !== 'Zoho') return null;
+  const conectado = servicio.zoho_cuenta_id && ctx.datos.zoho.cuentas.some(z => z.id === servicio.zoho_cuenta_id && z.conectada);
+  const ejecutar = async () => {
+    setTrabajando(true);
+    try {
+      if (confirmar === 'crear') {
+        await crearEnZohoCorreo(c.id);
+        await ctx.guardar(Promise.resolve(), 'Buzón creado en Zoho con una clave nueva. Usa "Ver" en la columna Clave para copiarla.');
+      } else {
+        await estadoZohoCorreo(c.id, confirmar);
+        await ctx.guardar(Promise.resolve(), confirmar === 'activar' ? 'Buzón reactivado en Zoho' : 'Buzón suspendido en Zoho');
+      }
+    } catch (e) { ctx.toast(errorDe(e, 'Zoho no respondió'), 'error'); }
+    finally { setTrabajando(false); setConfirmar(null); }
+  };
+  if (confirmar) {
+    const texto = { crear: `¿Crear ${c.direccion} en Zoho?`, activar: '¿Reactivar en Zoho?', desactivar: '¿Suspender en Zoho? La persona deja de recibir y enviar correo.' }[confirmar];
+    return (
+      <div className="correos-zoho correos-confirmar">
+        <span>{texto}</span>
+        <button className="btn btn-primary btn-sm" disabled={trabajando} onClick={ejecutar}>{trabajando ? 'Trabajando…' : 'Confirmar'}</button>
+        <button className="btn btn-ghost btn-sm" disabled={trabajando} onClick={() => setConfirmar(null)} aria-label="Cancelar"><X size={12} /></button>
+      </div>
+    );
+  }
+  return (
+    <div className="correos-zoho">
+      {c.en_zoho
+        ? <span className="correos-zoho-chip" title="Vinculado a su usuario en Zoho"><Cloud size={11} /> En Zoho</span>
+        : <span className="correos-zoho-chip correos-zoho-no" title={conectado ? 'Todavía no existe en Zoho, o falta sincronizar' : 'El dominio no está vinculado a una cuenta Zoho conectada'}><Cloud size={11} /> {conectado ? 'No vinculado' : 'Sin conexión'}</span>}
+      {conectado && !c.en_zoho && c.direccion && <button className="correos-link" onClick={() => setConfirmar('crear')}><CloudUpload size={12} /> Crear en Zoho</button>}
+      {conectado && c.en_zoho && c.estado !== 'Suspendido' && <button className="correos-link" onClick={() => setConfirmar('desactivar')}><PowerOff size={12} /> Suspender</button>}
+      {conectado && c.en_zoho && c.estado === 'Suspendido' && <button className="correos-link" onClick={() => setConfirmar('activar')}><Power size={12} /> Reactivar</button>}
+    </div>
+  );
+}
+
+function BotonBorrar({ titulo, onConfirm }) {
+  const [armado, setArmado] = useState(false);
+  return (
+    <button className={`btn-icon-neon correos-borrar ${armado ? 'armado' : ''}`} title={titulo} aria-label={titulo}
+      onClick={() => { if (!armado) { setArmado(true); setTimeout(() => setArmado(false), 3000); } else onConfirm(); }}>
+      {armado ? '¿Quitar?' : <X size={13} />}
+    </button>
+  );
+}
+
+// ── Vista jerarquía: Oficina → Área → líderes y mesas ────────────────────
+function PersonaJer({ p, ctx }) {
+  const JIcon = JER_ICON[p.jerarquia] || User;
+  return (
+    <button className="jer-persona" data-jer={p.jerarquia} onClick={() => ctx.abrirHistorial(p)} title="Ver historial">
+      <span className="jer-persona-nombre"><JIcon size={13} /> {p.nombre}</span>
+      {p.cuentas.length === 0 && <span className="jer-persona-correo">sin correo</span>}
+      {p.cuentas.map(c => {
+        const s = ctx.servicioPorId.get(c.servicio_id);
+        const meta = metaCorreo(c.estado);
+        return (
+          <span key={c.id} className="jer-cuenta">
+            <span className="jer-persona-correo mono">{c.direccion || 'sin dirección'}</span>
+            <span className="jer-proveedor">{s ? `${s.proveedor}${s.pais ? ` · ${s.pais}` : ''}` : 'sin servicio'}</span>
+            {ctx.fueraDeRegla(p, c) && <span className="jer-fuera" title="No corresponde a la regla de su jerarquía"><AlertTriangle size={11} /></span>}
+            <span className="jer-estado" style={{ '--c': `var(--estado-${meta.token})` }}><meta.Icon size={11} /> {c.estado}</span>
+          </span>
+        );
+      })}
+    </button>
+  );
+}
+
+function VistaJerarquia({ oficinas, ctx }) {
+  return (
+    <div className="jer-areas">
+      {oficinas.map(o => (
+        <section key={o.oficina.id ?? 'sin'} className="jer-oficina card">
+          <h3>
+            <Building2 size={17} />
+            {o.oficina.pais && <span className="correos-pais"><Globe size={12} /> {o.oficina.pais}</span>}
+            {o.oficina.nombre}
+            {o.oficina.edificio_nombre && <span className="chip-grupo">También en Inventario</span>}
+          </h3>
+          {[...new Set(o.grupos.map(g => g.piso))].map(piso => (
+          <div key={piso || 'sin'} className="jer-piso">
+          <h4 className="jer-piso-titulo"><Layers size={14} /> {piso || 'Sin piso'}</h4>
+          {[...new Set(o.grupos.filter(g => g.piso === piso).map(g => g.area))].map(area => {
+            const gs = o.grupos.filter(g => g.piso === piso && g.area === area);
+            const lideres = gs.flatMap(g => g.personas.filter(p => LIDERES.includes(p.jerarquia)));
+            const mesas = gs.map(g => ({ ...g, personas: g.personas.filter(p => !LIDERES.includes(p.jerarquia)) })).filter(g => g.personas.length);
+            return (
+              <div key={area} className="jer-area">
+                <h4 className="jer-area-titulo">{area}</h4>
+                {lideres.length > 0 && <div className={`jer-lideres ${mesas.length ? 'jer-lideres-con-mesas' : ''}`}>{lideres.map(p => <PersonaJer key={p.id} p={p} ctx={ctx} />)}</div>}
+                {mesas.length > 0 && (
+                  <div className="jer-mesas">
+                    {mesas.map(m => {
+                      const tl = m.personas.filter(p => p.jerarquia === 'Team Leader');
+                      const resto = m.personas.filter(p => p.jerarquia !== 'Team Leader');
+                      return (
+                        <div key={m.equipo || 'sin'} className="jer-mesa">
+                          <h5>{m.equipo || 'Sin equipo'}</h5>
+                          {tl.map(p => <PersonaJer key={p.id} p={p} ctx={ctx} />)}
+                          {!tl.length && resto.length > 0 && <div className="correos-sin-tl"><AlertTriangle size={12} /> Sin TL asignado</div>}
+                          {resto.length > 0 && <div className="jer-agentes">{resto.map(p => <PersonaJer key={p.id} p={p} ctx={ctx} />)}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+// ── Paneles ──────────────────────────────────────────────────────────────
+function Modal({ titulo, onClose, children, ancho }) {
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  // Portal al body: la sección vive en un contenedor animado que dejaría el
+  // modal bajo la barra lateral.
+  return createPortal(
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal-box" style={{ maxWidth: ancho || 640 }} role="dialog" aria-modal="true" aria-label={titulo}>
+        <div className="modal-header"><h2>{titulo}</h2><button className="modal-close" onClick={onClose} aria-label="Cerrar"><X size={18} /></button></div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// Una oficina en el catálogo: sus datos y sus equipos (área + Slack + Telegram)
+function OficinaCatalogo({ o, ctx }) {
+  const [eq, setEq] = useState({ piso: '', proyecto: '', area: '', slack: '', telegram: '' });
+  const base = { nombre: o.nombre, pais: o.pais, ubicacion: o.ubicacion, edificio_id: o.edificio_id ?? '' };
+  const idLista = `pisos-cat-${o.id}`;
+  return (
+    <li className="correos-cat-oficina">
+      <div className="correos-cat-fila">
+        <span><b>{o.nombre}</b>{o.pais && <small> · {o.pais}</small>}{o.ubicacion && <small> · {o.ubicacion}</small>}</span>
+        <small>{o.uso} personas · {o.pisos.length} pisos</small>
+        <input className="form-input" defaultValue={o.pais} placeholder="País" list="correos-paises" aria-label={`País de ${o.nombre}`}
+          onBlur={e => e.target.value !== o.pais && ctx.guardar(editarCatalogoCorreo('oficinas', o.id, { ...base, pais: e.target.value }))} />
+        {o.edificio_id
+          ? <span className="correos-zoho-chip" title="Este edificio existe en Inventario y Agentes; se vincula por nombre">También en Inventario</span>
+          : <BotonBorrar titulo={`Quitar ${o.nombre}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('oficinas', o.id), 'Edificio quitado')} />}
+      </div>
+      <ul className="correos-cat-equipos">
+        {o.equipos.map(e => (
+          <li key={e.id}>
+            <b>{e.proyecto ? `${e.proyecto} · ` : ''}{e.piso ? `${e.piso} · ` : ''}{e.area}</b>
+            <span><Hash size={11} /> {e.slack || '—'}</span>
+            <span><MessageCircle size={11} /> {e.telegram || '—'}</span>
+            <BotonBorrar titulo={`Quitar equipo ${e.area}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('equipos', e.id), 'Equipo quitado')} />
+          </li>
+        ))}
+      </ul>
+      <form className="correos-cat-form correos-cat-form-equipo" onSubmit={async e => { e.preventDefault(); await ctx.guardar(crearCatalogoCorreo('equipos', { ...eq, oficina_id: o.id }), 'Equipo agregado'); setEq({ piso: eq.piso, proyecto: '', area: '', slack: '', telegram: '' }); }}>
+        <input className="form-input" placeholder="Piso" list={idLista} value={eq.piso} onChange={e => setEq({ ...eq, piso: e.target.value })} aria-label={`Piso del equipo en ${o.nombre}`} />
+        <datalist id={idLista}>{o.pisos.map(x => <option key={x} value={x} />)}</datalist>
+        <input className="form-input" placeholder="Proyecto (opcional)" value={eq.proyecto} onChange={e => setEq({ ...eq, proyecto: e.target.value })} aria-label={`Proyecto del equipo en ${o.nombre}`} />
+        <input className="form-input" placeholder="Área (ej: Conversión)" value={eq.area} onChange={e => setEq({ ...eq, area: e.target.value })} aria-label={`Área del equipo en ${o.nombre}`} required />
+        <input className="form-input" placeholder="Slack" value={eq.slack} onChange={e => setEq({ ...eq, slack: e.target.value })} aria-label="Slack" />
+        <input className="form-input" placeholder="Telegram" value={eq.telegram} onChange={e => setEq({ ...eq, telegram: e.target.value })} aria-label="Telegram" />
+        <button className="btn btn-secondary btn-sm" type="submit"><Plus size={12} /> Equipo</button>
+      </form>
+    </li>
+  );
+}
+
+// Un dominio en el catálogo: proveedor, país, cuenta Zoho y equipos que lo usan
+function DominioCatalogo({ sv, datos, ctx }) {
+  const [abierto, setAbierto] = useState(false);
+  const base = { nombre: sv.nombre, dominio: sv.dominio, proveedor: sv.proveedor, pais: sv.pais, zoho_cuenta_id: sv.zoho_cuenta_id ?? '', notas: sv.notas };
+  const todosEquipos = datos.oficinas.flatMap(o => o.equipos.map(e => ({ ...e, oficina: o.nombre, proyectoNombre: proyectoDe(o, e).nombre })));
+  const etiqueta = (e) => `${e.proyectoNombre}${e.piso ? ` · ${e.piso}` : ''} · ${e.area}`;
+  const proyectos = ctx.usoDominio.get(sv.id) || [];
+  const usados = todosEquipos.filter(e => sv.equipo_ids.includes(e.id));
+  const alternar = (id) => {
+    const ids = sv.equipo_ids.includes(id) ? sv.equipo_ids.filter(x => x !== id) : [...sv.equipo_ids, id];
+    ctx.guardar(guardarEquiposServicio(sv.id, ids));
+  };
+  return (
+    <li className="correos-cat-oficina">
+      <div className="correos-cat-fila">
+        <span><b className="mono">{sv.dominio}</b><small> · {sv.uso} correos</small></span>
+        <select className="form-input" value={sv.proveedor} aria-label={`Proveedor de ${sv.dominio}`}
+          onChange={e => ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, proveedor: e.target.value }))}>
+          {datos.proveedores.map(p => <option key={p}>{p}</option>)}
+        </select>
+        <input className="form-input" defaultValue={sv.pais} placeholder="País" list="correos-paises" aria-label={`País de ${sv.dominio}`}
+          onBlur={e => e.target.value !== sv.pais && ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, pais: e.target.value }))} />
+        <select className="form-input" value={sv.zoho_cuenta_id ?? ''} aria-label={`Cuenta Zoho de ${sv.dominio}`}
+          onChange={e => ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, zoho_cuenta_id: e.target.value }))}>
+          <option value="">Sin cuenta Zoho</option>{datos.zoho.cuentas.map(z => <option key={z.id} value={z.id}>{z.nombre}</option>)}
+        </select>
+        <BotonBorrar titulo={`Quitar ${sv.dominio}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('servicios', sv.id), 'Dominio quitado')} />
+      </div>
+      <div className="correos-cat-usos">
+        <span>Lo usan: {usados.length ? usados.map(etiqueta).join(', ') : 'ningún equipo'}</span>
+        <button className="correos-link" onClick={() => setAbierto(!abierto)}>{abierto ? 'Listo' : 'Elegir equipos'}</button>
+      </div>
+      {proyectos.length > 1 && (
+        <p className="correos-cat-compartido"><AlertTriangle size={12} /> Compartido entre {proyectos.length} proyectos: {proyectos.join(', ')}</p>
+      )}
+      {abierto && (
+        <div className="correos-cat-checks">
+          {todosEquipos.map(e => (
+            <label key={e.id}><input type="checkbox" checked={sv.equipo_ids.includes(e.id)} onChange={() => alternar(e.id)} /> {etiqueta(e)}</label>
+          ))}
+          {todosEquipos.length === 0 && <span className="correos-ayuda">Agrega primero equipos a las oficinas.</span>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+// Conexión con Zoho Mail: una cuenta por organización. Paso a paso para el
+// Self Client, prueba de conexión y sincronización con vista previa.
+function PanelZoho({ datos, ctx, onClose }) {
+  const { cuentas } = datos.zoho;
+  const [nueva, setNueva] = useState({ nombre: '', dc: 'com', client_id: '', client_secret: '' });
+  const [codigos, setCodigos] = useState({});
+  const [previa, setPrevia] = useState(null);   // { id, r }
+  const [trabajando, setTrabajando] = useState(null);
+  const correr = async (id, fn, ok) => {
+    setTrabajando(id);
+    try { const r = await fn(); if (ok) await ctx.guardar(Promise.resolve(), typeof ok === 'function' ? ok(r) : ok); return r; }
+    catch (e) { ctx.toast(errorDe(e, 'Zoho no respondió'), 'error'); }
+    finally { setTrabajando(null); }
+  };
+  return (
+    <Modal titulo="Conexión con Zoho Mail" onClose={onClose} ancho={860}>
+      <div className="correos-zoho-panel">
+        <details className="correos-zoho-pasos" open={cuentas.length === 0}>
+          <summary>Cómo conectar una cuenta Zoho (una vez por organización)</summary>
+          <ol>
+            <li>Entra a <b>api-console.zoho.com</b> con un usuario administrador de esa organización de Zoho y crea un <b>Self Client</b>.</li>
+            <li>Agrega la cuenta aquí abajo con su nombre, su data center y el <b>Client ID</b> y <b>Client Secret</b> del Self Client.</li>
+            <li>En el Self Client, pestaña <b>Generate Code</b>, pega estos permisos (scope): <code className="mono">{datos.zoho.scopes}</code>, elige 10 minutos y genera el código.</li>
+            <li>Pega ese código en <b>Conectar</b>. Vence a los pocos minutos y se usa una sola vez.</li>
+            <li>Usa <b>Probar</b> y después <b>Sincronizar</b>: primero verás qué cambiaría, y nada se aplica hasta que confirmes.</li>
+          </ol>
+          <p className="correos-ayuda">Los secretos quedan cifrados en el servidor y nunca se muestran de vuelta.</p>
+        </details>
+
+        <ul className="correos-cat-lista">
+          {cuentas.map(z => (
+            <li key={z.id} className="correos-cat-oficina">
+              <div className="correos-cat-fila">
+                <span>
+                  <b>{z.nombre}</b><small> · {datos.zoho.dcs[z.dc] || z.dc}{z.zoid && ` · ZOID ${z.zoid}`}</small>
+                  <span className={`correos-zoho-chip ${z.conectada ? '' : 'correos-zoho-no'}`}>{z.conectada ? <><PlugZap size={11} /> Conectada</> : 'Sin conectar'}</span>
+                </span>
+                <small>{z.ultimo_sync ? `Última sincronización: ${new Date(z.ultimo_sync).toLocaleString('es-CL')}` : 'Nunca sincronizada'}</small>
+                <BotonBorrar titulo={`Quitar ${z.nombre}`} onConfirm={() => ctx.guardar(borrarZohoCuenta(z.id), 'Cuenta Zoho quitada')} />
+              </div>
+              <div className="correos-cat-form">
+                <input className="form-input mono" placeholder="Código de Generate Code" value={codigos[z.id] || ''}
+                  onChange={e => setCodigos({ ...codigos, [z.id]: e.target.value })} aria-label={`Código de conexión de ${z.nombre}`} spellCheck="false" autoComplete="off" />
+                <button className="btn btn-secondary btn-sm" disabled={!codigos[z.id] || trabajando === z.id}
+                  onClick={async () => { await correr(z.id, () => conectarZoho(z.id, codigos[z.id].trim()), 'Cuenta Zoho conectada'); setCodigos({ ...codigos, [z.id]: '' }); }}><PlugZap size={12} /> Conectar</button>
+                <button className="btn btn-secondary btn-sm" disabled={!z.conectada || trabajando === z.id}
+                  onClick={() => correr(z.id, () => probarZoho(z.id), r => `Conexión correcta: ${r.org?.nombre || 'organización'} (${r.org?.usuarios ?? '?'} usuarios)`)}>Probar</button>
+                <button className="btn btn-primary btn-sm" disabled={!z.conectada || trabajando === z.id}
+                  onClick={async () => { const r = await correr(z.id, () => sincronizarZoho(z.id, false)); if (r) setPrevia({ id: z.id, r }); }}>
+                  <RefreshCw size={12} /> {trabajando === z.id ? 'Consultando Zoho…' : 'Sincronizar'}
+                </button>
+              </div>
+              {previa?.id === z.id && (
+                <div className="correos-previa">
+                  <p><b>{previa.r.enZoho}</b> buzones en Zoho. Esto es lo que cambiaría:</p>
+                  <ul className="correos-previa-resumen">
+                    <li><b>{previa.r.dominiosNuevos.length}</b> dominios nuevos</li>
+                    <li><b>{previa.r.dominiosVinculados.length}</b> dominios a vincular</li>
+                    <li><b>{previa.r.buzonesNuevos.length}</b> buzones nuevos (entran como libres)</li>
+                    <li><b>{previa.r.buzonesActualizados.length}</b> con cambios</li>
+                    <li><b>{previa.r.sinCambios}</b> sin cambios</li>
+                  </ul>
+                  <details>
+                    <summary>Ver detalle</summary>
+                    <div className="correos-previa-detalle">
+                      {previa.r.dominiosNuevos.length > 0 && <p><b>Dominios nuevos:</b> {previa.r.dominiosNuevos.join(', ')}</p>}
+                      {previa.r.buzonesNuevos.length > 0 && <p><b>Buzones nuevos:</b> {previa.r.buzonesNuevos.join(', ')}</p>}
+                      {previa.r.buzonesActualizados.map(b => <div key={b.correo}><span className="mono">{b.correo}</span>: {b.cambios.join(' · ')}</div>)}
+                    </div>
+                  </details>
+                  <div className="correos-form-pie">
+                    <button className="btn btn-ghost btn-sm" onClick={() => setPrevia(null)}>Cancelar</button>
+                    <button className="btn btn-primary btn-sm" disabled={trabajando === z.id}
+                      onClick={async () => { const r = await correr(z.id, () => sincronizarZoho(z.id, true), x => `Sincronizado: ${x.buzonesNuevos.length} nuevos, ${x.buzonesActualizados.length} actualizados`); if (r) setPrevia(null); }}>
+                      <RefreshCw size={12} /> Aplicar sincronización
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+          {cuentas.length === 0 && <li className="correos-ayuda">Todavía no hay cuentas Zoho.</li>}
+        </ul>
+
+        <form className="correos-cat-form" onSubmit={async e => {
+          e.preventDefault();
+          await correr('nueva', () => crearZohoCuenta(nueva), 'Cuenta Zoho agregada. Ahora pega el código en "Conectar".');
+          setNueva({ nombre: '', dc: nueva.dc, client_id: '', client_secret: '' });
+        }}>
+          <input className="form-input" placeholder="Nombre (ej: Zoho Ecuador)" value={nueva.nombre} onChange={e => setNueva({ ...nueva, nombre: e.target.value })} aria-label="Nombre de la cuenta Zoho" required />
+          <select className="form-input" value={nueva.dc} onChange={e => setNueva({ ...nueva, dc: e.target.value })} aria-label="Data center">
+            {Object.entries(datos.zoho.dcs).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <input className="form-input mono" placeholder="Client ID" value={nueva.client_id} onChange={e => setNueva({ ...nueva, client_id: e.target.value })} aria-label="Client ID" required spellCheck="false" autoComplete="off" />
+          <input className="form-input mono" type="password" placeholder="Client Secret" value={nueva.client_secret} onChange={e => setNueva({ ...nueva, client_secret: e.target.value })} aria-label="Client Secret" required autoComplete="new-password" />
+          <button className="btn btn-primary btn-sm" type="submit" disabled={trabajando === 'nueva'}><Plus size={13} /> Agregar cuenta</button>
+        </form>
+      </div>
+    </Modal>
+  );
+}
+
+function PanelCatalogos({ datos, ctx, onClose }) {
+  const [of, setOf] = useState({ nombre: '', pais: '', ubicacion: '', edificio_id: '' });
+  const [sv, setSv] = useState({ proveedor: 'Zoho', dominio: '', pais: '' });
+  const paises = [...new Set([...datos.oficinas.map(o => o.pais), ...datos.servicios.map(s => s.pais)].filter(Boolean))].sort();
+  return (
+    <Modal titulo="Edificios, equipos y dominios" onClose={onClose} ancho={980}>
+      <datalist id="correos-paises">{paises.map(p => <option key={p} value={p} />)}</datalist>
+      <div className="correos-catalogos">
+        <section className="correos-cat-ancha">
+          <h3><Building2 size={15} /> Edificios, pisos y equipos</h3>
+          <p className="correos-ayuda">Los edificios del sistema (los de Agentes e Inventario) aparecen siempre. Los que agregues aquí existen solo en Correos. Cada edificio tiene equipos por piso y área, con su Slack y Telegram.</p>
+          <ul className="correos-cat-lista">
+            {datos.oficinas.map(o => <OficinaCatalogo key={o.id} o={o} ctx={ctx} />)}
+          </ul>
+          <form className="correos-cat-form" onSubmit={async e => { e.preventDefault(); await ctx.guardar(crearCatalogoCorreo('oficinas', of), 'Edificio agregado'); setOf({ nombre: '', pais: of.pais, ubicacion: '', edificio_id: '' }); }}>
+            <input className="form-input" placeholder="Nombre del edificio u oficina" value={of.nombre} onChange={e => setOf({ ...of, nombre: e.target.value })} aria-label="Nombre del edificio" required />
+            <input className="form-input" placeholder="País" list="correos-paises" value={of.pais} onChange={e => setOf({ ...of, pais: e.target.value })} aria-label="País del edificio" />
+            <input className="form-input" placeholder="Ubicación" value={of.ubicacion || ''} onChange={e => setOf({ ...of, ubicacion: e.target.value })} aria-label="Ubicación del edificio" />
+            <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar edificio (solo Correos)</button>
+          </form>
+        </section>
+
+        <section className="correos-cat-ancha">
+          <h3><AtSign size={15} /> Dominios</h3>
+          <p className="correos-ayuda">Cada dominio con su proveedor, su país, la cuenta Zoho donde vive y qué equipos lo usan.</p>
+          <ul className="correos-cat-lista">
+            {datos.servicios.map(sv => <DominioCatalogo key={sv.id} sv={sv} datos={datos} ctx={ctx} />)}
+            {datos.servicios.length === 0 && <li className="correos-ayuda">Todavía no hay dominios.</li>}
+          </ul>
+          <form className="correos-cat-form" onSubmit={async e => { e.preventDefault(); await ctx.guardar(crearCatalogoCorreo('servicios', sv), 'Dominio agregado'); setSv({ ...sv, dominio: '' }); }}>
+            <select className="form-input" value={sv.proveedor} onChange={e => setSv({ ...sv, proveedor: e.target.value })} aria-label="Proveedor">
+              {datos.proveedores.map(p => <option key={p}>{p}</option>)}
+            </select>
+            <input className="form-input mono" placeholder="empresa.com" value={sv.dominio} onChange={e => setSv({ ...sv, dominio: e.target.value })} aria-label="Dominio" required spellCheck="false" />
+            <input className="form-input" placeholder="País" list="correos-paises" value={sv.pais} onChange={e => setSv({ ...sv, pais: e.target.value })} aria-label="País del dominio" />
+            <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar dominio</button>
+          </form>
+        </section>
+
+        <section className="correos-reglas">
+          <h3><ShieldCheck size={15} /> Reglas por jerarquía</h3>
+          <p className="correos-ayuda">Qué proveedor corresponde a cada cargo. Sin ninguno marcado, se permite cualquiera. Los correos que no cumplan la regla se marcan en la tabla.</p>
+          <table>
+            <thead><tr><th>Jerarquía</th>{datos.proveedores.map(p => <th key={p}>{p}</th>)}</tr></thead>
+            <tbody>
+              {datos.jerarquias.map(j => (
+                <tr key={j}>
+                  <td>{j}</td>
+                  {datos.proveedores.map(p => {
+                    const actual = datos.reglas[j] || [];
+                    const marcado = actual.includes(p);
+                    return (
+                      <td key={p}>
+                        <input type="checkbox" checked={marcado} aria-label={`${j}: ${p}`}
+                          onChange={() => ctx.guardar(guardarReglaCorreo(j, marcado ? actual.filter(x => x !== p) : [...actual, p]), 'Regla guardada')} />
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </Modal>
+  );
+}
+
+// Nuevo pedido: la persona (oficina, área, equipo, jerarquía) y el correo que
+// pidió (país → servicio que cumpla la regla de su jerarquía).
+function PanelPedido({ datos, areas, ctx, onClose }) {
+  const [p, setP] = useState({ nombre: '', oficina_id: '', piso: '', area: '', equipo: '', jerarquia: 'Agente', nota: '', pais: '', servicio_id: '' });
+  const [guardando, setGuardando] = useState(false);
+  const oficina = datos.oficinas.find(o => String(o.id) === String(p.oficina_id));
+  const paises = [...new Set(datos.servicios.map(s => s.pais).filter(Boolean))].sort();
+  const pais = p.pais || oficina?.pais || '';
+  const sugerido = servicioSugerido(datos, p.jerarquia, pais);
+  const servicioId = p.servicio_id || sugerido?.id || '';
+  const servicio = datos.servicios.find(s => String(s.id) === String(servicioId));
+  const fuera = servicio && !permitido(datos.reglas, p.jerarquia, servicio.proveedor);
+  return (
+    <Modal titulo="Nuevo pedido de correo" onClose={onClose} ancho={720}>
+      <form className="correos-form" onSubmit={async e => {
+        e.preventDefault();
+        setGuardando(true);
+        try {
+          const nueva = await crearPersonaCorreo({ ...p, oficina_id: p.oficina_id || null });
+          await crearCuentaCorreo({ persona_id: nueva.id, servicio_id: servicioId || null, direccion: sugerirCorreo(p.nombre, servicio?.dominio), estado: 'Pendiente' });
+          await ctx.guardar(Promise.resolve(), `Pedido de ${p.nombre} registrado`);
+          setP({ ...p, nombre: '', nota: '', servicio_id: '' });
+        } catch (err) { ctx.toast(errorDe(err, 'No se pudo registrar el pedido'), 'error'); }
+        finally { setGuardando(false); }
+      }}>
+        <h4 className="correos-form-ancho correos-form-seccion"><User size={14} /> Persona</h4>
+        <label>Nombre<input className="form-input" required value={p.nombre} onChange={e => setP({ ...p, nombre: e.target.value })} autoFocus /></label>
+        <label>Edificio<select className="form-input" value={p.oficina_id} onChange={e => setP({ ...p, oficina_id: e.target.value, piso: '', servicio_id: '' })}>
+          <option value="">— elegir —</option>{datos.oficinas.map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
+        </select></label>
+        <label>Piso<input className="form-input" list="pedido-pisos" value={p.piso} onChange={e => setP({ ...p, piso: e.target.value })} placeholder="Ej: PISO 4" /></label>
+        <datalist id="pedido-pisos">{(oficina?.pisos || []).map(x => <option key={x} value={x} />)}</datalist>
+        <label>Área<input className="form-input" list="correos-areas" value={p.area} onChange={e => setP({ ...p, area: e.target.value })} placeholder="Conversión, Sales, Retención…" /></label>
+        <datalist id="correos-areas">{areas.map(a => <option key={a} value={a} />)}</datalist>
+        <label>Equipo / mesa<input className="form-input" value={p.equipo} onChange={e => setP({ ...p, equipo: e.target.value })} placeholder="Ej: M1, Mesa 2" /></label>
+        <label>Jerarquía<select className="form-input" value={p.jerarquia} onChange={e => setP({ ...p, jerarquia: e.target.value, servicio_id: '' })}>{datos.jerarquias.map(j => <option key={j}>{j}</option>)}</select></label>
+        <label>Nota<input className="form-input" value={p.nota} onChange={e => setP({ ...p, nota: e.target.value })} /></label>
+
+        <h4 className="correos-form-ancho correos-form-seccion"><Mail size={14} /> Correo pedido</h4>
+        <label>País pedido<select className="form-input" value={p.pais} onChange={e => setP({ ...p, pais: e.target.value, servicio_id: '' })}>
+          <option value="">{oficina?.pais ? `El de la oficina (${oficina.pais})` : 'Cualquiera'}</option>{paises.map(x => <option key={x}>{x}</option>)}
+        </select></label>
+        <label>Servicio<select className={`form-input ${fuera ? 'correos-fuera' : ''}`} value={servicioId} onChange={e => setP({ ...p, servicio_id: e.target.value })}>
+          <option value="">— elegir —</option><OpcionesServicio datos={datos} jerarquia={p.jerarquia} />
+        </select></label>
+        <p className="correos-ayuda correos-form-ancho">
+          {fuera
+            ? <span className="correos-regla"><AlertTriangle size={11} /> {servicio.proveedor} no corresponde a {p.jerarquia} según las reglas.</span>
+            : servicio ? <>Se registra como <b>Pendiente</b> con el correo sugerido <span className="mono">{sugerirCorreo(p.nombre || 'nombre apellido', servicio.dominio)}</span>; después lo puedes cambiar.</>
+              : 'Agrega primero un servicio en "Oficinas, servicios y reglas".'}
+        </p>
+        <div className="correos-form-ancho correos-form-pie">
+          <button className="btn btn-ghost" type="button" onClick={onClose}>Cerrar</button>
+          <button className="btn btn-primary" type="submit" disabled={guardando}><Plus size={14} /> {guardando ? 'Guardando…' : 'Registrar pedido'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function PanelImportar({ onClose, onHecho, toast }) {
+  const [archivo, setArchivo] = useState(null); // { nombre, base64 }
+  const [previa, setPrevia] = useState(null);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState('');
+
+  const leer = (file) => {
+    if (!file) return;
+    if (!/\.(csv|xlsx)$/i.test(file.name)) { setError('El archivo debe ser .csv o .xlsx'); return; }
+    if (file.size > 700 * 1024) { setError('El archivo es muy grande (máximo 700 KB).'); return; }
+    const r = new FileReader();
+    r.onload = async () => {
+      const base64 = String(r.result).split(',')[1];
+      setArchivo({ nombre: file.name, base64 });
+      setError(''); setPrevia(null); setCargando(true);
+      try { setPrevia(await importarCorreos({ nombre: file.name, archivo: base64, aplicar: false })); }
+      catch (e) { setError(errorDe(e, 'No se pudo leer el archivo')); }
+      finally { setCargando(false); }
+    };
+    r.readAsDataURL(file);
+  };
+
+  const aplicar = async () => {
+    setCargando(true);
+    try {
+      const res = await importarCorreos({ nombre: archivo.nombre, archivo: archivo.base64, aplicar: true });
+      toast(`Importado: ${res.personasNuevas.length} personas nuevas, ${res.correosNuevos.length} correos nuevos, ${res.actualizados.length} actualizados`);
+      onHecho(); onClose();
+    } catch (e) { setError(errorDe(e, 'No se pudo importar')); setCargando(false); }
+  };
+
+  const etiquetaCampo = { estado: 'Estado', area: 'Área', equipo: 'Equipo', jerarquia: 'Jerarquía', nota: 'Nota', servicio_id: 'Servicio', oficina_id: 'Oficina', rol_servicio: 'Rol', ultimo_acceso: 'Último acceso' };
+
+  return (
+    <Modal titulo="Importar correos" onClose={onClose} ancho={720}>
+      <div className="correos-importar">
+        <p className="correos-ayuda">Acepta el Excel que exporta esta sección (con País oficina, Oficina, Área, Equipo, Jerarquía, Nombre, Correo, Proveedor, Dominio y País) o el CSV de usuarios exportado desde Zoho Mail. Antes de aplicar verás qué va a cambiar; nunca se borra nada.</p>
+        <label className="correos-archivo"
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => { e.preventDefault(); leer(e.dataTransfer.files[0]); }}>
+          <Upload size={20} />
+          <span>{archivo ? archivo.nombre : 'Arrastra el archivo aquí o haz clic para elegirlo'}</span>
+          <input type="file" accept=".csv,.xlsx" onChange={e => leer(e.target.files[0])} />
+        </label>
+        {cargando && <div className="skeleton-bar" style={{ height: 80, borderRadius: 10 }} />}
+        {error && <p className="correos-error">{error}</p>}
+        {previa && !cargando && (
+          <div className="correos-previa">
+            <p><b>{previa.formato}</b> · {previa.filas} filas</p>
+            <ul className="correos-previa-resumen">
+              <li><b>{previa.personasNuevas.length}</b> personas nuevas</li>
+              <li><b>{previa.correosNuevos.length}</b> correos nuevos</li>
+              <li><b>{previa.actualizados.length}</b> con cambios</li>
+              <li><b>{previa.sinCambios}</b> sin cambios</li>
+              {previa.serviciosNuevos.length > 0 && <li><b>{previa.serviciosNuevos.length}</b> servicios nuevos: {previa.serviciosNuevos.join(', ')}</li>}
+              {previa.oficinasNuevas.length > 0 && <li><b>{previa.oficinasNuevas.length}</b> oficinas nuevas: {previa.oficinasNuevas.join(', ')}</li>}
+            </ul>
+            {previa.errores.length > 0 && <div className="correos-error">{previa.errores.map(e => <div key={e}>{e}</div>)}</div>}
+            <details open={previa.actualizados.length <= 15}>
+              <summary>Ver detalle</summary>
+              <div className="correos-previa-detalle">
+                {previa.personasNuevas.length > 0 && <p><b>Nuevas:</b> {previa.personasNuevas.join(', ')}</p>}
+                {previa.actualizados.map(a => (
+                  <div key={a.nombre + a.correo}>
+                    <b>{a.nombre}</b> <span className="mono">{a.correo}</span>
+                    <ul>{a.cambios.map(c => <li key={c.campo}>{etiquetaCampo[c.campo] || c.campo}: {c.ant || '—'} → {c.nuevo}</li>)}</ul>
+                  </div>
+                ))}
+              </div>
+            </details>
+            <div className="correos-form-pie">
+              <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
+              <button className="btn btn-primary" onClick={aplicar} disabled={!previa.personasNuevas.length && !previa.correosNuevos.length && !previa.actualizados.length}>
+                <Upload size={14} /> Aplicar importación
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+const CAMPO_HIST = {
+  zoho: 'Zoho', gestor: 'Gestor (anterior)', asignacion: 'Asignación', liberado: 'Liberado',
+  creacion: 'Alta', eliminacion: 'Baja', cuenta_creada: 'Pedido de correo', cuenta_eliminada: 'Correo quitado',
+  importacion: 'Importación', clave: 'Clave', clave_vista: 'Clave vista', direccion: 'Correo', estado: 'Estado',
+  servicio_id: 'Servicio', oficina_id: 'Oficina', nombre: 'Nombre', area: 'Área', equipo: 'Equipo', jerarquia: 'Jerarquía', nota: 'Nota',
+  regla: 'Regla',
+};
+
+function PanelHistorial({ persona, onClose }) {
+  const [filas, setFilas] = useState(null);
+  useEffect(() => {
+    getHistorialCorreos(persona ? { persona_id: persona.id, limit: 200 } : { limit: 150 }).then(setFilas).catch(() => setFilas([]));
+  }, [persona]);
+  return (
+    <Modal titulo={persona ? `Historial · ${persona.nombre}` : 'Historial de correos'} onClose={onClose} ancho={680}>
+      {filas === null ? <div className="skeleton-bar" style={{ height: 120 }} /> : filas.length === 0 ? (
+        <p className="correos-ayuda">Sin cambios registrados todavía.</p>
+      ) : (
+        <ul className="correos-historial">
+          {filas.map(h => (
+            <li key={h.id} className={h.campo === 'clave_vista' ? 'correos-hist-clave' : ''}>
+              <div className="correos-hist-top">
+                {!persona && <b>{h.persona_nombre}</b>}
+                <span className="chip-grupo">{CAMPO_HIST[h.campo] || h.campo}</span>
+                <time>{new Date(h.created_at).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+              </div>
+              <div className="correos-hist-cambio">
+                {h.valor_ant && <span className="dash-feed-ant">{h.valor_ant}</span>}
+                {h.valor_ant && h.valor_nuevo && ' → '}
+                {h.valor_nuevo && <span>{h.valor_nuevo}</span>}
+              </div>
+              <small>por {h.usuario_nombre}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}

@@ -75,7 +75,9 @@ export default function EdificioPopup({ edificio, origen, edificios, rol, esGlob
   const [cerrando, setCerrando] = useState(false);
   const primeraCarga = useRef(true);
 
+  const [errorCarga, setErrorCarga] = useState(false);
   const cargar = () => getAgentesTablero(edificio.id).then(d => {
+    setErrorCarga(false);
     setTablero(d.tablero || {});
     const lista = ordenPisos(d.pisos || []);
     setPisos(lista);
@@ -85,7 +87,7 @@ export default function EdificioPopup({ edificio, origen, edificios, rol, esGlob
     if (primeraCarga.current && lista.length) setAbiertos(new Set([lista[0]]));
     primeraCarga.current = false;
     setLoading(false);
-  });
+  }).catch(() => { setErrorCarga(true); setLoading(false); });
 
   useEffect(() => { cargar(); }, [edificio.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -214,6 +216,8 @@ export default function EdificioPopup({ edificio, origen, edificios, rol, esGlob
         <div className="edp-cuerpo">
           {loading ? (
             <div className="skeleton-bar" style={{ height: 160, borderRadius: 14 }} />
+          ) : errorCarga ? (
+            <p className="edp-vacio">No se pudo cargar este edificio. Cierra la ventana y vuelve a abrirla.</p>
           ) : pisos.length === 0 ? (
             <p className="edp-vacio">Este edificio no tiene agentes con equipos asignados a un piso.</p>
           ) : (

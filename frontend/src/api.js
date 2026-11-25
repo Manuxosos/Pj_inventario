@@ -110,3 +110,32 @@ export const eliminarAccesorio  = (id)        => api.delete(`/accesorios/${id}`)
 // Edificios (Fase 2) — solo cuentas de alcance global (admin, observador global)
 export const getEdificios   = ()     => api.get('/edificios').then(r => r.data);
 export const createEdificio = (data) => api.post('/edificios', data).then(r => r.data);
+
+// Correos corporativos
+export const getCorreos          = ()            => api.get('/correos').then(r => r.data);
+export const crearPersonaCorreo  = (data)        => api.post('/correos/personas', data).then(r => r.data);
+export const editarPersonaCorreo = (id, data)    => api.put(`/correos/personas/${id}`, data).then(r => r.data);
+export const borrarPersonaCorreo = (id)          => api.delete(`/correos/personas/${id}`).then(r => r.data);
+export const crearCuentaCorreo   = (data)        => api.post('/correos/cuentas', data).then(r => r.data);
+export const editarCuentaCorreo  = (id, data)    => api.put(`/correos/cuentas/${id}`, data).then(r => r.data);
+export const borrarCuentaCorreo  = (id)          => api.delete(`/correos/cuentas/${id}`).then(r => r.data);
+export const guardarClaveCorreo  = (id, clave)   => api.put(`/correos/cuentas/${id}/clave`, { clave }).then(r => r.data);
+export const verClaveCorreo      = (id)          => api.post(`/correos/cuentas/${id}/clave/ver`).then(r => r.data);
+export const crearCatalogoCorreo = (tipo, data)  => api.post(`/correos/${tipo}`, data).then(r => r.data);
+export const editarCatalogoCorreo = (tipo, id, data) => api.put(`/correos/${tipo}/${id}`, data).then(r => r.data);
+export const borrarCatalogoCorreo = (tipo, id)   => api.delete(`/correos/${tipo}/${id}`).then(r => r.data);
+export const getHistorialCorreos = (params)      => api.get('/correos/historial', { params }).then(r => r.data);
+export const exportarCorreos     = ()            => api.get('/correos/exportar', { responseType: 'blob' }).then(r => r.data);
+export const importarCorreos     = (data)        => api.post('/correos/importar', data).then(r => r.data);
+export const guardarReglaCorreo  = (jerarquia, proveedores) => api.put('/correos/reglas', { jerarquia, proveedores }).then(r => r.data);
+// Correos: acciones de buzón y Zoho
+export const generarClaveCorreo  = (id, data)    => api.post(`/correos/cuentas/${id}/clave/generar`, data).then(r => r.data);
+export const crearEnZohoCorreo   = (id, data)    => api.post(`/correos/cuentas/${id}/zoho/crear`, data || {}).then(r => r.data);
+export const estadoZohoCorreo    = (id, accion)  => api.post(`/correos/cuentas/${id}/zoho/estado`, { accion }).then(r => r.data);
+export const guardarEquiposServicio = (id, equipo_ids) => api.put(`/correos/servicios/${id}/equipos`, { equipo_ids }).then(r => r.data);
+export const crearZohoCuenta     = (data)        => api.post('/correos/zoho', data).then(r => r.data);
+export const editarZohoCuenta    = (id, data)    => api.put(`/correos/zoho/${id}`, data).then(r => r.data);
+export const borrarZohoCuenta    = (id)          => api.delete(`/correos/zoho/${id}`).then(r => r.data);
+export const conectarZoho        = (id, codigo)  => api.post(`/correos/zoho/${id}/conectar`, { codigo }).then(r => r.data);
+export const probarZoho          = (id)          => api.post(`/correos/zoho/${id}/probar`).then(r => r.data);
+export const sincronizarZoho     = (id, aplicar) => api.post(`/correos/zoho/${id}/sincronizar`, { aplicar }).then(r => r.data);

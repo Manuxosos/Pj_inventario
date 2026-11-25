@@ -1,6 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Home, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Search, Building2, Menu, X } from 'lucide-react';
+import { Home, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, Menu, X } from 'lucide-react';
 import Login from './components/Login';
 import { getEquipo, getEdificios, setEdificioActivo } from './api';
 import Toast from './components/Toast';
@@ -20,6 +20,7 @@ const Tickets      = lazy(() => import('./components/Tickets'));
 const Gastos       = lazy(() => import('./components/Gastos'));
 const Bajas        = lazy(() => import('./components/Bajas'));
 const Agentes      = lazy(() => import('./components/Agentes'));
+const Correos      = lazy(() => import('./components/Correos'));
 const GlobalSearch = lazy(() => import('./components/GlobalSearch'));
 
 const INACTIVIDAD_MS = 15 * 60 * 1000;
@@ -62,6 +63,8 @@ export default function App() {
   const rol      = userInfo?.rol || 'observador';
   const puedeEditar  = rol === 'admin' || rol === 'it';
   const esAdmin      = rol === 'admin';
+  // Solo para mostrar u ocultar Correos: el servidor lo vuelve a comprobar.
+  const esSuperAdmin = esAdmin && !!userInfo?.super_admin;
   // Alcance global (Fase 2): cuentas sin edificio_id fijo ven todos los
   // edificios y pueden elegir cuál mirar. Admin siempre es global; un
   // observador puede ser global (Santiago) o limitado a un solo edificio.
@@ -230,6 +233,11 @@ export default function App() {
             <NavLink to="/agentes" className={navClass} onClick={cerrarMenu}>
               <Armchair size={16} /> Agentes
             </NavLink>
+            {esSuperAdmin && (
+              <NavLink to="/correos" className={navClass} onClick={cerrarMenu}>
+                <Mail size={16} /> Correos
+              </NavLink>
+            )}
             {esAdmin && (
               <NavLink to="/usuarios" className={navClass} onClick={cerrarMenu}>
                 <Users size={16} /> Usuarios
@@ -309,7 +317,7 @@ export default function App() {
       <Routes>
         <Route path="/inicio" element={
           <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
-            <Inicio onGoToTab={(t) => irA(t)} userBadge={userBadge} onLogout={handleLogout} />
+            <Inicio onGoToTab={(t) => irA(t)} userBadge={userBadge} onLogout={handleLogout} ocultar={esSuperAdmin ? [] : ['correos']} />
           </Suspense>
         } />
         <Route path="/dashboard" element={seccion(
@@ -354,6 +362,9 @@ export default function App() {
             refresh={refresh}
           />
         )} />
+        <Route path="/correos" element={
+          esSuperAdmin ? seccion(<Correos showToast={showToast} />) : <Navigate to="/inicio" replace />
+        } />
         <Route path="/usuarios" element={
           esAdmin ? seccion(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/inicio" replace />
         } />
