@@ -469,14 +469,14 @@ async function initSchema() {
   await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS piso TEXT NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE correo_equipos ADD COLUMN IF NOT EXISTS piso TEXT NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE correo_equipos DROP CONSTRAINT IF EXISTS correo_equipos_oficina_id_area_key`);
+  // Proyecto del equipo (ej: ScreenerMarket, EC Ete Group): dos proyectos pueden
+  // compartir edificio y área. Debe existir antes del índice que la usa.
+  await pool.query(`ALTER TABLE correo_equipos ADD COLUMN IF NOT EXISTS proyecto TEXT NOT NULL DEFAULT ''`);
   // Un edificio puede tener varios proyectos con las mismas áreas (p. ej. PY: Orbex y Aurum),
   // así que el proyecto también distingue al equipo.
   await pool.query(`DROP INDEX IF EXISTS correo_equipos_oficina_piso_area`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_equipos_oficina_piso_area_proyecto ON correo_equipos (oficina_id, piso, area, proyecto)`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_oficinas_edificio_unico ON correo_oficinas (edificio_id) WHERE edificio_id IS NOT NULL`);
-  // Proyecto del equipo (ej: ScreenerMarket, EC Ete Group): dos proyectos pueden
-  // compartir edificio y área en pisos distintos.
-  await pool.query(`ALTER TABLE correo_equipos ADD COLUMN IF NOT EXISTS proyecto TEXT NOT NULL DEFAULT ''`);
 
   // Crear admin por defecto si no hay usuarios
   const { rows } = await pool.query('SELECT COUNT(*) n FROM usuarios');
