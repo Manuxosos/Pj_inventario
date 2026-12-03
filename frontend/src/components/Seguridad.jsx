@@ -36,6 +36,8 @@ export default function Seguridad({ showToast }) {
         </div>
       </div>
 
+      <ResumenCards />
+
       <div className="seguridad-tabs">
         {TABS.map(t => (
           <button
@@ -53,6 +55,47 @@ export default function Seguridad({ showToast }) {
       {tab === 'activos' && <ActivosTab showToast={showToast} />}
       {tab === 'plan' && <PlanTab showToast={showToast} />}
       {tab === 'procedimientos' && <ProcedimientosTab />}
+    </div>
+  );
+}
+
+// ── Resumen ──────────────────────────────────────────────────────────────────
+function ResumenCards() {
+  const [datos, setDatos] = useState(null);
+
+  useEffect(() => {
+    Promise.all([getSeguridadRiesgos(), getSeguridadControles(), getSeguridadAcciones()])
+      .then(([riesgos, controles, acciones]) => setDatos({ riesgos, controles, acciones }));
+  }, []);
+
+  if (!datos) return null;
+
+  const { riesgos, controles, acciones } = datos;
+  const abiertos = riesgos.filter(r => r.estado !== 'resuelto');
+  const altos = abiertos.filter(r => r.nivel === 'alto').length;
+  const medios = abiertos.filter(r => r.nivel === 'medio').length;
+  const implementados = controles.filter(c => c.estado === 'implementado').length;
+  const pctControles = controles.length ? Math.round((implementados / controles.length) * 100) : 0;
+  const pendientes = acciones.filter(a => !a.completado).length;
+
+  return (
+    <div className="seguridad-resumen">
+      <div className="card seguridad-resumen-card">
+        <span className="seguridad-resumen-num">{altos}</span>
+        <span className="seguridad-resumen-label">🔴 Riesgos altos abiertos</span>
+      </div>
+      <div className="card seguridad-resumen-card">
+        <span className="seguridad-resumen-num">{medios}</span>
+        <span className="seguridad-resumen-label">🟡 Riesgos medios abiertos</span>
+      </div>
+      <div className="card seguridad-resumen-card">
+        <span className="seguridad-resumen-num">{pctControles}%</span>
+        <span className="seguridad-resumen-label">Controles implementados</span>
+      </div>
+      <div className="card seguridad-resumen-card">
+        <span className="seguridad-resumen-num">{pendientes}</span>
+        <span className="seguridad-resumen-label">Acciones pendientes</span>
+      </div>
     </div>
   );
 }
@@ -167,6 +210,7 @@ function RiesgosTab({ showToast }) {
 function ControlesTab({ showToast }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [nuevo, setNuevo] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
   const cargar = () => { setLoading(true); getSeguridadControles().then(d => { setItems(d); setLoading(false); }); };
@@ -179,6 +223,17 @@ function ControlesTab({ showToast }) {
     } catch {
       showToast?.('No se pudo guardar el cambio', 'error');
       cargar();
+    }
+  };
+
+  const handleCrear = async (e) => {
+    e.preventDefault();
+    try {
+      await crearSeguridadControl(nuevo);
+      setNuevo(null);
+      cargar();
+    } catch (err) {
+      showToast?.(err.response?.data?.error || 'No se pudo crear', 'error');
     }
   };
 
@@ -195,6 +250,30 @@ function ControlesTab({ showToast }) {
 
   return (
     <div>
+      <div className="seguridad-toolbar">
+        <button className="btn btn-primary" onClick={() => setNuevo({ id: '', nombre: '', categoria: '', estado: 'no_implementado', riesgo_relacionado: '' })}>
+          <PlusCircle size={14} /> Nuevo control
+        </button>
+      </div>
+
+      {nuevo && (
+        <form className="card seguridad-form-nueva" onSubmit={handleCrear}>
+          <input className="form-input" placeholder="ID (ej: C-31)" style={{ maxWidth: 110 }}
+            value={nuevo.id} onChange={e => setNuevo({ ...nuevo, id: e.target.value })} />
+          <input className="form-input" placeholder="Nombre del control" style={{ flex: 1, minWidth: 200 }}
+            value={nuevo.nombre} onChange={e => setNuevo({ ...nuevo, nombre: e.target.value })} />
+          <input className="form-input" placeholder="Categoría" style={{ maxWidth: 160 }}
+            value={nuevo.categoria} onChange={e => setNuevo({ ...nuevo, categoria: e.target.value })} />
+          <select className="form-input" style={{ maxWidth: 170 }} value={nuevo.estado} onChange={e => setNuevo({ ...nuevo, estado: e.target.value })}>
+            {Object.entries(EST_CTRL_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <input className="form-input" placeholder="Riesgo relacionado (ej: R-04)" style={{ maxWidth: 170 }}
+            value={nuevo.riesgo_relacionado} onChange={e => setNuevo({ ...nuevo, riesgo_relacionado: e.target.value })} />
+          <button type="submit" className="btn btn-primary">Guardar</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setNuevo(null)}><X size={14} /></button>
+        </form>
+      )}
+
       {loading ? <div className="table-loading">Cargando...</div> : (
         Object.entries(porCategoria).map(([categoria, lista]) => (
           <div key={categoria} className="seguridad-categoria">
@@ -243,6 +322,7 @@ function ControlesTab({ showToast }) {
 function ActivosTab({ showToast }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [nuevo, setNuevo] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
   const cargar = () => { setLoading(true); getSeguridadActivos().then(d => { setItems(d); setLoading(false); }); };
@@ -258,6 +338,17 @@ function ActivosTab({ showToast }) {
     }
   };
 
+  const handleCrear = async (e) => {
+    e.preventDefault();
+    try {
+      await crearSeguridadActivo(nuevo);
+      setNuevo(null);
+      cargar();
+    } catch (err) {
+      showToast?.(err.response?.data?.error || 'No se pudo crear', 'error');
+    }
+  };
+
   const handleDelete = async () => {
     await borrarSeguridadActivo(confirmDelete.id);
     setItems(prev => prev.filter(a => a.id !== confirmDelete.id));
@@ -266,6 +357,32 @@ function ActivosTab({ showToast }) {
 
   return (
     <div>
+      <div className="seguridad-toolbar">
+        <button className="btn btn-primary" onClick={() => setNuevo({ id: '', nombre: '', tipo: '', ubicacion: '', dueno: '', clasificacion: 'confidencial' })}>
+          <PlusCircle size={14} /> Nuevo activo
+        </button>
+      </div>
+
+      {nuevo && (
+        <form className="card seguridad-form-nueva" onSubmit={handleCrear}>
+          <input className="form-input" placeholder="ID (ej: A-12)" style={{ maxWidth: 110 }}
+            value={nuevo.id} onChange={e => setNuevo({ ...nuevo, id: e.target.value })} />
+          <input className="form-input" placeholder="Nombre del activo" style={{ flex: 1, minWidth: 180 }}
+            value={nuevo.nombre} onChange={e => setNuevo({ ...nuevo, nombre: e.target.value })} />
+          <input className="form-input" placeholder="Tipo" style={{ maxWidth: 130 }}
+            value={nuevo.tipo} onChange={e => setNuevo({ ...nuevo, tipo: e.target.value })} />
+          <input className="form-input" placeholder="Dónde vive" style={{ maxWidth: 170 }}
+            value={nuevo.ubicacion} onChange={e => setNuevo({ ...nuevo, ubicacion: e.target.value })} />
+          <input className="form-input" placeholder="Dueño" style={{ maxWidth: 140 }}
+            value={nuevo.dueno} onChange={e => setNuevo({ ...nuevo, dueno: e.target.value })} />
+          <select className="form-input" style={{ maxWidth: 150 }} value={nuevo.clasificacion} onChange={e => setNuevo({ ...nuevo, clasificacion: e.target.value })}>
+            {Object.entries(CLASIF_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <button type="submit" className="btn btn-primary">Guardar</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setNuevo(null)}><X size={14} /></button>
+        </form>
+      )}
+
       <div className="table-wrapper card">
         {loading ? <div className="table-loading">Cargando...</div> : (
           <table className="equip-table">
