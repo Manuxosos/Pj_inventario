@@ -1,376 +1,696 @@
 {
+  "categorias": [
+    {
+      "id": "acceso",
+      "nombre": "Acceso e identidad",
+      "orden": 1
+    },
+    {
+      "id": "sesion",
+      "nombre": "Sesión y autenticación",
+      "orden": 2
+    },
+    {
+      "id": "infraestructura",
+      "nombre": "Infraestructura",
+      "orden": 3
+    },
+    {
+      "id": "proveedores",
+      "nombre": "Proveedores",
+      "orden": 4
+    },
+    {
+      "id": "dispositivos",
+      "nombre": "Dispositivos",
+      "orden": 5
+    },
+    {
+      "id": "incidentes",
+      "nombre": "Incidentes y continuidad",
+      "orden": 6
+    }
+  ],
+  "frecuencias": [
+    {
+      "id": "continuo",
+      "nombre": "Continuo",
+      "orden": 1
+    },
+    {
+      "id": "diaria",
+      "nombre": "Diaria",
+      "orden": 2
+    },
+    {
+      "id": "semanal",
+      "nombre": "Semanal",
+      "orden": 3
+    },
+    {
+      "id": "mensual",
+      "nombre": "Mensual",
+      "orden": 4
+    },
+    {
+      "id": "trimestral",
+      "nombre": "Trimestral",
+      "orden": 5
+    },
+    {
+      "id": "semestral",
+      "nombre": "Semestral",
+      "orden": 6
+    },
+    {
+      "id": "anual",
+      "nombre": "Anual",
+      "orden": 7
+    },
+    {
+      "id": "bajo_demanda",
+      "nombre": "Bajo demanda",
+      "orden": 8
+    }
+  ],
+  "actores": [
+    {
+      "id": 1,
+      "tipo": "area",
+      "nombre": "IT",
+      "descripcion": ""
+    },
+    {
+      "id": 2,
+      "tipo": "area",
+      "nombre": "Dirección",
+      "descripcion": ""
+    },
+    {
+      "id": 3,
+      "tipo": "area",
+      "nombre": "Legal",
+      "descripcion": ""
+    },
+    {
+      "id": 4,
+      "tipo": "area",
+      "nombre": "RRHH",
+      "descripcion": ""
+    },
+    {
+      "id": 5,
+      "tipo": "area",
+      "nombre": "Operaciones",
+      "descripcion": ""
+    },
+    {
+      "id": 6,
+      "tipo": "area",
+      "nombre": "Administración",
+      "descripcion": ""
+    },
+    {
+      "id": 7,
+      "tipo": "area",
+      "nombre": "Jefe de Proyecto/Marca",
+      "descripcion": ""
+    },
+    {
+      "id": 8,
+      "tipo": "area",
+      "nombre": "Gerencia de Operaciones",
+      "descripcion": ""
+    },
+    {
+      "id": 9,
+      "tipo": "automatizacion",
+      "nombre": "Monitoreo automático",
+      "descripcion": "Verificación periódica de un control sin intervención humana."
+    },
+    {
+      "id": 10,
+      "tipo": "automatizacion",
+      "nombre": "Alerta por correo",
+      "descripcion": "Aviso automático cuando algo requiere atención (vencimiento, anomalía)."
+    },
+    {
+      "id": 11,
+      "tipo": "automatizacion",
+      "nombre": "Revisión programada",
+      "descripcion": "Chequeo que se dispara solo, en una fecha o intervalo fijo."
+    },
+    {
+      "id": 12,
+      "tipo": "automatizacion",
+      "nombre": "Respaldo automático",
+      "descripcion": "Backup que corre solo, sin que alguien lo ejecute a mano."
+    },
+    {
+      "id": 13,
+      "tipo": "automatizacion",
+      "nombre": "Escaneo de vulnerabilidades",
+      "descripcion": "Análisis automático de seguridad sobre sistemas o dependencias."
+    }
+  ],
   "riesgos": [
     {
       "id": "R-01",
       "titulo": "Repositorio de OfficeTech público en GitHub, posible secreto expuesto",
       "nivel": "alto",
       "accion": "Privar el repo + auditar historial + rotar secretos expuestos",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-02",
       "titulo": "Cuenta de administrador del servidor sin bloqueo ni MFA confirmados",
       "nivel": "alto",
       "accion": "Habilitar MFA y políticas de bloqueo en la cuenta de administrador",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-03",
       "titulo": "Backups sin automatizar, en el mismo servidor",
       "nivel": "alto",
       "accion": "Backup automático y cifrado fuera del servidor, con prueba de restauración",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-04",
       "titulo": "Sin MFA en Zoho, Google Workspace, Slack ni en el login de OfficeTech",
       "nivel": "alto",
       "accion": "Activar MFA en todo, empezando por administradores",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-05",
       "titulo": "Fuga de datos de clientes por rotación alta de agentes",
       "nivel": "alto",
       "accion": "Verificar revocación de accesos el mismo día en cada baja, sin excepción",
-      "responsable": "RRHH + IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-06",
       "titulo": "Ubicación sin confirmar de hojas de cálculo de leads",
       "nivel": "medio",
       "accion": "Confirmar ubicación y migrar a repositorio controlado",
-      "responsable": "Operaciones + IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-07",
       "titulo": "Grabaciones sin política de retención ni control de acceso",
       "nivel": "medio",
       "accion": "Definir plazo de retención y quién puede escuchar qué",
-      "responsable": "Operaciones",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-08",
       "titulo": "Reportes técnicos sensibles por Telegram",
       "nivel": "medio",
       "accion": "Migrar a canal corporativo administrado",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-09",
       "titulo": "Un solo admin puede crear otro admin en OfficeTech, sin segunda aprobación",
       "nivel": "medio",
       "accion": "Exigir segunda aprobación para altas de usuario admin",
-      "responsable": "IT + Dirección",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-10",
       "titulo": "Sin contrato de protección de datos con Zoho/Google",
       "nivel": "medio",
       "accion": "Gestionar el contrato con ambos proveedores",
-      "responsable": "Administración",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-11",
       "titulo": "Sin contrato de protección de datos con telefonía/VoIP",
       "nivel": "medio",
       "accion": "Confirmar proveedor exacto y gestionar contrato",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-12",
       "titulo": "Cortes eléctricos en Ecuador sin plan de respaldo confirmado",
       "nivel": "medio",
       "accion": "Confirmar cobertura de UPS/generador por sede",
-      "responsable": "Administración + IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-13",
       "titulo": "Cambios en OfficeTech van directo a producción (git pull + reinicio), sin ambiente de pruebas",
       "nivel": "medio",
       "accion": "Ambiente de pruebas separado + revisión antes de desplegar",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-14",
       "titulo": "Rate-limit de login por IP evadible si se confía en X-Real-IP sin proxy de confianza",
       "nivel": "medio",
       "accion": "Validar el origen de X-Real-IP o quitar esa dependencia",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-15",
       "titulo": "Tráfico sin TLS dentro de la red local (credenciales y JWT en HTTP plano)",
       "nivel": "medio",
       "accion": "Forzar HTTPS también en la red interna",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-16",
       "titulo": "CORREOS_CLAVE_KEY sin configurar usa una llave derivada de JWT_SECRET",
       "nivel": "medio",
       "accion": "Configurar una llave propia por servidor; no rotar JWT_SECRET sin plan de remigración",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-17",
       "titulo": "Aplicabilidad de las leyes de protección de datos de Paraguay y Argentina sin confirmar",
       "nivel": "medio",
       "accion": "Confirmar con asesor legal",
-      "responsable": "Dirección / Legal",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-18",
       "titulo": "Posible regulación financiera / AML no confirmada, si las marcas ofrecen trading o inversión",
       "nivel": "alto",
       "accion": "Confirmar licencia y jurisdicción de cada marca",
-      "responsable": "Dirección / Legal",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-19",
       "titulo": "Teletrabajo, BYOD y control de USB/impresión en los puestos, sin confirmar",
       "nivel": "medio",
       "accion": "Confirmar y documentar la política",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
     },
     {
       "id": "R-20",
       "titulo": "Cuentas compartidas entre agentes, sin confirmar",
       "nivel": "medio",
       "accion": "Confirmar y prohibir si existen",
-      "responsable": "IT",
-      "estado": "pendiente"
+      "estado": "pendiente",
+      "edificio_id": null
+    }
+  ],
+  "riesgo_actores": [
+    {
+      "riesgo_id": "R-01",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-02",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-03",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-04",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-05",
+      "actor_id": 4
+    },
+    {
+      "riesgo_id": "R-05",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-06",
+      "actor_id": 5
+    },
+    {
+      "riesgo_id": "R-06",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-07",
+      "actor_id": 5
+    },
+    {
+      "riesgo_id": "R-08",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-09",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-09",
+      "actor_id": 2
+    },
+    {
+      "riesgo_id": "R-10",
+      "actor_id": 6
+    },
+    {
+      "riesgo_id": "R-11",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-12",
+      "actor_id": 6
+    },
+    {
+      "riesgo_id": "R-12",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-13",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-14",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-15",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-16",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-17",
+      "actor_id": 2
+    },
+    {
+      "riesgo_id": "R-17",
+      "actor_id": 3
+    },
+    {
+      "riesgo_id": "R-18",
+      "actor_id": 2
+    },
+    {
+      "riesgo_id": "R-18",
+      "actor_id": 3
+    },
+    {
+      "riesgo_id": "R-19",
+      "actor_id": 1
+    },
+    {
+      "riesgo_id": "R-20",
+      "actor_id": 1
     }
   ],
   "controles": [
     {
       "id": "C-01",
       "nombre": "Roles de acceso en OfficeTech (admin/it/observador)",
-      "categoria": "acceso",
+      "categoria_id": "acceso",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-02",
       "nombre": "Alcance de datos por sede (edificio_id), validado en el servidor",
-      "categoria": "acceso",
+      "categoria_id": "acceso",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-03",
       "nombre": "Módulo de Correos restringido a super-admins, verificado en cada petición",
-      "categoria": "acceso",
+      "categoria_id": "acceso",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-04",
       "nombre": "MFA en correo y comunicación (Zoho/Google/Slack)",
-      "categoria": "acceso",
+      "categoria_id": "acceso",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-04"
+      "riesgo_relacionado": "R-04",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-05",
       "nombre": "MFA en el login de OfficeTech",
-      "categoria": "acceso",
+      "categoria_id": "acceso",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-04"
+      "riesgo_relacionado": "R-04",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-06",
       "nombre": "Credenciales personales, no compartidas",
-      "categoria": "acceso",
+      "categoria_id": "acceso",
       "estado": "parcial",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-07",
       "nombre": "Segunda aprobación para altas de usuario admin",
-      "categoria": "acceso",
+      "categoria_id": "acceso",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-09"
+      "riesgo_relacionado": "R-09",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-08",
       "nombre": "Bloqueo de cuenta tras intentos fallidos (5 intentos / 15 min)",
-      "categoria": "sesion",
+      "categoria_id": "sesion",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-09",
       "nombre": "Límite de intentos de login por IP",
-      "categoria": "sesion",
+      "categoria_id": "sesion",
       "estado": "implementado",
-      "riesgo_relacionado": "R-14"
+      "riesgo_relacionado": "R-14",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-10",
       "nombre": "Expiración de sesión (8 horas)",
-      "categoria": "sesion",
+      "categoria_id": "sesion",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-11",
       "nombre": "Algoritmo de JWT fijado (sin confusión de algoritmo)",
-      "categoria": "sesion",
+      "categoria_id": "sesion",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-12",
       "nombre": "Respuestas de error genéricas, sin detalles internos",
-      "categoria": "sesion",
+      "categoria_id": "sesion",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-13",
       "nombre": "CORS restringido a orígenes permitidos",
-      "categoria": "sesion",
+      "categoria_id": "sesion",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-14",
       "nombre": "Acceso limitado a la red local, sin exponer el puerto a internet",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-15",
       "nombre": "Políticas de bloqueo/MFA en la cuenta de administrador del servidor",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-02"
+      "riesgo_relacionado": "R-02",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-16",
       "nombre": "Cifrado de datos sensibles (AES-256-GCM)",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-17",
       "nombre": "Llave de cifrado de Correos dedicada, separada de JWT_SECRET",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "parcial",
-      "riesgo_relacionado": "R-16"
+      "riesgo_relacionado": "R-16",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-18",
       "nombre": "Registro de consultas/cambios a claves cifradas (historial)",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-19",
       "nombre": "Tráfico cifrado (TLS/HTTPS)",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-15"
+      "riesgo_relacionado": "R-15",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-20",
       "nombre": "Repositorio de código privado, sin secretos en el historial",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-01"
+      "riesgo_relacionado": "R-01",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-21",
       "nombre": "Backups automáticos, cifrados, fuera del servidor",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-03"
+      "riesgo_relacionado": "R-03",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-22",
       "nombre": "Ambiente de pruebas separado de producción",
-      "categoria": "infraestructura",
+      "categoria_id": "infraestructura",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-13"
+      "riesgo_relacionado": "R-13",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-23",
       "nombre": "Contrato de protección de datos con Zoho/Google",
-      "categoria": "proveedores",
+      "categoria_id": "proveedores",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-10"
+      "riesgo_relacionado": "R-10",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-24",
       "nombre": "Contrato de protección de datos con telefonía/VoIP",
-      "categoria": "proveedores",
+      "categoria_id": "proveedores",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-11"
+      "riesgo_relacionado": "R-11",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-25",
       "nombre": "Procedimiento de entrega de equipos con QA",
-      "categoria": "dispositivos",
+      "categoria_id": "dispositivos",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-26",
       "nombre": "Revocación de accesos el mismo día en cada baja",
-      "categoria": "dispositivos",
+      "categoria_id": "dispositivos",
       "estado": "parcial",
-      "riesgo_relacionado": "R-05"
+      "riesgo_relacionado": "R-05",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-27",
       "nombre": "Canal corporativo auditable para reportes técnicos",
-      "categoria": "dispositivos",
+      "categoria_id": "dispositivos",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-08"
+      "riesgo_relacionado": "R-08",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-28",
       "nombre": "Procedimiento de gestión de incidentes de seguridad",
-      "categoria": "incidentes",
+      "categoria_id": "incidentes",
       "estado": "implementado",
-      "riesgo_relacionado": null
+      "riesgo_relacionado": null,
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-29",
       "nombre": "Respaldo eléctrico (UPS/generador) por sede",
-      "categoria": "incidentes",
+      "categoria_id": "incidentes",
       "estado": "parcial",
-      "riesgo_relacionado": "R-12"
+      "riesgo_relacionado": "R-12",
+      "frecuencia_id": null,
+      "edificio_id": null
     },
     {
       "id": "C-30",
       "nombre": "Plan de retención y acceso a grabaciones de llamadas",
-      "categoria": "incidentes",
+      "categoria_id": "incidentes",
       "estado": "no_implementado",
-      "riesgo_relacionado": "R-07"
+      "riesgo_relacionado": "R-07",
+      "frecuencia_id": null,
+      "edificio_id": null
     }
   ],
   "activos": [
@@ -379,266 +699,546 @@
       "nombre": "Leads y clientes finales",
       "tipo": "informacion",
       "ubicacion": "CRM de cada marca (externo)",
-      "dueno": "Jefe de Proyecto/Marca",
-      "clasificacion": "restringida"
+      "dueno_actor_id": 7,
+      "dueno_nota": "",
+      "clasificacion": "restringida",
+      "edificio_id": null
     },
     {
       "id": "A-02",
       "nombre": "Grabaciones de llamadas",
       "tipo": "informacion",
       "ubicacion": "Sistema de telefonía/VoIP",
-      "dueno": "Gerencia de Operaciones",
-      "clasificacion": "restringida"
+      "dueno_actor_id": 8,
+      "dueno_nota": "",
+      "clasificacion": "restringida",
+      "edificio_id": null
     },
     {
       "id": "A-03",
       "nombre": "Hojas de cálculo / exportaciones de leads",
       "tipo": "informacion",
       "ubicacion": "sin confirmar",
-      "dueno": "Jefe de Proyecto/Marca",
-      "clasificacion": "restringida"
+      "dueno_actor_id": 7,
+      "dueno_nota": "",
+      "clasificacion": "restringida",
+      "edificio_id": null
     },
     {
       "id": "A-04",
       "nombre": "Correo corporativo",
       "tipo": "aplicacion",
       "ubicacion": "Zoho Mail / Google Workspace",
-      "dueno": "IT",
-      "clasificacion": "confidencial"
+      "dueno_actor_id": 1,
+      "dueno_nota": "",
+      "clasificacion": "confidencial",
+      "edificio_id": null
     },
     {
       "id": "A-05",
       "nombre": "Base de datos de OfficeTech",
       "tipo": "aplicacion",
       "ubicacion": "servidor Windows propio (PostgreSQL local)",
-      "dueno": "IT",
-      "clasificacion": "confidencial"
+      "dueno_actor_id": 1,
+      "dueno_nota": "",
+      "clasificacion": "confidencial",
+      "edificio_id": null
     },
     {
       "id": "A-06",
       "nombre": "Claves de cuentas de correo (cifradas AES-256-GCM)",
       "tipo": "informacion",
       "ubicacion": "OfficeTech (módulo Correos)",
-      "dueno": "IT (super_admin)",
-      "clasificacion": "restringida"
+      "dueno_actor_id": 1,
+      "dueno_nota": "super_admin",
+      "clasificacion": "restringida",
+      "edificio_id": null
     },
     {
       "id": "A-07",
       "nombre": "Backups de OfficeTech",
       "tipo": "informacion",
       "ubicacion": "mismo servidor (riesgo R-03), sin automatizar confirmado",
-      "dueno": "IT",
-      "clasificacion": "confidencial"
+      "dueno_actor_id": 1,
+      "dueno_nota": "",
+      "clasificacion": "confidencial",
+      "edificio_id": null
     },
     {
       "id": "A-08",
       "nombre": "Código fuente de OfficeTech",
       "tipo": "aplicacion",
       "ubicacion": "GitHub, repositorio público (riesgo R-01)",
-      "dueno": "IT",
-      "clasificacion": "restringida"
+      "dueno_actor_id": 1,
+      "dueno_nota": "",
+      "clasificacion": "restringida",
+      "edificio_id": null
     },
     {
       "id": "A-09",
       "nombre": "Reportes técnicos de incidencias",
       "tipo": "informacion",
       "ubicacion": "Telegram (riesgo R-08)",
-      "dueno": "IT",
-      "clasificacion": "confidencial"
+      "dueno_actor_id": 1,
+      "dueno_nota": "",
+      "clasificacion": "confidencial",
+      "edificio_id": null
     },
     {
       "id": "A-10",
       "nombre": "Contratos con marcas / NDA",
       "tipo": "informacion",
       "ubicacion": "correo / Dirección",
-      "dueno": "Dirección",
-      "clasificacion": "confidencial"
+      "dueno_actor_id": 2,
+      "dueno_nota": "",
+      "clasificacion": "confidencial",
+      "edificio_id": null
     },
     {
       "id": "A-11",
       "nombre": "Datos de empleados",
       "tipo": "informacion",
       "ubicacion": "OfficeTech (módulo Agentes)",
-      "dueno": "RRHH",
-      "clasificacion": "confidencial"
+      "dueno_actor_id": 4,
+      "dueno_nota": "",
+      "clasificacion": "confidencial",
+      "edificio_id": null
     }
   ],
   "acciones": [
     {
+      "id": 1,
       "descripcion": "Repo de OfficeTech: privado + auditar historial de git + rotar secretos expuestos",
-      "referencia": "R-01 / C-20",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "ahora",
       "completado": false,
       "orden": 1
     },
     {
+      "id": 2,
       "descripcion": "Habilitar MFA y políticas de bloqueo en la cuenta de administrador del servidor",
-      "referencia": "R-02 / C-15",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "ahora",
       "completado": false,
       "orden": 2
     },
     {
+      "id": 3,
       "descripcion": "Activar MFA en Zoho, Google, Slack y en el login de OfficeTech (administradores primero)",
-      "referencia": "R-04 / C-04, C-05",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "ahora",
       "completado": false,
       "orden": 3
     },
     {
+      "id": 4,
       "descripcion": "Configurar `CORREOS_CLAVE_KEY` propio en cada servidor (no depender de `JWT_SECRET`)",
-      "referencia": "R-16 / C-17",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "ahora",
       "completado": false,
       "orden": 4
     },
     {
+      "id": 5,
       "descripcion": "Confirmar revocación de accesos el mismo día en cada baja",
-      "referencia": "R-05 / C-26",
-      "responsable": "RRHH + IT",
+      "nota_referencia": "",
       "fase": "ahora",
       "completado": false,
       "orden": 5
     },
     {
+      "id": 6,
       "descripcion": "Decidir el alcance del SGSI (solo TI vs. operación + TI)",
-      "referencia": "`00-alcance-legal.md`",
-      "responsable": "Dirección",
+      "nota_referencia": "00-alcance-legal.md",
       "fase": "ahora",
       "completado": false,
       "orden": 6
     },
     {
+      "id": 7,
       "descripcion": "Confirmar marco regulatorio financiero/AML por marca",
-      "referencia": "R-18",
-      "responsable": "Dirección / Legal",
+      "nota_referencia": "",
       "fase": "ahora",
       "completado": false,
       "orden": 7
     },
     {
+      "id": 8,
       "descripcion": "Backup automático y cifrado fuera del servidor + prueba de restauración",
-      "referencia": "R-03 / C-21",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 8
     },
     {
+      "id": 9,
       "descripcion": "Forzar HTTPS también en la red interna",
-      "referencia": "R-15 / C-19",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 9
     },
     {
+      "id": 10,
       "descripcion": "Validar el origen de `X-Real-IP` o quitar esa dependencia del rate limit de login",
-      "referencia": "R-14 / C-09",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 10
     },
     {
+      "id": 11,
       "descripcion": "Exigir segunda aprobación para altas de usuario admin",
-      "referencia": "R-09 / C-07",
-      "responsable": "IT + Dirección",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 11
     },
     {
+      "id": 12,
       "descripcion": "Migrar reportes técnicos de Telegram a canal administrado",
-      "referencia": "R-08 / C-27",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 12
     },
     {
+      "id": 13,
       "descripcion": "Definir retención y acceso a grabaciones de llamadas",
-      "referencia": "R-07 / C-30",
-      "responsable": "Operaciones",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 13
     },
     {
+      "id": 14,
       "descripcion": "Confirmar aplicabilidad legal en Paraguay y Argentina",
-      "referencia": "R-17",
-      "responsable": "Dirección / Legal",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 14
     },
     {
+      "id": 15,
       "descripcion": "Confirmar política de teletrabajo, BYOD y control de USB/impresión",
-      "referencia": "R-19",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 15
     },
     {
+      "id": 16,
       "descripcion": "Confirmar si hay cuentas compartidas entre agentes",
-      "referencia": "R-20",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "30_60",
       "completado": false,
       "orden": 16
     },
     {
+      "id": 17,
       "descripcion": "Ambiente de pruebas para cambios en OfficeTech",
-      "referencia": "R-13 / C-22",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "60_90",
       "completado": false,
       "orden": 17
     },
     {
+      "id": 18,
       "descripcion": "Contrato de protección de datos con Zoho y Google",
-      "referencia": "R-10 / C-23",
-      "responsable": "Administración",
+      "nota_referencia": "",
       "fase": "60_90",
       "completado": false,
       "orden": 18
     },
     {
+      "id": 19,
       "descripcion": "Confirmar proveedor de telefonía/VoIP + contrato",
-      "referencia": "R-11 / C-24",
-      "responsable": "IT",
+      "nota_referencia": "",
       "fase": "60_90",
       "completado": false,
       "orden": 19
     },
     {
+      "id": 20,
       "descripcion": "Confirmar UPS/generador por sede",
-      "referencia": "R-12 / C-29",
-      "responsable": "Administración",
+      "nota_referencia": "",
       "fase": "60_90",
       "completado": false,
       "orden": 20
     },
     {
+      "id": 21,
       "descripcion": "Confirmar ubicación de leads y migrar a lugar controlado",
-      "referencia": "R-06",
-      "responsable": "Operaciones + IT",
+      "nota_referencia": "",
       "fase": "60_90",
       "completado": false,
       "orden": 21
     },
     {
+      "id": 22,
       "descripcion": "Automatizar altas/bajas de correo con la API de Zoho, conectada a Agentes",
-      "referencia": "— (mejora)",
-      "responsable": "IT",
+      "nota_referencia": "— (mejora)",
       "fase": "60_90",
       "completado": false,
       "orden": 22
+    }
+  ],
+  "acciones_actores": [
+    {
+      "accion_id": 1,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 2,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 3,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 4,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 5,
+      "actor_id": 4
+    },
+    {
+      "accion_id": 5,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 6,
+      "actor_id": 2
+    },
+    {
+      "accion_id": 7,
+      "actor_id": 2
+    },
+    {
+      "accion_id": 7,
+      "actor_id": 3
+    },
+    {
+      "accion_id": 8,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 9,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 10,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 11,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 11,
+      "actor_id": 2
+    },
+    {
+      "accion_id": 12,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 13,
+      "actor_id": 5
+    },
+    {
+      "accion_id": 14,
+      "actor_id": 2
+    },
+    {
+      "accion_id": 14,
+      "actor_id": 3
+    },
+    {
+      "accion_id": 15,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 16,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 17,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 18,
+      "actor_id": 6
+    },
+    {
+      "accion_id": 19,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 20,
+      "actor_id": 6
+    },
+    {
+      "accion_id": 21,
+      "actor_id": 5
+    },
+    {
+      "accion_id": 21,
+      "actor_id": 1
+    },
+    {
+      "accion_id": 22,
+      "actor_id": 1
+    }
+  ],
+  "acciones_riesgos": [
+    {
+      "accion_id": 1,
+      "riesgo_id": "R-01"
+    },
+    {
+      "accion_id": 2,
+      "riesgo_id": "R-02"
+    },
+    {
+      "accion_id": 3,
+      "riesgo_id": "R-04"
+    },
+    {
+      "accion_id": 4,
+      "riesgo_id": "R-16"
+    },
+    {
+      "accion_id": 5,
+      "riesgo_id": "R-05"
+    },
+    {
+      "accion_id": 7,
+      "riesgo_id": "R-18"
+    },
+    {
+      "accion_id": 8,
+      "riesgo_id": "R-03"
+    },
+    {
+      "accion_id": 9,
+      "riesgo_id": "R-15"
+    },
+    {
+      "accion_id": 10,
+      "riesgo_id": "R-14"
+    },
+    {
+      "accion_id": 11,
+      "riesgo_id": "R-09"
+    },
+    {
+      "accion_id": 12,
+      "riesgo_id": "R-08"
+    },
+    {
+      "accion_id": 13,
+      "riesgo_id": "R-07"
+    },
+    {
+      "accion_id": 14,
+      "riesgo_id": "R-17"
+    },
+    {
+      "accion_id": 15,
+      "riesgo_id": "R-19"
+    },
+    {
+      "accion_id": 16,
+      "riesgo_id": "R-20"
+    },
+    {
+      "accion_id": 17,
+      "riesgo_id": "R-13"
+    },
+    {
+      "accion_id": 18,
+      "riesgo_id": "R-10"
+    },
+    {
+      "accion_id": 19,
+      "riesgo_id": "R-11"
+    },
+    {
+      "accion_id": 20,
+      "riesgo_id": "R-12"
+    },
+    {
+      "accion_id": 21,
+      "riesgo_id": "R-06"
+    }
+  ],
+  "acciones_controles": [
+    {
+      "accion_id": 1,
+      "control_id": "C-20"
+    },
+    {
+      "accion_id": 2,
+      "control_id": "C-15"
+    },
+    {
+      "accion_id": 3,
+      "control_id": "C-04"
+    },
+    {
+      "accion_id": 3,
+      "control_id": "C-05"
+    },
+    {
+      "accion_id": 4,
+      "control_id": "C-17"
+    },
+    {
+      "accion_id": 5,
+      "control_id": "C-26"
+    },
+    {
+      "accion_id": 8,
+      "control_id": "C-21"
+    },
+    {
+      "accion_id": 9,
+      "control_id": "C-19"
+    },
+    {
+      "accion_id": 10,
+      "control_id": "C-09"
+    },
+    {
+      "accion_id": 11,
+      "control_id": "C-07"
+    },
+    {
+      "accion_id": 12,
+      "control_id": "C-27"
+    },
+    {
+      "accion_id": 13,
+      "control_id": "C-30"
+    },
+    {
+      "accion_id": 17,
+      "control_id": "C-22"
+    },
+    {
+      "accion_id": 18,
+      "control_id": "C-23"
+    },
+    {
+      "accion_id": 19,
+      "control_id": "C-24"
+    },
+    {
+      "accion_id": 20,
+      "control_id": "C-29"
     }
   ],
   "procedimientos": [

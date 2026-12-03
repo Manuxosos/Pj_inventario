@@ -141,6 +141,10 @@ export const probarZoho          = (id)          => api.post(`/correos/zoho/${id
 export const sincronizarZoho     = (id, aplicar) => api.post(`/correos/zoho/${id}/sincronizar`, { aplicar }).then(r => r.data);
 
 // Seguridad (solo admin): riesgos, controles, activos, plan de acción, procedimientos
+export const getSeguridadCatalogos   = ()         => api.get('/seguridad/catalogos').then(r => r.data);
+export const crearSeguridadActor     = (data)     => api.post('/seguridad/actores', data).then(r => r.data);
+export const borrarSeguridadActor    = (id)       => api.delete(`/seguridad/actores/${id}`).then(r => r.data);
+
 export const getSeguridadRiesgos     = ()         => api.get('/seguridad/riesgos').then(r => r.data);
 export const crearSeguridadRiesgo    = (data)     => api.post('/seguridad/riesgos', data).then(r => r.data);
 export const actualizarSeguridadRiesgo = (id, d)  => api.put(`/seguridad/riesgos/${id}`, d).then(r => r.data);
