@@ -1,6 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Home, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, Menu, X } from 'lucide-react';
+import { Home, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, Menu, X, ShieldCheck } from 'lucide-react';
 import Login from './components/Login';
 import { getEquipo, getEdificios, setEdificioActivo } from './api';
 import Toast from './components/Toast';
@@ -21,6 +21,7 @@ const Gastos       = lazy(() => import('./components/Gastos'));
 const Bajas        = lazy(() => import('./components/Bajas'));
 const Agentes      = lazy(() => import('./components/Agentes'));
 const Correos      = lazy(() => import('./components/Correos'));
+const Seguridad    = lazy(() => import('./components/Seguridad'));
 const GlobalSearch = lazy(() => import('./components/GlobalSearch'));
 
 const INACTIVIDAD_MS = 15 * 60 * 1000;
@@ -243,6 +244,11 @@ export default function App() {
                 <Users size={16} /> Usuarios
               </NavLink>
             )}
+            {esAdmin && (
+              <NavLink to="/seguridad" className={navClass} onClick={cerrarMenu}>
+                <ShieldCheck size={16} /> Seguridad
+              </NavLink>
+            )}
           </div>
         </nav>
       </aside>
@@ -367,6 +373,9 @@ export default function App() {
         } />
         <Route path="/usuarios" element={
           esAdmin ? seccion(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/inicio" replace />
+        } />
+        <Route path="/seguridad" element={
+          esAdmin ? seccion(<Seguridad showToast={showToast} />) : <Navigate to="/inicio" replace />
         } />
         <Route path="*" element={<Navigate to="/inicio" replace />} />
       </Routes>

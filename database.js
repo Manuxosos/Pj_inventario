@@ -1,6 +1,7 @@
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 require('dotenv').config();
+const seedSeguridad = require('./seed_seguridad.json');
 
 const pool = new Pool({
   host:     process.env.DB_HOST     || 'localhost',
@@ -477,6 +478,99 @@ async function initSchema() {
   await pool.query(`DROP INDEX IF EXISTS correo_equipos_oficina_piso_area`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_equipos_oficina_piso_area_proyecto ON correo_equipos (oficina_id, piso, area, proyecto)`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_oficinas_edificio_unico ON correo_oficinas (edificio_id) WHERE edificio_id IS NOT NULL`);
+
+  // Módulo de Seguridad: riesgos, controles, activos, plan de acción y
+  // procedimientos, gestionables desde la app (antes solo vivían como
+  // .md/.yaml en el repo de documentación). Alcance global, sin edificio_id:
+  // la seguridad de la empresa no se segmenta por sede.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_riesgos (
+      id          TEXT PRIMARY KEY,
+      titulo      TEXT NOT NULL,
+      nivel       TEXT NOT NULL CHECK (nivel IN ('alto','medio','bajo')),
+      accion      TEXT NOT NULL DEFAULT '',
+      responsable TEXT NOT NULL DEFAULT '',
+      estado      TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','en_curso','resuelto')),
+      updated_at  TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_controles (
+      id                 TEXT PRIMARY KEY,
+      nombre             TEXT NOT NULL,
+      categoria          TEXT NOT NULL,
+      estado             TEXT NOT NULL DEFAULT 'no_implementado' CHECK (estado IN ('implementado','parcial','no_implementado')),
+      riesgo_relacionado TEXT REFERENCES seguridad_riesgos(id) ON DELETE SET NULL,
+      updated_at         TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_activos (
+      id            TEXT PRIMARY KEY,
+      nombre        TEXT NOT NULL,
+      tipo          TEXT NOT NULL,
+      ubicacion     TEXT NOT NULL DEFAULT '',
+      dueno         TEXT NOT NULL DEFAULT '',
+      clasificacion TEXT NOT NULL CHECK (clasificacion IN ('interna','confidencial','restringida')),
+      updated_at    TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_acciones (
+      id          SERIAL PRIMARY KEY,
+      descripcion TEXT NOT NULL,
+      referencia  TEXT NOT NULL DEFAULT '',
+      responsable TEXT NOT NULL DEFAULT '',
+      fase        TEXT NOT NULL CHECK (fase IN ('ahora','30_60','60_90')),
+      completado  BOOLEAN NOT NULL DEFAULT false,
+      orden       INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_procedimientos (
+      id        SERIAL PRIMARY KEY,
+      titulo    TEXT NOT NULL,
+      contenido TEXT NOT NULL,
+      orden     INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+
+  // Semilla inicial del módulo de Seguridad, una sola vez (si está vacío).
+  // Viene de seed_seguridad.json, generado a partir del repo company-docs.
+  const { rows: segCheck } = await pool.query('SELECT COUNT(*) n FROM seguridad_riesgos');
+  if (parseInt(segCheck[0].n) === 0) {
+    for (const r of seedSeguridad.riesgos) {
+      await pool.query(
+        `INSERT INTO seguridad_riesgos (id, titulo, nivel, accion, responsable, estado) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [r.id, r.titulo, r.nivel, r.accion, r.responsable, r.estado]
+      );
+    }
+    for (const c of seedSeguridad.controles) {
+      await pool.query(
+        `INSERT INTO seguridad_controles (id, nombre, categoria, estado, riesgo_relacionado) VALUES ($1,$2,$3,$4,$5)`,
+        [c.id, c.nombre, c.categoria, c.estado, c.riesgo_relacionado]
+      );
+    }
+    for (const a of seedSeguridad.activos) {
+      await pool.query(
+        `INSERT INTO seguridad_activos (id, nombre, tipo, ubicacion, dueno, clasificacion) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [a.id, a.nombre, a.tipo, a.ubicacion, a.dueno, a.clasificacion]
+      );
+    }
+    for (const acc of seedSeguridad.acciones) {
+      await pool.query(
+        `INSERT INTO seguridad_acciones (descripcion, referencia, responsable, fase, completado, orden) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [acc.descripcion, acc.referencia, acc.responsable, acc.fase, acc.completado, acc.orden]
+      );
+    }
+    for (const p of seedSeguridad.procedimientos) {
+      await pool.query(
+        `INSERT INTO seguridad_procedimientos (titulo, contenido, orden) VALUES ($1,$2,$3)`,
+        [p.titulo, p.contenido, p.orden]
+      );
+    }
+    console.log('Semilla de Seguridad cargada.');
+  }
 
   // Crear admin por defecto si no hay usuarios
   const { rows } = await pool.query('SELECT COUNT(*) n FROM usuarios');

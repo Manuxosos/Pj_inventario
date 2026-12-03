@@ -1,0 +1,671 @@
+{
+  "riesgos": [
+    {
+      "id": "R-01",
+      "titulo": "Repositorio de OfficeTech público en GitHub, posible secreto expuesto",
+      "nivel": "alto",
+      "accion": "Privar el repo + auditar historial + rotar secretos expuestos",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-02",
+      "titulo": "Cuenta de administrador del servidor sin bloqueo ni MFA confirmados",
+      "nivel": "alto",
+      "accion": "Habilitar MFA y políticas de bloqueo en la cuenta de administrador",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-03",
+      "titulo": "Backups sin automatizar, en el mismo servidor",
+      "nivel": "alto",
+      "accion": "Backup automático y cifrado fuera del servidor, con prueba de restauración",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-04",
+      "titulo": "Sin MFA en Zoho, Google Workspace, Slack ni en el login de OfficeTech",
+      "nivel": "alto",
+      "accion": "Activar MFA en todo, empezando por administradores",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-05",
+      "titulo": "Fuga de datos de clientes por rotación alta de agentes",
+      "nivel": "alto",
+      "accion": "Verificar revocación de accesos el mismo día en cada baja, sin excepción",
+      "responsable": "RRHH + IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-06",
+      "titulo": "Ubicación sin confirmar de hojas de cálculo de leads",
+      "nivel": "medio",
+      "accion": "Confirmar ubicación y migrar a repositorio controlado",
+      "responsable": "Operaciones + IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-07",
+      "titulo": "Grabaciones sin política de retención ni control de acceso",
+      "nivel": "medio",
+      "accion": "Definir plazo de retención y quién puede escuchar qué",
+      "responsable": "Operaciones",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-08",
+      "titulo": "Reportes técnicos sensibles por Telegram",
+      "nivel": "medio",
+      "accion": "Migrar a canal corporativo administrado",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-09",
+      "titulo": "Un solo admin puede crear otro admin en OfficeTech, sin segunda aprobación",
+      "nivel": "medio",
+      "accion": "Exigir segunda aprobación para altas de usuario admin",
+      "responsable": "IT + Dirección",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-10",
+      "titulo": "Sin contrato de protección de datos con Zoho/Google",
+      "nivel": "medio",
+      "accion": "Gestionar el contrato con ambos proveedores",
+      "responsable": "Administración",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-11",
+      "titulo": "Sin contrato de protección de datos con telefonía/VoIP",
+      "nivel": "medio",
+      "accion": "Confirmar proveedor exacto y gestionar contrato",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-12",
+      "titulo": "Cortes eléctricos en Ecuador sin plan de respaldo confirmado",
+      "nivel": "medio",
+      "accion": "Confirmar cobertura de UPS/generador por sede",
+      "responsable": "Administración + IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-13",
+      "titulo": "Cambios en OfficeTech van directo a producción (git pull + reinicio), sin ambiente de pruebas",
+      "nivel": "medio",
+      "accion": "Ambiente de pruebas separado + revisión antes de desplegar",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-14",
+      "titulo": "Rate-limit de login por IP evadible si se confía en X-Real-IP sin proxy de confianza",
+      "nivel": "medio",
+      "accion": "Validar el origen de X-Real-IP o quitar esa dependencia",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-15",
+      "titulo": "Tráfico sin TLS dentro de la red local (credenciales y JWT en HTTP plano)",
+      "nivel": "medio",
+      "accion": "Forzar HTTPS también en la red interna",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-16",
+      "titulo": "CORREOS_CLAVE_KEY sin configurar usa una llave derivada de JWT_SECRET",
+      "nivel": "medio",
+      "accion": "Configurar una llave propia por servidor; no rotar JWT_SECRET sin plan de remigración",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-17",
+      "titulo": "Aplicabilidad de las leyes de protección de datos de Paraguay y Argentina sin confirmar",
+      "nivel": "medio",
+      "accion": "Confirmar con asesor legal",
+      "responsable": "Dirección / Legal",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-18",
+      "titulo": "Posible regulación financiera / AML no confirmada, si las marcas ofrecen trading o inversión",
+      "nivel": "alto",
+      "accion": "Confirmar licencia y jurisdicción de cada marca",
+      "responsable": "Dirección / Legal",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-19",
+      "titulo": "Teletrabajo, BYOD y control de USB/impresión en los puestos, sin confirmar",
+      "nivel": "medio",
+      "accion": "Confirmar y documentar la política",
+      "responsable": "IT",
+      "estado": "pendiente"
+    },
+    {
+      "id": "R-20",
+      "titulo": "Cuentas compartidas entre agentes, sin confirmar",
+      "nivel": "medio",
+      "accion": "Confirmar y prohibir si existen",
+      "responsable": "IT",
+      "estado": "pendiente"
+    }
+  ],
+  "controles": [
+    {
+      "id": "C-01",
+      "nombre": "Roles de acceso en OfficeTech (admin/it/observador)",
+      "categoria": "acceso",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-02",
+      "nombre": "Alcance de datos por sede (edificio_id), validado en el servidor",
+      "categoria": "acceso",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-03",
+      "nombre": "Módulo de Correos restringido a super-admins, verificado en cada petición",
+      "categoria": "acceso",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-04",
+      "nombre": "MFA en correo y comunicación (Zoho/Google/Slack)",
+      "categoria": "acceso",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-04"
+    },
+    {
+      "id": "C-05",
+      "nombre": "MFA en el login de OfficeTech",
+      "categoria": "acceso",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-04"
+    },
+    {
+      "id": "C-06",
+      "nombre": "Credenciales personales, no compartidas",
+      "categoria": "acceso",
+      "estado": "parcial",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-07",
+      "nombre": "Segunda aprobación para altas de usuario admin",
+      "categoria": "acceso",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-09"
+    },
+    {
+      "id": "C-08",
+      "nombre": "Bloqueo de cuenta tras intentos fallidos (5 intentos / 15 min)",
+      "categoria": "sesion",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-09",
+      "nombre": "Límite de intentos de login por IP",
+      "categoria": "sesion",
+      "estado": "implementado",
+      "riesgo_relacionado": "R-14"
+    },
+    {
+      "id": "C-10",
+      "nombre": "Expiración de sesión (8 horas)",
+      "categoria": "sesion",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-11",
+      "nombre": "Algoritmo de JWT fijado (sin confusión de algoritmo)",
+      "categoria": "sesion",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-12",
+      "nombre": "Respuestas de error genéricas, sin detalles internos",
+      "categoria": "sesion",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-13",
+      "nombre": "CORS restringido a orígenes permitidos",
+      "categoria": "sesion",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-14",
+      "nombre": "Acceso limitado a la red local, sin exponer el puerto a internet",
+      "categoria": "infraestructura",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-15",
+      "nombre": "Políticas de bloqueo/MFA en la cuenta de administrador del servidor",
+      "categoria": "infraestructura",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-02"
+    },
+    {
+      "id": "C-16",
+      "nombre": "Cifrado de datos sensibles (AES-256-GCM)",
+      "categoria": "infraestructura",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-17",
+      "nombre": "Llave de cifrado de Correos dedicada, separada de JWT_SECRET",
+      "categoria": "infraestructura",
+      "estado": "parcial",
+      "riesgo_relacionado": "R-16"
+    },
+    {
+      "id": "C-18",
+      "nombre": "Registro de consultas/cambios a claves cifradas (historial)",
+      "categoria": "infraestructura",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-19",
+      "nombre": "Tráfico cifrado (TLS/HTTPS)",
+      "categoria": "infraestructura",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-15"
+    },
+    {
+      "id": "C-20",
+      "nombre": "Repositorio de código privado, sin secretos en el historial",
+      "categoria": "infraestructura",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-01"
+    },
+    {
+      "id": "C-21",
+      "nombre": "Backups automáticos, cifrados, fuera del servidor",
+      "categoria": "infraestructura",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-03"
+    },
+    {
+      "id": "C-22",
+      "nombre": "Ambiente de pruebas separado de producción",
+      "categoria": "infraestructura",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-13"
+    },
+    {
+      "id": "C-23",
+      "nombre": "Contrato de protección de datos con Zoho/Google",
+      "categoria": "proveedores",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-10"
+    },
+    {
+      "id": "C-24",
+      "nombre": "Contrato de protección de datos con telefonía/VoIP",
+      "categoria": "proveedores",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-11"
+    },
+    {
+      "id": "C-25",
+      "nombre": "Procedimiento de entrega de equipos con QA",
+      "categoria": "dispositivos",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-26",
+      "nombre": "Revocación de accesos el mismo día en cada baja",
+      "categoria": "dispositivos",
+      "estado": "parcial",
+      "riesgo_relacionado": "R-05"
+    },
+    {
+      "id": "C-27",
+      "nombre": "Canal corporativo auditable para reportes técnicos",
+      "categoria": "dispositivos",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-08"
+    },
+    {
+      "id": "C-28",
+      "nombre": "Procedimiento de gestión de incidentes de seguridad",
+      "categoria": "incidentes",
+      "estado": "implementado",
+      "riesgo_relacionado": null
+    },
+    {
+      "id": "C-29",
+      "nombre": "Respaldo eléctrico (UPS/generador) por sede",
+      "categoria": "incidentes",
+      "estado": "parcial",
+      "riesgo_relacionado": "R-12"
+    },
+    {
+      "id": "C-30",
+      "nombre": "Plan de retención y acceso a grabaciones de llamadas",
+      "categoria": "incidentes",
+      "estado": "no_implementado",
+      "riesgo_relacionado": "R-07"
+    }
+  ],
+  "activos": [
+    {
+      "id": "A-01",
+      "nombre": "Leads y clientes finales",
+      "tipo": "informacion",
+      "ubicacion": "CRM de cada marca (externo)",
+      "dueno": "Jefe de Proyecto/Marca",
+      "clasificacion": "restringida"
+    },
+    {
+      "id": "A-02",
+      "nombre": "Grabaciones de llamadas",
+      "tipo": "informacion",
+      "ubicacion": "Sistema de telefonía/VoIP",
+      "dueno": "Gerencia de Operaciones",
+      "clasificacion": "restringida"
+    },
+    {
+      "id": "A-03",
+      "nombre": "Hojas de cálculo / exportaciones de leads",
+      "tipo": "informacion",
+      "ubicacion": "sin confirmar",
+      "dueno": "Jefe de Proyecto/Marca",
+      "clasificacion": "restringida"
+    },
+    {
+      "id": "A-04",
+      "nombre": "Correo corporativo",
+      "tipo": "aplicacion",
+      "ubicacion": "Zoho Mail / Google Workspace",
+      "dueno": "IT",
+      "clasificacion": "confidencial"
+    },
+    {
+      "id": "A-05",
+      "nombre": "Base de datos de OfficeTech",
+      "tipo": "aplicacion",
+      "ubicacion": "servidor Windows propio (PostgreSQL local)",
+      "dueno": "IT",
+      "clasificacion": "confidencial"
+    },
+    {
+      "id": "A-06",
+      "nombre": "Claves de cuentas de correo (cifradas AES-256-GCM)",
+      "tipo": "informacion",
+      "ubicacion": "OfficeTech (módulo Correos)",
+      "dueno": "IT (super_admin)",
+      "clasificacion": "restringida"
+    },
+    {
+      "id": "A-07",
+      "nombre": "Backups de OfficeTech",
+      "tipo": "informacion",
+      "ubicacion": "mismo servidor (riesgo R-03), sin automatizar confirmado",
+      "dueno": "IT",
+      "clasificacion": "confidencial"
+    },
+    {
+      "id": "A-08",
+      "nombre": "Código fuente de OfficeTech",
+      "tipo": "aplicacion",
+      "ubicacion": "GitHub, repositorio público (riesgo R-01)",
+      "dueno": "IT",
+      "clasificacion": "restringida"
+    },
+    {
+      "id": "A-09",
+      "nombre": "Reportes técnicos de incidencias",
+      "tipo": "informacion",
+      "ubicacion": "Telegram (riesgo R-08)",
+      "dueno": "IT",
+      "clasificacion": "confidencial"
+    },
+    {
+      "id": "A-10",
+      "nombre": "Contratos con marcas / NDA",
+      "tipo": "informacion",
+      "ubicacion": "correo / Dirección",
+      "dueno": "Dirección",
+      "clasificacion": "confidencial"
+    },
+    {
+      "id": "A-11",
+      "nombre": "Datos de empleados",
+      "tipo": "informacion",
+      "ubicacion": "OfficeTech (módulo Agentes)",
+      "dueno": "RRHH",
+      "clasificacion": "confidencial"
+    }
+  ],
+  "acciones": [
+    {
+      "descripcion": "Repo de OfficeTech: privado + auditar historial de git + rotar secretos expuestos",
+      "referencia": "R-01 / C-20",
+      "responsable": "IT",
+      "fase": "ahora",
+      "completado": false,
+      "orden": 1
+    },
+    {
+      "descripcion": "Habilitar MFA y políticas de bloqueo en la cuenta de administrador del servidor",
+      "referencia": "R-02 / C-15",
+      "responsable": "IT",
+      "fase": "ahora",
+      "completado": false,
+      "orden": 2
+    },
+    {
+      "descripcion": "Activar MFA en Zoho, Google, Slack y en el login de OfficeTech (administradores primero)",
+      "referencia": "R-04 / C-04, C-05",
+      "responsable": "IT",
+      "fase": "ahora",
+      "completado": false,
+      "orden": 3
+    },
+    {
+      "descripcion": "Configurar `CORREOS_CLAVE_KEY` propio en cada servidor (no depender de `JWT_SECRET`)",
+      "referencia": "R-16 / C-17",
+      "responsable": "IT",
+      "fase": "ahora",
+      "completado": false,
+      "orden": 4
+    },
+    {
+      "descripcion": "Confirmar revocación de accesos el mismo día en cada baja",
+      "referencia": "R-05 / C-26",
+      "responsable": "RRHH + IT",
+      "fase": "ahora",
+      "completado": false,
+      "orden": 5
+    },
+    {
+      "descripcion": "Decidir el alcance del SGSI (solo TI vs. operación + TI)",
+      "referencia": "`00-alcance-legal.md`",
+      "responsable": "Dirección",
+      "fase": "ahora",
+      "completado": false,
+      "orden": 6
+    },
+    {
+      "descripcion": "Confirmar marco regulatorio financiero/AML por marca",
+      "referencia": "R-18",
+      "responsable": "Dirección / Legal",
+      "fase": "ahora",
+      "completado": false,
+      "orden": 7
+    },
+    {
+      "descripcion": "Backup automático y cifrado fuera del servidor + prueba de restauración",
+      "referencia": "R-03 / C-21",
+      "responsable": "IT",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 8
+    },
+    {
+      "descripcion": "Forzar HTTPS también en la red interna",
+      "referencia": "R-15 / C-19",
+      "responsable": "IT",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 9
+    },
+    {
+      "descripcion": "Validar el origen de `X-Real-IP` o quitar esa dependencia del rate limit de login",
+      "referencia": "R-14 / C-09",
+      "responsable": "IT",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 10
+    },
+    {
+      "descripcion": "Exigir segunda aprobación para altas de usuario admin",
+      "referencia": "R-09 / C-07",
+      "responsable": "IT + Dirección",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 11
+    },
+    {
+      "descripcion": "Migrar reportes técnicos de Telegram a canal administrado",
+      "referencia": "R-08 / C-27",
+      "responsable": "IT",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 12
+    },
+    {
+      "descripcion": "Definir retención y acceso a grabaciones de llamadas",
+      "referencia": "R-07 / C-30",
+      "responsable": "Operaciones",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 13
+    },
+    {
+      "descripcion": "Confirmar aplicabilidad legal en Paraguay y Argentina",
+      "referencia": "R-17",
+      "responsable": "Dirección / Legal",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 14
+    },
+    {
+      "descripcion": "Confirmar política de teletrabajo, BYOD y control de USB/impresión",
+      "referencia": "R-19",
+      "responsable": "IT",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 15
+    },
+    {
+      "descripcion": "Confirmar si hay cuentas compartidas entre agentes",
+      "referencia": "R-20",
+      "responsable": "IT",
+      "fase": "30_60",
+      "completado": false,
+      "orden": 16
+    },
+    {
+      "descripcion": "Ambiente de pruebas para cambios en OfficeTech",
+      "referencia": "R-13 / C-22",
+      "responsable": "IT",
+      "fase": "60_90",
+      "completado": false,
+      "orden": 17
+    },
+    {
+      "descripcion": "Contrato de protección de datos con Zoho y Google",
+      "referencia": "R-10 / C-23",
+      "responsable": "Administración",
+      "fase": "60_90",
+      "completado": false,
+      "orden": 18
+    },
+    {
+      "descripcion": "Confirmar proveedor de telefonía/VoIP + contrato",
+      "referencia": "R-11 / C-24",
+      "responsable": "IT",
+      "fase": "60_90",
+      "completado": false,
+      "orden": 19
+    },
+    {
+      "descripcion": "Confirmar UPS/generador por sede",
+      "referencia": "R-12 / C-29",
+      "responsable": "Administración",
+      "fase": "60_90",
+      "completado": false,
+      "orden": 20
+    },
+    {
+      "descripcion": "Confirmar ubicación de leads y migrar a lugar controlado",
+      "referencia": "R-06",
+      "responsable": "Operaciones + IT",
+      "fase": "60_90",
+      "completado": false,
+      "orden": 21
+    },
+    {
+      "descripcion": "Automatizar altas/bajas de correo con la API de Zoho, conectada a Agentes",
+      "referencia": "— (mejora)",
+      "responsable": "IT",
+      "fase": "60_90",
+      "completado": false,
+      "orden": 22
+    }
+  ],
+  "procedimientos": [
+    {
+      "titulo": "Procedimiento: Aprovisionamiento y entrega de equipos (audífonos y laptops)",
+      "contenido": "# Procedimiento: Aprovisionamiento y entrega de equipos (audífonos y laptops)\n\n> Procedimiento operativo de IT.\n\n![Diagrama de flujo: aprovisionamiento y entrega de equipos](img/01-aprovisionamiento-equipos.png)\n\n## 1. Inicio - Solicitud de Equipo\n\n- **Canal de ingreso**: habilitar un formulario estándar en un sistema de tickets (ej. Jira, GLPI, Zendesk o Google Forms) donde el líder de área solicite el equipamiento para un nuevo ingreso o reemplazo.\n- **Datos obligatorios**: definir campos requeridos como nombre completo, cargo, departamento, fecha de ingreso, sede física y perfil de software necesario.\n- **Flujo de aprobación**: configurar una validación automática por parte de gerencia o RR. HH. antes de que el ticket pase a la cola de Soporte TI.\n\n## 2. Recepción y Registro de Inventario\n\n- **Inspección física**: al recibir el lote del proveedor, verificar que las cajas estén selladas, coincidan con factura y no presenten golpes.\n- **Etiquetado físico**: colocar una etiqueta adhesiva con código de barras o QR (Asset Tag) tanto en la base de la laptop como en la diadema o caja de los audífonos.\n- **Alta en el sistema**: registrar en la base de datos de activos (Inventario IT) el número de serie (S/N), dirección MAC, marca, modelo, fecha de compra, garantía y estado inicial (En Stock).\n\n## 3. Preparación y Configuración de Equipo\n\n- **Alistamiento de imagen base**: instalar el sistema operativo corporativo limpio o desplegar una imagen preconfigurada (mediante MDT, Intune o USB booteable) con las actualizaciones de seguridad al día.\n- **Instalación por perfil**: ejecutar scripts o paquetes de instalación según el rol (navegadores, suite ofimática, VPN, herramientas de comunicación/CRM, antivirus corporativo).\n- **Creación de credenciales**: configurar el usuario local o vincular el equipo al directorio activo (Active Directory / Azure AD) y aplicar las políticas de seguridad (cifrado de disco BitLocker, bloqueo de pantalla).\n\n## 4. Verificación de Calidad del Hardware (QA)\n\n- **Checklist de laptop**: probar encendido, carga de batería, puertos USB/HDMI, conectividad Wi-Fi/Bluetooth, teclado, touchpad, cámara web y altavoces.\n- **Checklist de audífonos**: conectar los audífonos al equipo asignado, realizar una llamada de prueba o grabación de audio para validar nitidez del micrófono, cancelación de ruido y sonido en ambos auriculares.\n- **Gestión de fallos (pendiente de revisión)**: si algún componente falla, cambiar el estado del activo a *En Garantía / Revisión*, documentar la falla en el ticket, apartar el equipo en el área de cuarentena y asignar una unidad de reemplazo del stock.\n\n## 5. Entrega al Usuario Final\n\n- **Generación de acta**: emitir un documento (PDF o impreso) que detalle los seriales, códigos de inventario y estado físico de la laptop, cargador y audífonos entregados.\n- **Entrega presencial o envío**: coordinar la entrega en el puesto de trabajo o enviar por courier con embalaje protegido si el usuario es remoto.\n- **Firma de conformidad**: recabar la firma manuscrita o digital del colaborador (mediante DocuSign o formulario con validación) y actualizar el estado del activo en el inventario a *Asignado*.\n\n## 6. Validación de Operatividad por el Usuario\n\n- **Prueba guiada inicial**: acompañar al usuario durante los primeros 10 a 15 minutos para que inicie sesión con sus credenciales, pruebe el acceso a internet, abra sus plataformas principales y realice una prueba de audio con los audífonos.\n- **Confirmación de cierre**: solicitar al usuario que confirme en el ticket o correo de entrega que todo opera sin inconvenientes. Si detecta un problema en este punto, el flujo regresa al paso 4 para revisión o cambio inmediato.\n\n## 7. Fin del Proceso - Equipos Operativos\n\n- **Actualización documental**: confirmación de operatividad al historial del activo en el sistema de inventario.\n- **Cierre del ticket**: marcar la solicitud como *Resuelta/Cerrada* con la fecha y hora exacta de finalización para medir los tiempos de atención (SLA) del área de TI.\n",
+      "orden": 1
+    },
+    {
+      "titulo": "Procedimiento: Incidencia de conectividad",
+      "contenido": "# Procedimiento: Incidencia de conectividad\n\n> Procedimiento operativo de IT.\n\n![Diagrama de flujo: incidencia de conectividad](img/02-incidencia-conectividad.png)\n\n## 1. Inicio - Reporte de Incidencia de Conectividad\n\n- **Recepción y triaje inicial**: registrar la alerta en el sistema de tickets o canal de soporte (Slack/mesa de ayuda) especificando si la caída afecta a un solo puesto de trabajo (falla local) o a toda un área/piso (falla general).\n- **Recopilación rápida de datos**: documentar la hora de inicio del corte, el tipo de conexión afectada (cableada Ethernet o Wi-Fi) y si el equipo muestra red identificada sin acceso a internet o desconexión total.\n\n## 2. Notificación del Head de Área\n\n- **Activación de alerta de impacto**: cuando la caída afecta a un grupo operativo completo, enviar una notificación inmediata al líder del área afectada y a la coordinación de TI mediante un canal prioritario (Telegram).\n- **Comunicación de contingencia**: informar el tiempo estimado de diagnóstico inicial e indicar si el personal debe activar protocolos de respaldo (como compartir datos móviles temporalmente) mientras se restablece el enlace principal.\n\n## 3. Diagnóstico Inicial de Hardware\n\nInspección física en el rack o punto de red: acudir al cuarto de comunicaciones o ubicación del router/ONT principal y revisar el estado de las luces indicadoras:\n\n- **Power**: debe estar encendido y fijo.\n- **PON / Internet / WAN**: si parpadea rápido o está en rojo (LOS), indica pérdida de señal óptica o corte del proveedor (ISP).\n- **LAN / Wi-Fi**: verificar que los puertos hacia los switches o puntos de acceso tengan actividad.\n\n**Verificación de cableado y energía**: confirmar que los cables de fibra óptica no estén doblados, los patch cords RJ45 estén bien encajados y el UPS o toma eléctrica funcione con normalidad.\n\n## 4. Ejecución de Reinicio Controlado\n\n- **Desconexión ordenada**: si los indicadores muestran bloqueo lógico o saturación, desconectar la alimentación eléctrica del router (y del switch principal si aplica) sin presionar el botón de Reset de fábrica.\n- **Tiempo de descarga**: esperar entre 30 y 60 segundos para liberar la memoria caché y cerrar sesiones colgadas en el equipo.\n- **Encendido escalonado**: conectar primero el router/ONT principal, esperar 2 minutos hasta que sincronice con el proveedor, y luego encender los switches o puntos de acceso secundarios.\n\n## 5. Verificación Post-Reinicio\n\n- **Comprobación de LEDs**: validar que las luces de Internet/WAN y LAN vuelvan a estado verde/azul estable.\n- **Pruebas de conectividad**: ejecutar pruebas de ping hacia la puerta de enlace y servidores externos (ej. 8.8.8.8), medir latencia/velocidad y confirmar navegación tanto por cable como en la red Wi-Fi corporativa.\n\n## 6. Decisión: ¿Persiste la falla de conectividad?\n\n- **Camino \"No\" (servicio restablecido)**: confirmar con los usuarios afectados que sus herramientas operan con normalidad y pasar directo al cierre del proceso como *Servicio Restablecido y Operativo*.\n- **Camino \"Sí\" (falla activa)**: documentar los resultados de las pruebas previas y escalar al paso 7 para intervención técnica profunda.\n\n## 7. Diagnóstico Avanzado y Reparación\n\n- **Localización de avería física**: usar un tester de red para descartar cables dañados, revisar puertos quemados en el switch, verificar el estado de los Access Points (AP) o medir potencia óptica en la acometida.\n- **Localización de avería lógica**: revisar conflictos de IP, saturación de ancho de banda, caídas de DNS, reglas de firewall o saturación del servidor DHCP.\n- **Ejecución y cierre**: reemplazar el cableado/equipo defectuoso, aplicar el parche de configuración o abrir ticket con el proveedor de internet (ISP) si es falla externa. Una vez validada la estabilidad del enlace, notificar al Head de Área y cerrar la incidencia como *Incidencia Resuelta*.\n",
+      "orden": 2
+    },
+    {
+      "titulo": "Procedimiento: Despliegue y configuración de aplicativos",
+      "contenido": "# Procedimiento: Despliegue y configuración de aplicativos\n\n> Procedimiento operativo de IT.\n\n![Diagrama de flujo: despliegue y configuración de aplicativos](img/03-despliegue-aplicativos.png)\n\n## 1. Inicio - Solicitud de Instalación de Aplicativos\n\n- **Recepción formal**: registrar la petición mediante un ticket o formulario estándar indicando el nombre del usuario, identificador del equipo (hostname/serial), aplicativo exacto, versión requerida y justificación o aprobación del área.\n- **Validación de licencias y compatibilidad**: confirmar disponibilidad de licencias o accesos corporativos y verificar que el sistema operativo, arquitectura (x64/ARM), espacio en disco y memoria RAM cumplan los requisitos mínimos.\n- **Priorización**: clasificar la solicitud según urgencia operativa y programar la ventana de intervención sin interrumpir tareas críticas del usuario.\n\n## 2. Preparación de Medios de Instalación\n\n- **Repositorio actualizado**: centralizar en una unidad USB dedicada, disco externo o carpeta de red los instaladores oficiales más recientes junto con licencias, claves o archivos de configuración.\n- **Verificación de integridad**: comprobar que los archivos no estén corruptos ni modificados y mantener una estructura clara por carpeta (por ejemplo: Ofimática, Comunicación, CRM/Telefonía, Utilidades).\n- **Control de cambios**: retirar versiones obsoletas del medio de instalación cada vez que se actualice un paquete para evitar desplegar binarios antiguos.\n\n## 3. Despliegue y Activación de Software\n\n- **Ejecución de instalación**: conectar el medio al equipo o acceder al repositorio y ejecutar el instalador con permisos de administrador, cerrando previamente aplicaciones que puedan bloquear archivos.\n- **Activación y configuración inicial**: aplicar la licencia corporativa, iniciar sesión con la cuenta institucional correspondiente y ajustar parámetros básicos (idioma, rutas de guardado, complementos o perfiles de red).\n- **Resolución de bloqueos**: si ocurre un error de permisos, dependencias faltantes o conflicto con el antivirus, revisar el mensaje exacto del instalador, aplicar el ajuste correspondiente y reintentar antes de avanzar.\n\n## 4. Control de Calidad y Validación\n\n- **Prueba funcional completa**: abrir el aplicativo con el perfil del usuario final y probar las funciones principales del día a día (inicio de sesión, guardado/exportación, conectividad, audio/notificaciones o permisos).\n- **Comprobación de estabilidad**: verificar que el equipo no presente lentitud excesiva, ventanas de error ni cierres inesperados tras reiniciar o abrir el programa varias veces.\n- **Criterio de aprobación**: marcar la etapa como superada solo cuando todas las funciones críticas operen sin fallos; si persiste un error, documentarlo y escalar o reinstalar desde un paquete limpio.\n\n## 5. Fin del Proceso - Entrega Formal del Equipo Operativo al Usuario\n\n- **Confirmación con el usuario**: mostrar o validar con el colaborador que el aplicativo solicitado está disponible, activo y listo para trabajar, resolviendo dudas básicas de uso inicial.\n- **Registro y cierre**: anotar el software instalado y el estado operativo en el historial del equipo o ticket de soporte, y cerrar formalmente la solicitud.\n",
+      "orden": 3
+    },
+    {
+      "titulo": "Procedimiento: Incidencia de audio",
+      "contenido": "# Procedimiento: Incidencia de audio\n\n> Procedimiento operativo de IT.\n> Nota: se corrige aquí la numeración de pasos del documento original (el paso \"5\" del documento fuente estaba marcado como \"Paso 4 en secuencia real\"); la secuencia abajo va del 1 al 7.\n\n![Diagrama de flujo: incidencia de audio](img/04-incidencia-audio.png)\n\n## 1. Inicio - Reporte de Incidencia de Audio\n\n- **Registro del síntoma exacto**: levantar el ticket o mensaje en el canal de soporte detallando qué falla específicamente: el usuario no escucha (salida), el cliente/interlocutor no lo escucha (entrada), hay eco/estática, o el sistema no reconoce la diadema.\n- **Identificación del hardware**: anotar si los audífonos son USB, jack de 3.5 mm o inalámbricos (dongle/Bluetooth) y el puesto o equipo asignado.\n\n## 2. Notificación del Head de Área\n\n- **Aviso de pausa operativa**: si el colaborador trabaja en atención telefónica, ventas o soporte en vivo, notificar de inmediato a su supervisor o Head de Área que el puesto queda temporalmente fuera de línea para evitar llamadas perdidas o métricas afectadas.\n- **Tiempo estimado de atención**: informar el tiempo aproximado de revisión o si se requiere mover al agente a una estación de respaldo.\n\n## 3. Configuración de Dispositivos del Sistema\n\n- **Selección en el sistema operativo**: abrir la configuración de sonido de Windows/macOS y fijar explícitamente los audífonos corporativos tanto en Dispositivo de salida como en Dispositivo de entrada, deshabilitando altavoces externos o micrófonos integrados de la laptop que puedan generar conflicto.\n- **Permisos de privacidad**: verificar en la configuración de privacidad del sistema que las aplicaciones de escritorio y navegadores web tengan permiso activo para acceder al micrófono.\n- **Control de silencio físico**: revisar que el botón Mute en el cable de la diadema o el brazo articulado del micrófono no estén activados.\n\n## 4. Prueba Funcional de Captura\n\n- **Validación de ganancia y entrada**: abrir las propiedades del micrófono o la grabadora de voz del sistema, hablar a distancia normal y confirmar que la barra de nivel de entrada oscile entre el 70 % y el 85 % sin saturar ni recortarse.\n- **Prueba de escucha y nitidez**: reproducir la grabación realizada para comprobar que el audio se escuche claro, sin zumbidos eléctricos (interferencia de puerto) y con sonido estéreo correcto en ambos auriculares.\n\n## 5. Validación en Plataformas de Telefonía\n\n- **Asignación dentro del aplicativo VoIP / CRM**: entrar a la configuración de audio propia del softphone o CRM (por ejemplo, Crococalls, Voiso, Zoiper, etc.) y seleccionar manualmente la diadema en las opciones de Micrófono, Altavoz y Timbre (evitando dejar la opción \"Predeterminado del sistema\" si suele desconfigurarse).\n- **Llamada de prueba real**: ejecutar una llamada de eco (Echo Test) o una llamada interna hacia soporte para validar transmisión bidireccional en tiempo real.\n\n## 6. Decisión: ¿Persiste la incidencia de audio?\n\n- **Camino \"No\" (audio operativo)**: confirmar con el usuario que puede recibir y realizar llamadas con normalidad, avisar al Head de Área que el agente retoma gestión y cerrar el flujo como *Audio Operativo*.\n- **Camino \"Sí\" (falla activa)**: documentar que la configuración lógica y de software está correcta y pasar al paso 7 para intervención física.\n\n## 7. Acción Correctiva de Hardware\n\n- **Reinicio y cambio de puerto**: desconectar los audífonos, reiniciar el equipo para refrescar los controladores de audio (drivers USB/Realtek) y conectar la diadema en un puerto USB distinto (preferiblemente directo a la placa o puerto principal, evitando hubs sin energía).\n- **Reemplazo de unidad**: si tras el reinicio el fallo continúa, sustituir los audífonos por una unidad operativa del stock de respaldo, etiquetar la diadema dañada para garantía o baja en el inventario, validar la llamada de prueba con el nuevo equipo y cerrar como *Incidencia Resuelta*.\n",
+      "orden": 4
+    },
+    {
+      "titulo": "Procedimiento: Gestión de incidentes de seguridad",
+      "contenido": "# Procedimiento: Gestión de incidentes de seguridad\n\n> Procedimiento operativo de seguridad. A diferencia de los PRO-01 a PRO-04 (fallas técnicas comunes), este cubre eventos donde hay sospecha de acceso indebido, fuga de datos o compromiso de un sistema.\n\n## 1. Inicio - Detección y reporte del incidente\n\n- **Canal de reporte**: cualquier persona de Matrix (agente, supervisor, Jefe de Sede, IT) que detecte un posible incidente de seguridad lo reporta de inmediato por el mismo canal de tickets/soporte usado para incidencias técnicas, marcándolo explícitamente como **incidente de seguridad** para que no se trate como una falla técnica común.\n- **Qué se considera un incidente de seguridad**: acceso no autorizado a OfficeTech, al VPS o a un CRM de marca; sospecha de cuenta comprometida o credencial filtrada; pérdida o robo de un equipo con información sensible; envío indebido de datos de clientes por un canal no autorizado (p. ej. Telegram); indicios de ransomware o malware; caída de un sistema crítico por causa sospechosa de ataque.\n- **Registro inicial mínimo**: hora de detección, quién lo reportó, sistema o activo afectado, y una descripción breve de lo observado, sin especular todavía sobre la causa.\n\n## 2. Clasificación de severidad\n\n- **Responsable de clasificar**: el Responsable de Seguridad (o, mientras no exista ese rol formalmente, el Responsable de IT y Sistemas).\n- **Criterio de clasificación**:\n  - **Baja**: no involucra datos de clientes ni credenciales administrativas (ej. un intento de phishing bloqueado antes de que alguien interactuara con él).\n  - **Media**: involucra información interna o de un sistema no crítico, sin evidencia de que haya salido información de Matrix.\n  - **Alta**: involucra datos de clientes finales (leads, grabaciones) o credenciales administrativas del VPS u OfficeTech, o un sistema crítico (OfficeTech, VPS, correo, telefonía/VoIP).\n  - **Crítica**: hay evidencia o sospecha fundada de que salió una base de clientes o leads de Matrix, un sistema crítico está caído por causa maliciosa, o el acceso administrativo al VPS/OfficeTech está comprometido.\n\n## 3. Contención inmediata\n\n- **Aislar el activo afectado**: desconectar de la red el equipo comprometido, suspender la cuenta o credencial sospechosa, revocar el token o la sesión activa en OfficeTech, correo o CRM de marca según corresponda.\n- **Preservar evidencia**: no borrar logs, correos ni archivos relacionados con el incidente antes de documentarlos, aunque parezcan basura o spam.\n- **Escalado técnico**: si el incidente afecta al VPS, a la base de datos de OfficeTech o a las claves de cifrado, se escala de inmediato al Desarrollador/administrador de OfficeTech.\n\n## 4. Notificación según severidad\n\n- **Baja**: se documenta y se reporta en la siguiente revisión periódica de seguridad, sin necesidad de alarma inmediata.\n- **Media o Alta**: el Responsable de Seguridad informa a Dirección y a la Gerencia de Operaciones el mismo día hábil.\n- **Crítica**: se notifica a Dirección General de inmediato y se convoca una revisión urgente.\n- **Si el incidente afecta a los datos o sistemas de una marca**: el Jefe de Proyecto/Marca correspondiente se suma a la notificación, para evaluar junto con Dirección si corresponde informar a la marca.\n\n## 5. Erradicación y recuperación\n\n- **Eliminar la causa raíz**: aplicar el parche o corrección correspondiente, rotar cualquier credencial o clave que haya estado expuesta, y revisar que no queden accesos administrativos no autorizados.\n- **Restaurar el servicio**: si hubo pérdida o corrupción de información, restaurar desde el respaldo disponible más reciente, documentando qué se restauró y desde dónde.\n- **Validar la normalidad**: confirmar con el área afectada que el sistema o puesto de trabajo vuelve a operar con normalidad antes de dar el incidente por técnicamente resuelto.\n\n## 6. Cierre y lecciones aprendidas\n\n- **Informe final**: cronología del incidente, causa raíz (cuando se conozca), información afectada, acciones de contención y erradicación aplicadas.\n- **Registro**: el incidente queda registrado en `../seguridad/data/riesgos.yaml` si revela un riesgo nuevo no identificado antes, para que quede en el radar de seguridad.\n- **Cierre del ticket**: se marca como *Incidente Resuelto* o *Incidente Cerrado*, con fecha y hora, para medir en el futuro el tiempo de contención y cierre por severidad.\n",
+      "orden": 5
+    }
+  ]
+}
