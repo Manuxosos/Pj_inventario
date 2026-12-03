@@ -1,0 +1,109 @@
+.seguridad-page { padding: 0; }
+
+.seguridad-header { margin-bottom: 16px; }
+
+.seguridad-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--neon-cyan);
+  margin: 0 0 4px;
+  text-shadow: 0 0 12px rgba(0,245,255,0.35);
+}
+
+.seguridad-sub { font-size: 14px; color: var(--text-muted); }
+
+.seguridad-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.seguridad-tab {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.seguridad-tab.active {
+  color: var(--neon-cyan);
+  border-color: rgba(0,245,255,0.3);
+  background: rgba(0,245,255,0.08);
+}
+
+.seguridad-toolbar { margin-bottom: 12px; }
+
+.seguridad-form-nueva {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.seguridad-select { width: auto; padding: 4px 8px; font-size: 13px; }
+
+.seguridad-categoria { margin-bottom: 20px; }
+
+.seguridad-categoria-titulo {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin: 0 0 8px;
+}
+
+.seguridad-plan-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seguridad-plan-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.seguridad-plan-item.completado .seguridad-plan-desc {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.seguridad-plan-cuerpo { display: flex; flex-direction: column; gap: 2px; }
+
+.seguridad-plan-desc { font-size: 14px; }
+
+.seguridad-plan-meta { font-size: 11px; color: var(--text-muted); }
+
+.seguridad-proc-item {
+  text-align: left;
+  width: 100%;
+  background: var(--card-bg, rgba(255,255,255,0.03));
+  border: 1px solid rgba(255,255,255,0.08);
+  color: inherit;
+  font: inherit;
+}
+
+.seguridad-proc-modal { max-width: 700px; width: 100%; }
+
+.seguridad-proc-contenido {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  max-height: 60vh;
+  overflow-y: auto;
+}

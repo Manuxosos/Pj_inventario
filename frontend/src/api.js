@@ -139,3 +139,26 @@ export const borrarZohoCuenta    = (id)          => api.delete(`/correos/zoho/${
 export const conectarZoho        = (id, codigo)  => api.post(`/correos/zoho/${id}/conectar`, { codigo }).then(r => r.data);
 export const probarZoho          = (id)          => api.post(`/correos/zoho/${id}/probar`).then(r => r.data);
 export const sincronizarZoho     = (id, aplicar) => api.post(`/correos/zoho/${id}/sincronizar`, { aplicar }).then(r => r.data);
+
+// Seguridad (solo admin): riesgos, controles, activos, plan de acción, procedimientos
+export const getSeguridadRiesgos     = ()         => api.get('/seguridad/riesgos').then(r => r.data);
+export const crearSeguridadRiesgo    = (data)     => api.post('/seguridad/riesgos', data).then(r => r.data);
+export const actualizarSeguridadRiesgo = (id, d)  => api.put(`/seguridad/riesgos/${id}`, d).then(r => r.data);
+export const borrarSeguridadRiesgo   = (id)       => api.delete(`/seguridad/riesgos/${id}`).then(r => r.data);
+
+export const getSeguridadControles   = ()         => api.get('/seguridad/controles').then(r => r.data);
+export const crearSeguridadControl   = (data)     => api.post('/seguridad/controles', data).then(r => r.data);
+export const actualizarSeguridadControl = (id, d) => api.put(`/seguridad/controles/${id}`, d).then(r => r.data);
+export const borrarSeguridadControl  = (id)       => api.delete(`/seguridad/controles/${id}`).then(r => r.data);
+
+export const getSeguridadActivos     = ()         => api.get('/seguridad/activos').then(r => r.data);
+export const crearSeguridadActivo    = (data)     => api.post('/seguridad/activos', data).then(r => r.data);
+export const actualizarSeguridadActivo = (id, d)  => api.put(`/seguridad/activos/${id}`, d).then(r => r.data);
+export const borrarSeguridadActivo   = (id)       => api.delete(`/seguridad/activos/${id}`).then(r => r.data);
+
+export const getSeguridadAcciones    = ()         => api.get('/seguridad/acciones').then(r => r.data);
+export const crearSeguridadAccion    = (data)     => api.post('/seguridad/acciones', data).then(r => r.data);
+export const actualizarSeguridadAccion = (id, d)  => api.put(`/seguridad/acciones/${id}`, d).then(r => r.data);
+export const borrarSeguridadAccion   = (id)       => api.delete(`/seguridad/acciones/${id}`).then(r => r.data);
+
+export const getSeguridadProcedimientos = ()      => api.get('/seguridad/procedimientos').then(r => r.data);

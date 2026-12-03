@@ -1346,6 +1346,9 @@ app.delete('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
 // ── Correos corporativos (personas, cuentas, claves cifradas, importación) ──
 app.use('/api/correos', require('./correos')({ pool, error500, esSuperAdmin }));
 
+// ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
+app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));
+
 // ── Servir frontend compilado (producción) ────────────────────────────────────
 const DIST = path.join(__dirname, 'frontend', 'dist');
 if (fs.existsSync(DIST)) {
