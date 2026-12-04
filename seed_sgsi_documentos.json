@@ -1,0 +1,22 @@
+[
+ {
+  "titulo": "Ingreso de nuevos agentes",
+  "codigo": "PRO-01",
+  "tipo": "proceso",
+  "estado": "revision",
+  "version": "1.0",
+  "objetivo": "Que cada agente nuevo quede verificado, con Team Leader, credenciales y equipos listos para trabajar.",
+  "responsable": "Head",
+  "contenido": "# Proceso: Ingreso de nuevos agentes\n\n> Desde que se aprueba la identificación del agente hasta que queda listo para trabajar, con sus accesos y equipos.\n\n## 1. Inicio - Aprobación de identificación\n- **Qué pasa**: se envía el certificado de identificación con el estado de aprobado.\n\n## 2. Recepción y verificación\n- **Qué pasa**: los agentes llegan a las instalaciones y esperan en recepción.\n- **Responsable**: el Head verifica sus identidades contra la lista de aprobados.\n\n## 3. Entrevista\n- **Qué pasa**: entrevista grupal o individual, según la cantidad de personal.\n\n## 4. Asignación de nombre interno\n- **Qué pasa**: se asigna un nombre de identificación para usar dentro de las instalaciones.\n\n## 5. Asignación de Team Leader\n- **Qué pasa**: se asigna un Team Leader (TL), que lo incorpora a un grupo de trabajo.\n\n## 6. Solicitud de credenciales\n- **Canal**: grupo de Telegram L (ScreenerMarket).\n- **Qué se pide**: credenciales de CRM, CROCO y VOISO.\n\n## 7. Solicitud de equipos a IT\n- **Qué pasa**: se contacta al departamento de IT para pedir los equipos necesarios.\n\n## 8. Prueba de equipos y capacitación\n- **Qué pasa**: se prueban los equipos y se hace la capacitación de KRIPS para asegurar su uso correcto.\n\n## 9. Asignación de usuario\n- **Qué pasa**: se otorga un usuario para colocar la máscara.\n\n## 10. Verificación final\n- **Qué pasa**: se comprueba que todos los equipos de trabajo estén en buen estado y se continúa con el trabajo.\n\n## 11. Fin del proceso - Agente listo para iniciar sus actividades\n- **Resultado**: el agente queda identificado, con TL, credenciales y equipos funcionando.\n"
+ },
+ {
+  "titulo": "Gestión CRM",
+  "codigo": "PRO-02",
+  "tipo": "proceso",
+  "estado": "revision",
+  "version": "1.0",
+  "objetivo": "Controlar, distribuir equitativamente, dar seguimiento y reportar a diario los clientes del CRM.",
+  "responsable": "Head",
+  "contenido": "# Proceso: Gestión CRM\n\n> Control, distribución, seguimiento y reporte de los clientes en el CRM.\n\n## 1. Inicio - Acceso a la base de datos\n- **Responsable**: el Head (HD) tiene acceso total a la base de datos de todos sus equipos.\n\n## 2. Verificación de clientes\n- **Qué pasa**: se verifica la cantidad total de clientes disponibles.\n\n## 3. Solicitud de clientes reasignados\n- **Qué pasa**: se solicitan clientes reasignados cuando sea necesario.\n\n## 4. Distribución de clientes reasignados\n- **Regla**: se asigna la misma cantidad de clientes reasignados a cada agente o TL para su distribución.\n\n## 5. Control de comentarios diarios\n- **Regla**: 3 comentarios diarios por cada cliente.\n\n## 6. Asignación de clientes NEW\n- **Qué pasa**: cuando ingresa un cliente NEW, se asigna a un agente.\n\n## 7. Distribución equitativa de NEW\n- **Regla**: se distribuye la misma cantidad de clientes NEW según el volumen recibido durante el día.\n\n## 8. Actualización de estado y seguimiento\n- **Qué pasa**: cuando un NEW es reasignado, se cambia su estado y se registra un comentario con un signo (+).\n- **Para qué**: indica que el cliente ya está siendo contactado y quién hace el seguimiento.\n\n## 9. Reporte de cierre diario\n- **Qué se informa**: cuántos clientes se enviaron, quién los recibió y en qué estado quedaron.\n\n## 10. Fin del proceso - Cierre de gestión CRM\n- **Resultado**: reporte diario enviado y gestión registrada.\n"
+ }
+]

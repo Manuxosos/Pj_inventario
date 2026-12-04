@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 require('dotenv').config();
 const seedSeguridad = require('./seed_seguridad_v2.json');
 const seedSgsiRoles = require('./seed_sgsi_roles.json');
+const seedSgsiDocs = require('./seed_sgsi_documentos.json');
 
 const pool = new Pool({
   host:     process.env.DB_HOST     || 'localhost',
@@ -880,6 +881,20 @@ async function initSchema() {
       if (sup.length) await pool.query('UPDATE sgsi_roles SET reporta_a = $2 WHERE id = $1', [ids[r.nombre], sup]);
     }
     console.log('Estructura funcional del SGSI cargada.');
+  }
+
+  // Documentos del SGSI que vienen de los diagramas de la empresa: se agregan
+  // una sola vez, si todavía no existe uno con el mismo título.
+  for (const d of seedSgsiDocs) {
+    const { rows: ya } = await pool.query('SELECT 1 FROM seguridad_procedimientos WHERE lower(titulo) = lower($1)', [d.titulo]);
+    if (ya.length) continue;
+    const { rows: rol } = await pool.query('SELECT id FROM sgsi_roles WHERE nombre = $1', [d.responsable]);
+    await pool.query(
+      `INSERT INTO seguridad_procedimientos (titulo, contenido, tipo, codigo, estado, version, objetivo, responsable_rol_id, orden)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, (SELECT COALESCE(MAX(orden),0)+1 FROM seguridad_procedimientos))`,
+      [d.titulo, d.contenido, d.tipo, d.codigo, d.estado, d.version, d.objetivo, rol[0]?.id ?? null]
+    );
+    console.log(`SGSI: documento "${d.titulo}" agregado.`);
   }
 
   // Crear admin por defecto si no hay usuarios
