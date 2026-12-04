@@ -455,3 +455,34 @@
   .cm-ficha { animation: none; }
   .cm-persona:hover { transform: none; }
 }
+
+/* ═══ Cuentas admin (Zoho y Google) con sus dominios ═══ */
+.adm-seccion { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.adm-seccion h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; color: var(--text); }
+.adm-seccion h3 small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+.adm-sueltos { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--neon-amber) 7%, transparent); border: 1px solid color-mix(in srgb, var(--neon-amber) 35%, transparent); }
+.adm-sueltos b { display: inline-flex; align-items: center; gap: 6px; color: var(--neon-amber); font-size: 13px; }
+.adm-sueltos .btn { display: inline-flex; align-items: center; gap: 5px; }
+.adm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.adm-cuenta { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.adm-cuenta.temporal { border-style: dashed; }
+.adm-cab { display: flex; align-items: center; gap: 8px; }
+.adm-nombre { flex: 1; font-weight: 600; font-size: 14px; background: transparent; border-color: transparent; padding: 4px 6px; }
+.adm-nombre:hover, .adm-nombre:focus { border-color: var(--glass-border); }
+.adm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.adm-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 9px; border-radius: 999px; font-size: 12px; color: var(--text);
+  background: color-mix(in srgb, var(--neon-cyan) 6%, transparent); border: 1px solid color-mix(in srgb, var(--neon-cyan) 28%, transparent); }
+.adm-sueltos .adm-chip { padding-right: 9px; }
+.adm-chip small { font-family: var(--font-body); font-size: 10.5px; color: var(--text-muted); }
+.adm-chip button { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: none; background: none; color: var(--text-muted); cursor: pointer; }
+.adm-chip button:hover { color: var(--neon-pink); background: color-mix(in srgb, var(--neon-pink) 12%, transparent); }
+.adm-agregar { display: flex; flex-direction: column; gap: 6px; }
+.adm-agregar form { display: flex; gap: 6px; }
+.adm-agregar form .form-input { flex: 1; min-width: 0; }
+.adm-api { border-top: 1px solid var(--glass-border); padding-top: 8px; font-size: 12.5px; }
+.adm-api summary { cursor: pointer; display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.adm-api[open] summary { color: var(--neon-cyan); margin-bottom: 6px; }
+.adm-pasos { margin: 4px 0 8px; padding-left: 18px; display: grid; gap: 4px; color: var(--text-muted); line-height: 1.45; }
+.adm-pasos code { word-break: break-all; }
+.adm-nueva { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--glass-border); }

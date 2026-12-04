@@ -548,6 +548,12 @@ async function initSchema() {
       UNIQUE (oficina_id, area)
     )
   `);
+  // Cuentas admin: además de Zoho, una cuenta admin de Google Workspace
+  // (que también agrupa varios dominios). admin_email es el usuario admin.
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD COLUMN IF NOT EXISTS proveedor TEXT NOT NULL DEFAULT 'Zoho'`);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD COLUMN IF NOT EXISTS admin_email TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas DROP CONSTRAINT IF EXISTS correo_zoho_cuentas_proveedor_check`);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD CONSTRAINT correo_zoho_cuentas_proveedor_check CHECK (proveedor IN ('Zoho','Google Workspace'))`);
   await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS zoho_cuenta_id INTEGER REFERENCES correo_zoho_cuentas(id) ON DELETE SET NULL`);
   await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS verificado BOOLEAN`);
   await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS notas TEXT NOT NULL DEFAULT ''`);

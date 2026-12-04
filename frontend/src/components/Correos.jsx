@@ -13,7 +13,7 @@ import {
   editarCuentaCorreo, borrarCuentaCorreo, guardarClaveCorreo, verClaveCorreo, crearCatalogoCorreo,
   editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
   guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
-  crearZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
+  crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, dominiosZohoCuenta, agruparDominiosSueltos, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
 } from '../api';
 import EdificioIso from './EdificioIso';
 import './Agentes.css';
@@ -99,6 +99,13 @@ export default function Correos({ showToast }) {
   const [masFiltros, setMasFiltros] = useState(false);
   const [procesos, setProcesos] = useState([]);
   const navigate = useNavigate();
+  // El menú "Más" se cierra al elegir una opción o al tocar fuera de él
+  const menuMas = useRef(null);
+  useEffect(() => {
+    const fuera = (e) => { if (menuMas.current?.open && !menuMas.current.contains(e.target)) menuMas.current.open = false; };
+    document.addEventListener('mousedown', fuera);
+    return () => document.removeEventListener('mousedown', fuera);
+  }, []);
   const [panel, setPanel] = useState(null);    // 'catalogos' | 'persona' | 'importar' | {historial: persona|null}
   const [avisoAbierto, setAvisoAbierto] = useState(false);
   const [avisoAgentesAbierto, setAvisoAgentesAbierto] = useState(false);
@@ -256,13 +263,13 @@ export default function Correos({ showToast }) {
             <input className="form-input" type="search" placeholder="Buscar persona o correo" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} aria-label="Buscar" />
           </label>
           <button className="btn btn-primary btn-sm" onClick={() => setPanel('persona')}><Plus size={14} /> Nuevo pedido</button>
-          <details className="correos-mas">
+          <details className="correos-mas" ref={menuMas}>
             <summary className="btn btn-secondary btn-sm" aria-label="Más acciones"><MoreHorizontal size={16} /></summary>
-            <div className="correos-mas-menu card" role="menu">
+            <div className="correos-mas-menu card" role="menu" onClick={() => { menuMas.current.open = false; }}>
               <button role="menuitem" onClick={() => setPanel({ historial: null })}><History size={14} /> Historial</button>
               <button role="menuitem" onClick={descargarExcel}><Download size={14} /> Exportar Excel</button>
               <button role="menuitem" onClick={() => setPanel('importar')}><Upload size={14} /> Importar</button>
-              <button role="menuitem" onClick={() => setPanel('zoho')}><Cloud size={14} /> Zoho</button>
+              <button role="menuitem" onClick={() => setPanel('zoho')}><Cloud size={14} /> Cuentas admin (Zoho y Google)</button>
               <button role="menuitem" onClick={() => setPanel('catalogos')}><FolderCog size={14} /> Edificios, equipos y dominios</button>
             </div>
           </details>
@@ -1306,9 +1313,9 @@ function DominioCatalogo({ sv, datos, ctx }) {
         </select>
         <input className="form-input" defaultValue={sv.pais} placeholder="País" list="correos-paises" aria-label={`País de ${sv.dominio}`}
           onBlur={e => e.target.value !== sv.pais && ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, pais: e.target.value }))} />
-        <select className="form-input" value={sv.zoho_cuenta_id ?? ''} aria-label={`Cuenta Zoho de ${sv.dominio}`}
+        <select className="form-input" value={sv.zoho_cuenta_id ?? ''} aria-label={`Cuenta admin de ${sv.dominio}`}
           onChange={e => ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, zoho_cuenta_id: e.target.value }))}>
-          <option value="">Sin cuenta Zoho</option>{datos.zoho.cuentas.map(z => <option key={z.id} value={z.id}>{z.nombre}</option>)}
+          <option value="">Sin cuenta admin</option>{datos.zoho.cuentas.filter(z => z.proveedor === sv.proveedor).map(z => <option key={z.id} value={z.id}>{z.nombre}</option>)}
         </select>
         <BotonBorrar titulo={`Quitar ${sv.dominio}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('servicios', sv.id), 'Dominio quitado')} />
       </div>
@@ -1331,105 +1338,204 @@ function DominioCatalogo({ sv, datos, ctx }) {
   );
 }
 
-// Conexión con Zoho Mail: una cuenta por organización. Paso a paso para el
-// Self Client, prueba de conexión y sincronización con vista previa.
+// Cuentas admin (Zoho y Google Workspace): cada una agrupa sus dominios. Los
+// dominios se agregan o quitan desde la tarjeta de la cuenta. La conexión por
+// API es solo para Zoho y se puede hacer después (cuenta "temporal").
+const PROV_ADMIN = ['Zoho', 'Google Workspace'];
+
 function PanelZoho({ datos, ctx, onClose }) {
   const { cuentas } = datos.zoho;
-  const [nueva, setNueva] = useState({ nombre: '', dc: 'com', client_id: '', client_secret: '' });
-  const [codigos, setCodigos] = useState({});
-  const [previa, setPrevia] = useState(null);   // { id, r }
-  const [trabajando, setTrabajando] = useState(null);
-  const correr = async (id, fn, ok) => {
-    setTrabajando(id);
-    try { const r = await fn(); if (ok) await ctx.guardar(Promise.resolve(), typeof ok === 'function' ? ok(r) : ok); return r; }
-    catch (e) { ctx.toast(errorDe(e, 'Zoho no respondió'), 'error'); }
-    finally { setTrabajando(null); }
+  const [nueva, setNueva] = useState({ proveedor: 'Zoho', nombre: '', admin_email: '' });
+  const [trabajando, setTrabajando] = useState(false);
+  const agrupar = async (proveedor) => {
+    setTrabajando(true);
+    try {
+      const r = await agruparDominiosSueltos(proveedor);
+      await ctx.guardar(Promise.resolve(), `${r.nombre}: ${r.dominios} ${r.dominios === 1 ? 'dominio agrupado' : 'dominios agrupados'}`);
+    } catch (e) { ctx.toast(errorDe(e, 'No se pudo agrupar'), 'error'); }
+    finally { setTrabajando(false); }
   };
   return (
-    <Modal titulo="Conexión con Zoho Mail" onClose={onClose} ancho={860}>
+    <Modal titulo="Cuentas admin y sus dominios" onClose={onClose} ancho={980}>
       <div className="correos-zoho-panel">
-        <details className="correos-zoho-pasos" open={cuentas.length === 0}>
-          <summary>Cómo conectar una cuenta Zoho (una vez por organización)</summary>
-          <ol>
-            <li>Entra a <b>api-console.zoho.com</b> con un usuario administrador de esa organización de Zoho y crea un <b>Self Client</b>.</li>
-            <li>Agrega la cuenta aquí abajo con su nombre, su data center y el <b>Client ID</b> y <b>Client Secret</b> del Self Client.</li>
-            <li>En el Self Client, pestaña <b>Generate Code</b>, pega estos permisos (scope): <code className="mono">{datos.zoho.scopes}</code>, elige 10 minutos y genera el código.</li>
-            <li>Pega ese código en <b>Conectar</b>. Vence a los pocos minutos y se usa una sola vez.</li>
-            <li>Usa <b>Probar</b> y después <b>Sincronizar</b>: primero verás qué cambiaría, y nada se aplica hasta que confirmes.</li>
-          </ol>
-          <p className="correos-ayuda">Los secretos quedan cifrados en el servidor y nunca se muestran de vuelta.</p>
-        </details>
-
-        <ul className="correos-cat-lista">
-          {cuentas.map(z => (
-            <li key={z.id} className="correos-cat-oficina">
-              <div className="correos-cat-fila">
-                <span>
-                  <b>{z.nombre}</b><small> · {datos.zoho.dcs[z.dc] || z.dc}{z.zoid && ` · ZOID ${z.zoid}`}</small>
-                  <span className={`correos-zoho-chip ${z.conectada ? '' : 'correos-zoho-no'}`}>{z.conectada ? <><PlugZap size={11} /> Conectada</> : 'Sin conectar'}</span>
-                </span>
-                <small>{z.ultimo_sync ? `Última sincronización: ${new Date(z.ultimo_sync).toLocaleString('es-CL')}` : 'Nunca sincronizada'}</small>
-                <BotonBorrar titulo={`Quitar ${z.nombre}`} onConfirm={() => ctx.guardar(borrarZohoCuenta(z.id), 'Cuenta Zoho quitada')} />
-              </div>
-              <div className="correos-cat-form">
-                <input className="form-input mono" placeholder="Código de Generate Code" value={codigos[z.id] || ''}
-                  onChange={e => setCodigos({ ...codigos, [z.id]: e.target.value })} aria-label={`Código de conexión de ${z.nombre}`} spellCheck="false" autoComplete="off" />
-                <button className="btn btn-secondary btn-sm" disabled={!codigos[z.id] || trabajando === z.id}
-                  onClick={async () => { await correr(z.id, () => conectarZoho(z.id, codigos[z.id].trim()), 'Cuenta Zoho conectada'); setCodigos({ ...codigos, [z.id]: '' }); }}><PlugZap size={12} /> Conectar</button>
-                <button className="btn btn-secondary btn-sm" disabled={!z.conectada || trabajando === z.id}
-                  onClick={() => correr(z.id, () => probarZoho(z.id), r => `Conexión correcta: ${r.org?.nombre || 'organización'} (${r.org?.usuarios ?? '?'} usuarios)`)}>Probar</button>
-                <button className="btn btn-primary btn-sm" disabled={!z.conectada || trabajando === z.id}
-                  onClick={async () => { const r = await correr(z.id, () => sincronizarZoho(z.id, false)); if (r) setPrevia({ id: z.id, r }); }}>
-                  <RefreshCw size={12} /> {trabajando === z.id ? 'Consultando Zoho…' : 'Sincronizar'}
-                </button>
-              </div>
-              {previa?.id === z.id && (
-                <div className="correos-previa">
-                  <p><b>{previa.r.enZoho}</b> buzones en Zoho. Esto es lo que cambiaría:</p>
-                  <ul className="correos-previa-resumen">
-                    <li><b>{previa.r.dominiosNuevos.length}</b> dominios nuevos</li>
-                    <li><b>{previa.r.dominiosVinculados.length}</b> dominios a vincular</li>
-                    <li><b>{previa.r.buzonesNuevos.length}</b> buzones nuevos (entran como libres)</li>
-                    <li><b>{previa.r.buzonesActualizados.length}</b> con cambios</li>
-                    <li><b>{previa.r.sinCambios}</b> sin cambios</li>
-                  </ul>
-                  <details>
-                    <summary>Ver detalle</summary>
-                    <div className="correos-previa-detalle">
-                      {previa.r.dominiosNuevos.length > 0 && <p><b>Dominios nuevos:</b> {previa.r.dominiosNuevos.join(', ')}</p>}
-                      {previa.r.buzonesNuevos.length > 0 && <p><b>Buzones nuevos:</b> {previa.r.buzonesNuevos.join(', ')}</p>}
-                      {previa.r.buzonesActualizados.map(b => <div key={b.correo}><span className="mono">{b.correo}</span>: {b.cambios.join(' · ')}</div>)}
-                    </div>
-                  </details>
-                  <div className="correos-form-pie">
-                    <button className="btn btn-ghost btn-sm" onClick={() => setPrevia(null)}>Cancelar</button>
-                    <button className="btn btn-primary btn-sm" disabled={trabajando === z.id}
-                      onClick={async () => { const r = await correr(z.id, () => sincronizarZoho(z.id, true), x => `Sincronizado: ${x.buzonesNuevos.length} nuevos, ${x.buzonesActualizados.length} actualizados`); if (r) setPrevia(null); }}>
-                      <RefreshCw size={12} /> Aplicar sincronización
-                    </button>
+        <p className="correos-ayuda">Cada cuenta admin (de Zoho o de Google Workspace) agrupa los dominios que administra. Agrega o quita dominios desde su tarjeta. Las cuentas Zoho se conectan a la API cuando tengas su Client ID y su Client Secret.</p>
+        {PROV_ADMIN.map(prov => {
+          const propias = cuentas.filter(z => z.proveedor === prov);
+          const sueltos = datos.servicios.filter(s => s.proveedor === prov && !s.zoho_cuenta_id);
+          return (
+            <section key={prov} className="adm-seccion">
+              <h3>{prov === 'Zoho' ? <Cloud size={16} /> : <Mail size={16} />} {prov} <small>{propias.length} {propias.length === 1 ? 'cuenta admin' : 'cuentas admin'}</small></h3>
+              {sueltos.length > 0 && (
+                <div className="adm-sueltos">
+                  <div>
+                    <b><AlertTriangle size={13} /> {sueltos.length} {sueltos.length === 1 ? 'dominio' : 'dominios'} de {prov} sin cuenta admin</b>
+                    <div className="adm-chips">{sueltos.map(s => <span key={s.id} className="adm-chip mono">{s.dominio}</span>)}</div>
                   </div>
+                  <button className="btn btn-primary btn-sm" disabled={trabajando} onClick={() => agrupar(prov)}>
+                    <Layers size={13} /> Crear admin temporal y agruparlos
+                  </button>
                 </div>
               )}
-            </li>
-          ))}
-          {cuentas.length === 0 && <li className="correos-ayuda">Todavía no hay cuentas Zoho.</li>}
-        </ul>
+              <div className="adm-grid">
+                {propias.map(z => <CuentaAdmin key={z.id} z={z} datos={datos} ctx={ctx} />)}
+                {propias.length === 0 && sueltos.length === 0 && <p className="correos-ayuda">Todavía no hay cuentas admin de {prov}.</p>}
+              </div>
+            </section>
+          );
+        })}
 
-        <form className="correos-cat-form" onSubmit={async e => {
+        <form className="correos-cat-form adm-nueva" onSubmit={async e => {
           e.preventDefault();
-          await correr('nueva', () => crearZohoCuenta(nueva), 'Cuenta Zoho agregada. Ahora pega el código en "Conectar".');
-          setNueva({ nombre: '', dc: nueva.dc, client_id: '', client_secret: '' });
+          await ctx.guardar(crearZohoCuenta(nueva), 'Cuenta admin agregada');
+          setNueva({ proveedor: nueva.proveedor, nombre: '', admin_email: '' });
         }}>
-          <input className="form-input" placeholder="Nombre (ej: Zoho Ecuador)" value={nueva.nombre} onChange={e => setNueva({ ...nueva, nombre: e.target.value })} aria-label="Nombre de la cuenta Zoho" required />
-          <select className="form-input" value={nueva.dc} onChange={e => setNueva({ ...nueva, dc: e.target.value })} aria-label="Data center">
-            {Object.entries(datos.zoho.dcs).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          <select className="form-input" value={nueva.proveedor} onChange={e => setNueva({ ...nueva, proveedor: e.target.value })} aria-label="Proveedor de la cuenta admin">
+            {PROV_ADMIN.map(p => <option key={p}>{p}</option>)}
           </select>
-          <input className="form-input mono" placeholder="Client ID" value={nueva.client_id} onChange={e => setNueva({ ...nueva, client_id: e.target.value })} aria-label="Client ID" required spellCheck="false" autoComplete="off" />
-          <input className="form-input mono" type="password" placeholder="Client Secret" value={nueva.client_secret} onChange={e => setNueva({ ...nueva, client_secret: e.target.value })} aria-label="Client Secret" required autoComplete="new-password" />
-          <button className="btn btn-primary btn-sm" type="submit" disabled={trabajando === 'nueva'}><Plus size={13} /> Agregar cuenta</button>
+          <input className="form-input" placeholder="Nombre (ej: Zoho Ecuador)" value={nueva.nombre} onChange={e => setNueva({ ...nueva, nombre: e.target.value })} aria-label="Nombre de la cuenta admin" required />
+          <input className="form-input mono" type="email" placeholder="admin@empresa.com" value={nueva.admin_email} onChange={e => setNueva({ ...nueva, admin_email: e.target.value })} aria-label="Correo admin" spellCheck="false" />
+          <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar cuenta admin</button>
         </form>
       </div>
     </Modal>
+  );
+}
+
+function CuentaAdmin({ z, datos, ctx }) {
+  const [nuevoDominio, setNuevoDominio] = useState('');
+  const base = { nombre: z.nombre, dc: z.dc, zoid: z.zoid, client_id: z.client_id, notas: z.notas, proveedor: z.proveedor, admin_email: z.admin_email };
+  const dominios = datos.servicios.filter(s => s.zoho_cuenta_id === z.id);
+  const disponibles = datos.servicios.filter(s => s.proveedor === z.proveedor && s.zoho_cuenta_id !== z.id);
+  const nombreCuenta = (id) => datos.zoho.cuentas.find(c => c.id === id)?.nombre;
+  const correos = dominios.reduce((n, s) => n + s.uso, 0);
+  const temporal = z.proveedor === 'Zoho' && !z.client_id;
+  const guardarCampo = (campo, valor) => valor !== (z[campo] || '') && ctx.guardar(editarZohoCuenta(z.id, { ...base, [campo]: valor }), 'Cuenta admin guardada');
+  return (
+    <article className={`adm-cuenta card ${temporal ? 'temporal' : ''}`}>
+      <header className="adm-cab">
+        <input className="form-input adm-nombre" defaultValue={z.nombre} aria-label="Nombre de la cuenta admin"
+          onBlur={e => e.target.value.trim() && guardarCampo('nombre', e.target.value.trim())} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+        {z.proveedor === 'Zoho'
+          ? <span className={`correos-zoho-chip ${z.conectada ? '' : 'correos-zoho-no'}`}>{z.conectada ? <><PlugZap size={11} /> API conectada</> : temporal ? 'Temporal · sin API' : 'Sin conectar'}</span>
+          : <span className="correos-zoho-chip correos-zoho-no">Solo agrupación</span>}
+        <BotonBorrar titulo={`Quitar la cuenta ${z.nombre} (sus dominios quedan sin cuenta admin)`} onConfirm={() => ctx.guardar(borrarZohoCuenta(z.id), 'Cuenta admin quitada')} />
+      </header>
+      <label className="cf-campo">
+        <span className="cf-etq">Correo admin</span>
+        <input className={`form-input mono ${!z.admin_email ? 'correos-vacio' : ''}`} type="email" defaultValue={z.admin_email} placeholder="admin@empresa.com" spellCheck="false"
+          onBlur={e => guardarCampo('admin_email', e.target.value.trim().toLowerCase())} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+      </label>
+      <div className="cf-campo">
+        <span className="cf-etq">{dominios.length} {dominios.length === 1 ? 'dominio' : 'dominios'} · {correos} correos</span>
+        <div className="adm-chips">
+          {dominios.map(s => (
+            <span key={s.id} className="adm-chip mono">
+              {s.dominio}<small>{s.uso}</small>
+              <button aria-label={`Quitar ${s.dominio} de ${z.nombre}`} title="Quitar de esta cuenta"
+                onClick={() => ctx.guardar(dominiosZohoCuenta(z.id, { quitar: [s.id] }), `${s.dominio} quitado de ${z.nombre}`)}><X size={11} /></button>
+            </span>
+          ))}
+          {dominios.length === 0 && <span className="correos-ayuda">Sin dominios todavía.</span>}
+        </div>
+      </div>
+      <div className="adm-agregar">
+        {disponibles.length > 0 && (
+          <select className="form-input" value="" aria-label={`Agregar dominio existente a ${z.nombre}`}
+            onChange={e => e.target.value && ctx.guardar(dominiosZohoCuenta(z.id, { agregar: [Number(e.target.value)] }), 'Dominio agregado a la cuenta')}>
+            <option value="">+ Agregar dominio existente…</option>
+            {disponibles.map(s => <option key={s.id} value={s.id}>{s.dominio}{s.zoho_cuenta_id ? ` (ahora en ${nombreCuenta(s.zoho_cuenta_id)})` : ''}</option>)}
+          </select>
+        )}
+        <form onSubmit={async e => {
+          e.preventDefault();
+          await ctx.guardar(crearCatalogoCorreo('servicios', { proveedor: z.proveedor, dominio: nuevoDominio, pais: '', zoho_cuenta_id: z.id }), 'Dominio nuevo agregado');
+          setNuevoDominio('');
+        }}>
+          <input className="form-input mono" placeholder="dominio-nuevo.com" value={nuevoDominio} onChange={e => setNuevoDominio(e.target.value)} aria-label={`Dominio nuevo para ${z.nombre}`} spellCheck="false" required />
+          <button className="btn btn-secondary btn-sm" type="submit"><Plus size={12} /> Nuevo</button>
+        </form>
+      </div>
+      {z.proveedor === 'Zoho' && <ConexionZoho z={z} base={base} datos={datos} ctx={ctx} />}
+    </article>
+  );
+}
+
+// Conexión por API de una cuenta Zoho: datos del Self Client, código,
+// prueba y sincronización con vista previa.
+function ConexionZoho({ z, base, datos, ctx }) {
+  const [cred, setCred] = useState({ dc: z.dc || 'com', client_id: z.client_id || '', client_secret: '' });
+  const [codigo, setCodigo] = useState('');
+  const [previa, setPrevia] = useState(null);
+  const [trabajando, setTrabajando] = useState(false);
+  const correr = async (fn, ok) => {
+    setTrabajando(true);
+    try { const r = await fn(); if (ok) await ctx.guardar(Promise.resolve(), typeof ok === 'function' ? ok(r) : ok); return r; }
+    catch (e) { ctx.toast(errorDe(e, 'Zoho no respondió'), 'error'); }
+    finally { setTrabajando(false); }
+  };
+  return (
+    <details className="adm-api" open={false}>
+      <summary><PlugZap size={13} /> Conexión con la API de Zoho {z.conectada ? '· conectada' : ''}</summary>
+      <ol className="adm-pasos">
+        <li>En <b>api-console.zoho.com</b>, con el usuario admin, crea un <b>Self Client</b>.</li>
+        <li>Pega aquí su Client ID y su Client Secret y guarda.</li>
+        <li>En <b>Generate Code</b> usa este scope: <code className="mono">{datos.zoho.scopes}</code> (10 minutos) y pega el código en Conectar.</li>
+        <li><b>Probar</b> y después <b>Sincronizar</b>: primero ves qué cambiaría.</li>
+      </ol>
+      <form className="correos-cat-form" onSubmit={async e => {
+        e.preventDefault();
+        await correr(() => editarZohoCuenta(z.id, { ...base, dc: cred.dc, client_id: cred.client_id, client_secret: cred.client_secret }), 'Datos de la API guardados');
+        setCred({ ...cred, client_secret: '' });
+      }}>
+        <select className="form-input" value={cred.dc} onChange={e => setCred({ ...cred, dc: e.target.value })} aria-label="Data center">
+          {Object.entries(datos.zoho.dcs).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <input className="form-input mono" placeholder="Client ID" value={cred.client_id} onChange={e => setCred({ ...cred, client_id: e.target.value })} aria-label="Client ID" spellCheck="false" autoComplete="off" required />
+        <input className="form-input mono" type="password" placeholder={z.tiene_secret ? 'Client Secret (guardado)' : 'Client Secret'} value={cred.client_secret} onChange={e => setCred({ ...cred, client_secret: e.target.value })} aria-label="Client Secret" autoComplete="new-password" required={!z.tiene_secret} />
+        <button className="btn btn-secondary btn-sm" type="submit" disabled={trabajando}>Guardar</button>
+      </form>
+      {z.client_id && z.tiene_secret && (
+        <div className="correos-cat-form">
+          <input className="form-input mono" placeholder="Código de Generate Code" value={codigo} onChange={e => setCodigo(e.target.value)} aria-label={`Código de conexión de ${z.nombre}`} spellCheck="false" autoComplete="off" />
+          <button className="btn btn-secondary btn-sm" disabled={!codigo || trabajando}
+            onClick={async () => { await correr(() => conectarZoho(z.id, codigo.trim()), 'Cuenta Zoho conectada'); setCodigo(''); }}><PlugZap size={12} /> Conectar</button>
+          <button className="btn btn-secondary btn-sm" disabled={!z.conectada || trabajando}
+            onClick={() => correr(() => probarZoho(z.id), r => `Conexión correcta: ${r.org?.nombre || 'organización'} (${r.org?.usuarios ?? '?'} usuarios)`)}>Probar</button>
+          <button className="btn btn-primary btn-sm" disabled={!z.conectada || trabajando}
+            onClick={async () => { const r = await correr(() => sincronizarZoho(z.id, false)); if (r) setPrevia(r); }}>
+            <RefreshCw size={12} /> {trabajando ? 'Consultando Zoho…' : 'Sincronizar'}
+          </button>
+        </div>
+      )}
+      {z.ultimo_sync && <small className="correos-ayuda">Última sincronización: {new Date(z.ultimo_sync).toLocaleString('es-CL')}</small>}
+      {previa && (
+        <div className="correos-previa">
+          <p><b>{previa.enZoho}</b> buzones en Zoho. Esto es lo que cambiaría:</p>
+          <ul className="correos-previa-resumen">
+            <li><b>{previa.dominiosNuevos.length}</b> dominios nuevos</li>
+            <li><b>{previa.dominiosVinculados.length}</b> dominios a vincular</li>
+            <li><b>{previa.buzonesNuevos.length}</b> buzones nuevos (entran como libres)</li>
+            <li><b>{previa.buzonesActualizados.length}</b> con cambios</li>
+            <li><b>{previa.sinCambios}</b> sin cambios</li>
+          </ul>
+          <details>
+            <summary>Ver detalle</summary>
+            <div className="correos-previa-detalle">
+              {previa.dominiosNuevos.length > 0 && <p><b>Dominios nuevos:</b> {previa.dominiosNuevos.join(', ')}</p>}
+              {previa.buzonesNuevos.length > 0 && <p><b>Buzones nuevos:</b> {previa.buzonesNuevos.join(', ')}</p>}
+              {previa.buzonesActualizados.map(b => <div key={b.correo}><span className="mono">{b.correo}</span>: {b.cambios.join(' · ')}</div>)}
+            </div>
+          </details>
+          <div className="correos-form-pie">
+            <button className="btn btn-ghost btn-sm" onClick={() => setPrevia(null)}>Cancelar</button>
+            <button className="btn btn-primary btn-sm" disabled={trabajando}
+              onClick={async () => { const r = await correr(() => sincronizarZoho(z.id, true), x => `Sincronizado: ${x.buzonesNuevos.length} nuevos, ${x.buzonesActualizados.length} actualizados`); if (r) setPrevia(null); }}>
+              <RefreshCw size={12} /> Aplicar sincronización
+            </button>
+          </div>
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -1471,11 +1577,11 @@ function PanelCatalogos({ datos, ctx, onClose }) {
 
         <section className="correos-cat-ancha">
           <h3><AtSign size={15} /> Dominios</h3>
-          <p className="correos-ayuda">Elige una cuenta Zoho para ver solo sus dominios y agregar nuevos directamente ahí.</p>
-          <select className="form-input correos-cat-filtro" value={cuentaFiltro} onChange={e => setCuentaFiltro(e.target.value)} aria-label="Filtrar dominios por cuenta Zoho">
+          <p className="correos-ayuda">Elige una cuenta admin (Zoho o Google) para ver solo sus dominios y agregar nuevos directamente ahí.</p>
+          <select className="form-input correos-cat-filtro" value={cuentaFiltro} onChange={e => setCuentaFiltro(e.target.value)} aria-label="Filtrar dominios por cuenta admin">
             <option value="todas">Todas las cuentas ({datos.servicios.length})</option>
             {datos.zoho.cuentas.map(z => <option key={z.id} value={String(z.id)}>{z.nombre} ({porCuenta.get(z.id) || 0})</option>)}
-            <option value="sin">Sin cuenta Zoho ({sinCuenta})</option>
+            <option value="sin">Sin cuenta admin ({sinCuenta})</option>
           </select>
           <ul className="correos-cat-lista">
             {serviciosFiltrados.map(sv => <DominioCatalogo key={sv.id} sv={sv} datos={datos} ctx={ctx} />)}

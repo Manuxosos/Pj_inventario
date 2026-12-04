@@ -697,16 +697,22 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   // Los secretos se guardan cifrados y nunca se devuelven.
   function zohoPublica(c) {
     return {
-      id: c.id, nombre: c.nombre, dc: c.dc, zoid: c.zoid, client_id: c.client_id, notas: c.notas, ultimo_sync: c.ultimo_sync,
-      tiene_secret: !!c.client_secret_enc, conectada: zoho.configurada(c),
+      id: c.id, nombre: c.nombre, proveedor: c.proveedor, admin_email: c.admin_email,
+      dc: c.dc, zoid: c.zoid, client_id: c.client_id, notas: c.notas, ultimo_sync: c.ultimo_sync,
+      tiene_secret: !!c.client_secret_enc, conectada: c.proveedor === 'Zoho' && zoho.configurada(c),
     };
   }
   async function guardarZoho(b, id) {
     const c = { nombre: String(b.nombre || '').trim(), dc: zoho.DCS[b.dc] ? b.dc : 'com', zoid: String(b.zoid || '').trim() || null,
-                client_id: String(b.client_id || '').trim() || null, notas: String(b.notas || '').trim() };
+                client_id: String(b.client_id || '').trim() || null, notas: String(b.notas || '').trim(),
+                proveedor: b.proveedor === 'Google Workspace' ? 'Google Workspace' : 'Zoho',
+                admin_email: String(b.admin_email || '').trim().toLowerCase() };
     if (!c.nombre) throw Object.assign(new Error('nombre'), { status: 400, msg: 'El nombre es obligatorio' });
-    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5 WHERE id=$6', [c.nombre, c.dc, c.zoid, c.client_id, c.notas, id]);
-    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas) VALUES ($1,$2,$3,$4,$5) RETURNING id', [c.nombre, c.dc, c.zoid, c.client_id, c.notas])).rows[0].id;
+    if (c.admin_email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(c.admin_email)) throw Object.assign(new Error('email'), { status: 400, msg: 'El correo admin no es válido' });
+    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5, proveedor=$6, admin_email=$7 WHERE id=$8',
+      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email, id]);
+    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas, proveedor, admin_email) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email])).rows[0].id;
     if (String(b.client_secret || '').trim()) await pool.query('UPDATE correo_zoho_cuentas SET client_secret_enc=$1 WHERE id=$2', [cifrar(String(b.client_secret).trim()), id]);
     zoho.olvidarToken(id);
     return id;
@@ -740,11 +746,56 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       res.json({ ok: true });
     } catch (err) { errorZoho(res, err); }
   });
+  // Agrupar dominios bajo una cuenta admin. Solo mueve dominios del mismo
+  // proveedor; los que se quitan de la lista no se tocan (se quitan uno a uno).
+  r.put('/zoho/:id/dominios', async (req, res) => {
+    try {
+      const c = await zohoPorId(req.params.id);
+      if (!c) return res.status(404).json({ error: 'No encontrado' });
+      const agregar = (Array.isArray(req.body.agregar) ? req.body.agregar : []).map(Number).filter(Number.isInteger);
+      const quitar = (Array.isArray(req.body.quitar) ? req.body.quitar : []).map(Number).filter(Number.isInteger);
+      const { rows: movidos } = agregar.length ? await pool.query(
+        'UPDATE correo_servicios SET zoho_cuenta_id = $1 WHERE id = ANY($2) AND proveedor = $3 RETURNING dominio', [c.id, agregar, c.proveedor]) : { rows: [] };
+      const { rows: quitados } = quitar.length ? await pool.query(
+        'UPDATE correo_servicios SET zoho_cuenta_id = NULL WHERE id = ANY($1) AND zoho_cuenta_id = $2 RETURNING dominio', [quitar, c.id]) : { rows: [] };
+      if (movidos.length) await registrarZoho(req, c.nombre, 'Dominios agregados', movidos.map(x => x.dominio).join(', '));
+      if (quitados.length) await registrarZoho(req, c.nombre, 'Dominios quitados', quitados.map(x => x.dominio).join(', '));
+      res.json({ ok: true, agregados: movidos.length, quitados: quitados.length });
+    } catch (err) { errorZoho(res, err); }
+  });
+
+  // Crea (o reusa) una cuenta admin temporal y le asigna todos los dominios
+  // de ese proveedor que todavía no tienen cuenta admin. Las claves de la API
+  // se agregan después, desde la misma cuenta.
+  r.post('/zoho/agrupar-sueltos', async (req, res) => {
+    const proveedor = req.body.proveedor === 'Google Workspace' ? 'Google Workspace' : 'Zoho';
+    const nombre = proveedor === 'Zoho' ? 'Admin Zoho temporal' : 'Admin Google temporal';
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: sueltos } = await client.query(
+        'SELECT id, dominio FROM correo_servicios WHERE proveedor = $1 AND zoho_cuenta_id IS NULL ORDER BY dominio', [proveedor]);
+      if (!sueltos.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'No hay dominios sin cuenta admin para agrupar' }); }
+      let id = (await client.query('SELECT id FROM correo_zoho_cuentas WHERE nombre = $1', [nombre])).rows[0]?.id;
+      if (!id) id = (await client.query(
+        `INSERT INTO correo_zoho_cuentas (nombre, proveedor, notas) VALUES ($1, $2, 'Creada para agrupar los dominios existentes. Falta el correo admin y conectar la API.') RETURNING id`,
+        [nombre, proveedor])).rows[0].id;
+      await client.query('UPDATE correo_servicios SET zoho_cuenta_id = $1 WHERE id = ANY($2)', [id, sueltos.map(x => x.id)]);
+      await client.query('COMMIT');
+      await registrarZoho(req, nombre, 'Dominios agrupados', sueltos.map(x => x.dominio).join(', '));
+      res.json({ ok: true, id, nombre, dominios: sueltos.length });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      errorZoho(res, err);
+    } finally { client.release(); }
+  });
+
   // Canjea el código del Self Client por el refresh token (se guarda cifrado)
   r.post('/zoho/:id/conectar', async (req, res) => {
     try {
       const c = await zohoPorId(req.params.id);
       if (!c) return res.status(404).json({ error: 'No encontrado' });
+      if (c.proveedor !== 'Zoho') return res.status(400).json({ error: 'La conexión por API es solo para cuentas Zoho' });
       const rt = await zoho.canjearCodigo(c, String(req.body.codigo || '').trim());
       await pool.query('UPDATE correo_zoho_cuentas SET refresh_token_enc = $1 WHERE id = $2', [cifrar(rt), c.id]);
       await registrarZoho(req, c.nombre, 'Conectada a Zoho');
@@ -755,6 +806,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     try {
       const c = await zohoPorId(req.params.id);
       if (!c) return res.status(404).json({ error: 'No encontrado' });
+      if (c.proveedor !== 'Zoho') return res.status(400).json({ error: 'La conexión por API es solo para cuentas Zoho' });
       const org = await zoho.organizacion(c);
       if (!c.zoid && org?.zoid) await pool.query('UPDATE correo_zoho_cuentas SET zoid = $1 WHERE id = $2', [String(org.zoid), c.id]);
       res.json({ ok: true, org: { zoid: org?.zoid, nombre: org?.orgName, usuarios: org?.usersCount } });
@@ -769,6 +821,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     try {
       let c = await zohoPorId(req.params.id);
       if (!c) return res.status(404).json({ error: 'No encontrado' });
+      if (c.proveedor !== 'Zoho') return res.status(400).json({ error: 'La conexión por API es solo para cuentas Zoho' });
       if (!c.zoid) {
         const org = await zoho.organizacion(c);
         if (!org?.zoid) return res.status(400).json({ error: 'No se pudo obtener la organización (ZOID). Cárgala a mano.' });

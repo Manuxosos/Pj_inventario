@@ -136,6 +136,8 @@ export const guardarEquiposServicio = (id, equipo_ids) => api.put(`/correos/serv
 export const crearZohoCuenta     = (data)        => api.post('/correos/zoho', data).then(r => r.data);
 export const editarZohoCuenta    = (id, data)    => api.put(`/correos/zoho/${id}`, data).then(r => r.data);
 export const borrarZohoCuenta    = (id)          => api.delete(`/correos/zoho/${id}`).then(r => r.data);
+export const dominiosZohoCuenta   = (id, data)    => api.put(`/correos/zoho/${id}/dominios`, data).then(r => r.data);
+export const agruparDominiosSueltos = (proveedor) => api.post('/correos/zoho/agrupar-sueltos', { proveedor }).then(r => r.data);
 export const conectarZoho        = (id, codigo)  => api.post(`/correos/zoho/${id}/conectar`, { codigo }).then(r => r.data);
 export const probarZoho          = (id)          => api.post(`/correos/zoho/${id}/probar`).then(r => r.data);
 export const sincronizarZoho     = (id, aplicar) => api.post(`/correos/zoho/${id}/sincronizar`, { aplicar }).then(r => r.data);
