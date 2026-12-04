@@ -1,7 +1,13 @@
 // ── Módulo de Seguridad ───────────────────────────────────────────────────────
 // Gestión de riesgos, controles, activos, plan de acción y procedimientos de
-// seguridad de la empresa. Alcance global (sin edificio_id): el router entero
-// requiere rol admin, montado en server.js con requireRol('admin').
+// seguridad de la empresa. Alcance global por defecto (edificio_id NULL); el
+// router entero requiere rol admin, montado en server.js con requireRol('admin').
+//
+// Todo lo repetible (categoría, frecuencia, responsable) se elige de un
+// catálogo — no hay texto libre salvo en descripciones/notas. Un mismo
+// riesgo/control/acción puede tener varios actores responsables a la vez
+// (ej. "RRHH + IT"), por eso esas relaciones son tablas de unión y no una
+// columna; actor_ids siempre reemplaza la lista completa en POST/PUT.
 const express = require('express');
 
 const NIVELES    = ['alto', 'medio', 'bajo'];
@@ -13,44 +19,127 @@ const FASES      = ['ahora', '30_60', '60_90'];
 module.exports = function seguridadRouter({ pool, error500 }) {
   const r = express.Router();
 
+  // Reemplaza por completo los actores de una fila en una tabla de unión
+  // (borra todos los que tenía y carga los nuevos), dentro de una transacción
+  // ya abierta por el caller.
+  async function setActores(client, tabla, columnaId, idValor, actorIds) {
+    await client.query(`DELETE FROM ${tabla} WHERE ${columnaId} = $1`, [idValor]);
+    for (const actorId of actorIds || []) {
+      await client.query(`INSERT INTO ${tabla} (${columnaId}, actor_id) VALUES ($1,$2)`, [idValor, actorId]);
+    }
+  }
+
+  async function setRelacion(client, tabla, columnaId, idValor, columnaOtro, otrosIds) {
+    await client.query(`DELETE FROM ${tabla} WHERE ${columnaId} = $1`, [idValor]);
+    for (const otroId of otrosIds || []) {
+      await client.query(`INSERT INTO ${tabla} (${columnaId}, ${columnaOtro}) VALUES ($1,$2)`, [idValor, otroId]);
+    }
+  }
+
+  const actoresAgg = (tabla, columnaId) => `
+    COALESCE((
+      SELECT json_agg(json_build_object('id', ac.id, 'tipo', ac.tipo, 'nombre', ac.nombre) ORDER BY ac.tipo, ac.nombre)
+      FROM ${tabla} t JOIN seguridad_actores ac ON ac.id = t.actor_id
+      WHERE t.${columnaId} = base.id
+    ), '[]') AS actores`;
+
+  // ── Catálogos (categorías, frecuencias, actores, edificios) ──────────────
+  r.get('/catalogos', async (req, res) => {
+    try {
+      const [categorias, frecuencias, actores, edificios] = await Promise.all([
+        pool.query('SELECT * FROM seguridad_categorias ORDER BY orden'),
+        pool.query('SELECT * FROM seguridad_frecuencias ORDER BY orden'),
+        pool.query('SELECT * FROM seguridad_actores ORDER BY tipo, nombre'),
+        pool.query('SELECT id, nombre FROM edificios ORDER BY nombre'),
+      ]);
+      res.json({
+        categorias: categorias.rows, frecuencias: frecuencias.rows,
+        actores: actores.rows, edificios: edificios.rows,
+      });
+    } catch (err) { error500(res, err); }
+  });
+
+  r.post('/actores', async (req, res) => {
+    try {
+      const { tipo, nombre, descripcion } = req.body;
+      if (!['area', 'automatizacion'].includes(tipo)) return res.status(400).json({ error: 'Tipo inválido' });
+      if (!nombre?.trim()) return res.status(400).json({ error: 'El nombre es obligatorio' });
+      const { rows } = await pool.query(
+        `INSERT INTO seguridad_actores (tipo, nombre, descripcion) VALUES ($1,$2,$3) RETURNING *`,
+        [tipo, nombre.trim(), descripcion || '']
+      );
+      res.status(201).json(rows[0]);
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'Ya existe un actor con ese nombre y tipo' });
+      error500(res, err);
+    }
+  });
+
+  r.delete('/actores/:id', async (req, res) => {
+    try {
+      const { rows } = await pool.query('DELETE FROM seguridad_actores WHERE id = $1 RETURNING id', [req.params.id]);
+      if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
+      res.json({ ok: true });
+    } catch (err) { error500(res, err); }
+  });
+
   // ── Riesgos ──────────────────────────────────────────────────────────────
   r.get('/riesgos', async (req, res) => {
     try {
-      const { rows } = await pool.query('SELECT * FROM seguridad_riesgos ORDER BY id');
+      const { rows } = await pool.query(`
+        SELECT base.*, ed.nombre AS edificio_nombre, ${actoresAgg('seguridad_riesgos_actores', 'riesgo_id')}
+        FROM seguridad_riesgos base
+        LEFT JOIN edificios ed ON ed.id = base.edificio_id
+        ORDER BY base.id
+      `);
       res.json(rows);
     } catch (err) { error500(res, err); }
   });
 
   r.post('/riesgos', async (req, res) => {
+    const client = await pool.connect();
     try {
-      const { id, titulo, nivel, accion, responsable, estado } = req.body;
-      if (!id?.trim() || !titulo?.trim()) return res.status(400).json({ error: 'id y título son obligatorios' });
-      if (!NIVELES.includes(nivel)) return res.status(400).json({ error: 'Nivel inválido' });
-      const { rows } = await pool.query(
-        `INSERT INTO seguridad_riesgos (id, titulo, nivel, accion, responsable, estado)
+      const { id, titulo, nivel, accion, estado, edificio_id, actor_ids } = req.body;
+      if (!id?.trim() || !titulo?.trim()) { client.release(); return res.status(400).json({ error: 'id y título son obligatorios' }); }
+      if (!NIVELES.includes(nivel)) { client.release(); return res.status(400).json({ error: 'Nivel inválido' }); }
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO seguridad_riesgos (id, titulo, nivel, accion, estado, edificio_id)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [id.trim(), titulo.trim(), nivel, accion || '', responsable || '', EST_RIESGO.includes(estado) ? estado : 'pendiente']
+        [id.trim(), titulo.trim(), nivel, accion || '', EST_RIESGO.includes(estado) ? estado : 'pendiente', edificio_id || null]
       );
+      await setActores(client, 'seguridad_riesgos_actores', 'riesgo_id', rows[0].id, actor_ids);
+      await client.query('COMMIT');
       res.status(201).json(rows[0]);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
   });
 
   r.put('/riesgos/:id', async (req, res) => {
+    const client = await pool.connect();
     try {
-      const { titulo, nivel, accion, responsable, estado } = req.body;
-      if (nivel && !NIVELES.includes(nivel)) return res.status(400).json({ error: 'Nivel inválido' });
-      if (estado && !EST_RIESGO.includes(estado)) return res.status(400).json({ error: 'Estado inválido' });
-      const { rows } = await pool.query(
+      const { titulo, nivel, accion, estado, edificio_id, actor_ids } = req.body;
+      if (nivel && !NIVELES.includes(nivel)) { client.release(); return res.status(400).json({ error: 'Nivel inválido' }); }
+      if (estado && !EST_RIESGO.includes(estado)) { client.release(); return res.status(400).json({ error: 'Estado inválido' }); }
+      await client.query('BEGIN');
+      const { rows } = await client.query(
         `UPDATE seguridad_riesgos SET
            titulo = COALESCE($2, titulo), nivel = COALESCE($3, nivel),
-           accion = COALESCE($4, accion), responsable = COALESCE($5, responsable),
-           estado = COALESCE($6, estado), updated_at = NOW()
+           accion = COALESCE($4, accion), estado = COALESCE($5, estado),
+           edificio_id = $6, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
-        [req.params.id, titulo, nivel, accion, responsable, estado]
+        [req.params.id, titulo, nivel, accion, estado, edificio_id === undefined ? null : edificio_id]
       );
-      if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
+      if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
+      if (actor_ids !== undefined) await setActores(client, 'seguridad_riesgos_actores', 'riesgo_id', req.params.id, actor_ids);
+      await client.query('COMMIT');
       res.json(rows[0]);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
   });
 
   r.delete('/riesgos/:id', async (req, res) => {
@@ -64,41 +153,65 @@ module.exports = function seguridadRouter({ pool, error500 }) {
   // ── Controles ────────────────────────────────────────────────────────────
   r.get('/controles', async (req, res) => {
     try {
-      const { rows } = await pool.query('SELECT * FROM seguridad_controles ORDER BY id');
+      const { rows } = await pool.query(`
+        SELECT base.*, cat.nombre AS categoria_nombre, fr.nombre AS frecuencia_nombre,
+               ed.nombre AS edificio_nombre, ${actoresAgg('seguridad_controles_actores', 'control_id')}
+        FROM seguridad_controles base
+        LEFT JOIN seguridad_categorias cat ON cat.id = base.categoria_id
+        LEFT JOIN seguridad_frecuencias fr ON fr.id = base.frecuencia_id
+        LEFT JOIN edificios ed ON ed.id = base.edificio_id
+        ORDER BY base.id
+      `);
       res.json(rows);
     } catch (err) { error500(res, err); }
   });
 
   r.post('/controles', async (req, res) => {
+    const client = await pool.connect();
     try {
-      const { id, nombre, categoria, estado, riesgo_relacionado } = req.body;
-      if (!id?.trim() || !nombre?.trim() || !categoria?.trim()) {
-        return res.status(400).json({ error: 'id, nombre y categoría son obligatorios' });
+      const { id, nombre, categoria_id, frecuencia_id, estado, riesgo_relacionado, edificio_id, actor_ids } = req.body;
+      if (!id?.trim() || !nombre?.trim() || !categoria_id) {
+        client.release(); return res.status(400).json({ error: 'id, nombre y categoría son obligatorios' });
       }
-      const { rows } = await pool.query(
-        `INSERT INTO seguridad_controles (id, nombre, categoria, estado, riesgo_relacionado)
-         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-        [id.trim(), nombre.trim(), categoria.trim(), EST_CTRL.includes(estado) ? estado : 'no_implementado', riesgo_relacionado || null]
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO seguridad_controles (id, nombre, categoria_id, frecuencia_id, estado, riesgo_relacionado, edificio_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [id.trim(), nombre.trim(), categoria_id, frecuencia_id || null,
+         EST_CTRL.includes(estado) ? estado : 'no_implementado', riesgo_relacionado || null, edificio_id || null]
       );
+      await setActores(client, 'seguridad_controles_actores', 'control_id', rows[0].id, actor_ids);
+      await client.query('COMMIT');
       res.status(201).json(rows[0]);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
   });
 
   r.put('/controles/:id', async (req, res) => {
+    const client = await pool.connect();
     try {
-      const { nombre, categoria, estado, riesgo_relacionado } = req.body;
-      if (estado && !EST_CTRL.includes(estado)) return res.status(400).json({ error: 'Estado inválido' });
-      const { rows } = await pool.query(
+      const { nombre, categoria_id, frecuencia_id, estado, riesgo_relacionado, edificio_id, actor_ids } = req.body;
+      if (estado && !EST_CTRL.includes(estado)) { client.release(); return res.status(400).json({ error: 'Estado inválido' }); }
+      await client.query('BEGIN');
+      const { rows } = await client.query(
         `UPDATE seguridad_controles SET
-           nombre = COALESCE($2, nombre), categoria = COALESCE($3, categoria),
-           estado = COALESCE($4, estado), riesgo_relacionado = COALESCE($5, riesgo_relacionado),
-           updated_at = NOW()
+           nombre = COALESCE($2, nombre), categoria_id = COALESCE($3, categoria_id),
+           frecuencia_id = $4, estado = COALESCE($5, estado),
+           riesgo_relacionado = $6, edificio_id = $7, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
-        [req.params.id, nombre, categoria, estado, riesgo_relacionado]
+        [req.params.id, nombre, categoria_id, frecuencia_id === undefined ? null : frecuencia_id, estado,
+         riesgo_relacionado === undefined ? null : riesgo_relacionado, edificio_id === undefined ? null : edificio_id]
       );
-      if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
+      if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
+      if (actor_ids !== undefined) await setActores(client, 'seguridad_controles_actores', 'control_id', req.params.id, actor_ids);
+      await client.query('COMMIT');
       res.json(rows[0]);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
   });
 
   r.delete('/controles/:id', async (req, res) => {
@@ -112,22 +225,29 @@ module.exports = function seguridadRouter({ pool, error500 }) {
   // ── Activos ──────────────────────────────────────────────────────────────
   r.get('/activos', async (req, res) => {
     try {
-      const { rows } = await pool.query('SELECT * FROM seguridad_activos ORDER BY id');
+      const { rows } = await pool.query(`
+        SELECT base.*, ed.nombre AS edificio_nombre,
+               CASE WHEN ac.id IS NULL THEN NULL ELSE json_build_object('id', ac.id, 'tipo', ac.tipo, 'nombre', ac.nombre) END AS dueno_actor
+        FROM seguridad_activos base
+        LEFT JOIN edificios ed ON ed.id = base.edificio_id
+        LEFT JOIN seguridad_actores ac ON ac.id = base.dueno_actor_id
+        ORDER BY base.id
+      `);
       res.json(rows);
     } catch (err) { error500(res, err); }
   });
 
   r.post('/activos', async (req, res) => {
     try {
-      const { id, nombre, tipo, ubicacion, dueno, clasificacion } = req.body;
+      const { id, nombre, tipo, ubicacion, dueno_actor_id, dueno_nota, clasificacion, edificio_id } = req.body;
       if (!id?.trim() || !nombre?.trim() || !tipo?.trim()) {
         return res.status(400).json({ error: 'id, nombre y tipo son obligatorios' });
       }
       if (!CLASIF.includes(clasificacion)) return res.status(400).json({ error: 'Clasificación inválida' });
       const { rows } = await pool.query(
-        `INSERT INTO seguridad_activos (id, nombre, tipo, ubicacion, dueno, clasificacion)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [id.trim(), nombre.trim(), tipo.trim(), ubicacion || '', dueno || '', clasificacion]
+        `INSERT INTO seguridad_activos (id, nombre, tipo, ubicacion, dueno_actor_id, dueno_nota, clasificacion, edificio_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [id.trim(), nombre.trim(), tipo.trim(), ubicacion || '', dueno_actor_id || null, dueno_nota || '', clasificacion, edificio_id || null]
       );
       res.status(201).json(rows[0]);
     } catch (err) { error500(res, err); }
@@ -135,15 +255,16 @@ module.exports = function seguridadRouter({ pool, error500 }) {
 
   r.put('/activos/:id', async (req, res) => {
     try {
-      const { nombre, tipo, ubicacion, dueno, clasificacion } = req.body;
+      const { nombre, tipo, ubicacion, dueno_actor_id, dueno_nota, clasificacion, edificio_id } = req.body;
       if (clasificacion && !CLASIF.includes(clasificacion)) return res.status(400).json({ error: 'Clasificación inválida' });
       const { rows } = await pool.query(
         `UPDATE seguridad_activos SET
            nombre = COALESCE($2, nombre), tipo = COALESCE($3, tipo),
-           ubicacion = COALESCE($4, ubicacion), dueno = COALESCE($5, dueno),
-           clasificacion = COALESCE($6, clasificacion), updated_at = NOW()
+           ubicacion = COALESCE($4, ubicacion), dueno_actor_id = $5, dueno_nota = COALESCE($6, dueno_nota),
+           clasificacion = COALESCE($7, clasificacion), edificio_id = $8, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
-        [req.params.id, nombre, tipo, ubicacion, dueno, clasificacion]
+        [req.params.id, nombre, tipo, ubicacion, dueno_actor_id === undefined ? null : dueno_actor_id, dueno_nota,
+         clasificacion, edificio_id === undefined ? null : edificio_id]
       );
       if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
       res.json(rows[0]);
@@ -161,40 +282,65 @@ module.exports = function seguridadRouter({ pool, error500 }) {
   // ── Plan de acción ───────────────────────────────────────────────────────
   r.get('/acciones', async (req, res) => {
     try {
-      const { rows } = await pool.query('SELECT * FROM seguridad_acciones ORDER BY fase, orden');
+      const { rows } = await pool.query(`
+        SELECT base.*, ed.nombre AS edificio_nombre, ${actoresAgg('seguridad_acciones_actores', 'accion_id')},
+          COALESCE((SELECT json_agg(riesgo_id ORDER BY riesgo_id) FROM seguridad_acciones_riesgos WHERE accion_id = base.id), '[]') AS riesgo_ids,
+          COALESCE((SELECT json_agg(control_id ORDER BY control_id) FROM seguridad_acciones_controles WHERE accion_id = base.id), '[]') AS control_ids
+        FROM seguridad_acciones base
+        LEFT JOIN edificios ed ON ed.id = base.edificio_id
+        ORDER BY base.fase, base.orden
+      `);
       res.json(rows);
     } catch (err) { error500(res, err); }
   });
 
   r.post('/acciones', async (req, res) => {
+    const client = await pool.connect();
     try {
-      const { descripcion, referencia, responsable, fase, orden } = req.body;
-      if (!descripcion?.trim()) return res.status(400).json({ error: 'La descripción es obligatoria' });
-      if (!FASES.includes(fase)) return res.status(400).json({ error: 'Fase inválida' });
-      const { rows } = await pool.query(
-        `INSERT INTO seguridad_acciones (descripcion, referencia, responsable, fase, orden)
+      const { descripcion, nota_referencia, fase, orden, edificio_id, actor_ids, riesgo_ids, control_ids } = req.body;
+      if (!descripcion?.trim()) { client.release(); return res.status(400).json({ error: 'La descripción es obligatoria' }); }
+      if (!FASES.includes(fase)) { client.release(); return res.status(400).json({ error: 'Fase inválida' }); }
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO seguridad_acciones (descripcion, nota_referencia, fase, orden, edificio_id)
          VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-        [descripcion.trim(), referencia || '', responsable || '', fase, Number.isInteger(orden) ? orden : 0]
+        [descripcion.trim(), nota_referencia || '', fase, Number.isInteger(orden) ? orden : 0, edificio_id || null]
       );
+      await setActores(client, 'seguridad_acciones_actores', 'accion_id', rows[0].id, actor_ids);
+      await setRelacion(client, 'seguridad_acciones_riesgos', 'accion_id', rows[0].id, 'riesgo_id', riesgo_ids);
+      await setRelacion(client, 'seguridad_acciones_controles', 'accion_id', rows[0].id, 'control_id', control_ids);
+      await client.query('COMMIT');
       res.status(201).json(rows[0]);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
   });
 
   r.put('/acciones/:id', async (req, res) => {
+    const client = await pool.connect();
     try {
-      const { descripcion, referencia, responsable, fase, completado, orden } = req.body;
-      if (fase && !FASES.includes(fase)) return res.status(400).json({ error: 'Fase inválida' });
-      const { rows } = await pool.query(
+      const { descripcion, nota_referencia, fase, completado, orden, edificio_id, actor_ids, riesgo_ids, control_ids } = req.body;
+      if (fase && !FASES.includes(fase)) { client.release(); return res.status(400).json({ error: 'Fase inválida' }); }
+      await client.query('BEGIN');
+      const { rows } = await client.query(
         `UPDATE seguridad_acciones SET
-           descripcion = COALESCE($2, descripcion), referencia = COALESCE($3, referencia),
-           responsable = COALESCE($4, responsable), fase = COALESCE($5, fase),
-           completado = COALESCE($6, completado), orden = COALESCE($7, orden)
+           descripcion = COALESCE($2, descripcion), nota_referencia = COALESCE($3, nota_referencia),
+           fase = COALESCE($4, fase), completado = COALESCE($5, completado),
+           orden = COALESCE($6, orden), edificio_id = $7
          WHERE id = $1 RETURNING *`,
-        [req.params.id, descripcion, referencia, responsable, fase, completado, orden]
+        [req.params.id, descripcion, nota_referencia, fase, completado, orden, edificio_id === undefined ? null : edificio_id]
       );
-      if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
+      if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
+      if (actor_ids !== undefined) await setActores(client, 'seguridad_acciones_actores', 'accion_id', req.params.id, actor_ids);
+      if (riesgo_ids !== undefined) await setRelacion(client, 'seguridad_acciones_riesgos', 'accion_id', req.params.id, 'riesgo_id', riesgo_ids);
+      if (control_ids !== undefined) await setRelacion(client, 'seguridad_acciones_controles', 'accion_id', req.params.id, 'control_id', control_ids);
+      await client.query('COMMIT');
       res.json(rows[0]);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
   });
 
   r.delete('/acciones/:id', async (req, res) => {

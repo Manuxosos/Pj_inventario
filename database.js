@@ -1,7 +1,7 @@
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 require('dotenv').config();
-const seedSeguridad = require('./seed_seguridad.json');
+const seedSeguridad = require('./seed_seguridad_v2.json');
 
 const pool = new Pool({
   host:     process.env.DB_HOST     || 'localhost',
@@ -10,6 +10,111 @@ const pool = new Pool({
   user:     process.env.DB_USER     || 'postgres',
   password: process.env.DB_PASSWORD || '',
 });
+
+// ── Migración de texto libre (v1) a catálogos/relaciones (v2) ──────────────
+// Si la columna vieja ya no existe (instalación nueva, o ya migrada antes),
+// no hace nada. Si existe, traspasa sus valores antes de borrarla, para no
+// perder datos cargados a mano en producción entre la v1 y la v2.
+async function columnaExiste(tabla, columna) {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`,
+    [tabla, columna]
+  );
+  return rows.length > 0;
+}
+
+async function actorIdPorNombre(nombre) {
+  const { rows } = await pool.query(
+    `INSERT INTO seguridad_actores (tipo, nombre) VALUES ('area', $1)
+     ON CONFLICT (tipo, nombre) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id`,
+    [nombre]
+  );
+  return rows[0].id;
+}
+
+// "RRHH + IT" / "Dirección / Legal" -> un actor de área por cada nombre.
+async function migrarResponsableATabla(tabla, columnaId, tablaUnion, columnaUnionId) {
+  if (!(await columnaExiste(tabla, 'responsable'))) return;
+  const { rows } = await pool.query(`SELECT ${columnaId} AS id, responsable FROM ${tabla} WHERE responsable IS NOT NULL AND responsable <> ''`);
+  for (const row of rows) {
+    const nombres = row.responsable.split(/[+/]/).map(s => s.trim()).filter(Boolean);
+    for (const nombre of nombres) {
+      const actorId = await actorIdPorNombre(nombre);
+      await pool.query(
+        `INSERT INTO ${tablaUnion} (${columnaUnionId}, actor_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+        [row.id, actorId]
+      );
+    }
+  }
+  await pool.query(`ALTER TABLE ${tabla} DROP COLUMN responsable`);
+}
+
+async function migrarCategoriaControles() {
+  await pool.query(`ALTER TABLE seguridad_controles ADD COLUMN IF NOT EXISTS categoria_id TEXT REFERENCES seguridad_categorias(id)`);
+  if (await columnaExiste('seguridad_controles', 'categoria')) {
+    // El texto de "categoria" en la v1 ya era el mismo slug que el id del
+    // catálogo (acceso, sesion, infraestructura...), así que el valor se
+    // traspasa tal cual, sin transformarlo.
+    await pool.query(`UPDATE seguridad_controles SET categoria_id = categoria WHERE categoria_id IS NULL`);
+    await pool.query(`ALTER TABLE seguridad_controles DROP COLUMN categoria`);
+  }
+  await pool.query(`ALTER TABLE seguridad_controles ALTER COLUMN categoria_id SET NOT NULL`);
+}
+
+async function migrarDuenoActivos() {
+  if (!(await columnaExiste('seguridad_activos', 'dueno'))) return;
+  const { rows } = await pool.query(`SELECT id, dueno FROM seguridad_activos WHERE dueno IS NOT NULL AND dueno <> ''`);
+  for (const row of rows) {
+    // "IT (super_admin)" -> dueño "IT", nota "super_admin" (el paréntesis es
+    // una aclaración, no parte del nombre del área).
+    const m = row.dueno.match(/^(.*?)\s*\((.+)\)\s*$/);
+    const nombre = m ? m[1].trim() : row.dueno.trim();
+    const nota = m ? m[2].trim() : '';
+    const actorId = await actorIdPorNombre(nombre);
+    await pool.query(`UPDATE seguridad_activos SET dueno_actor_id = $2, dueno_nota = $3 WHERE id = $1`, [row.id, actorId, nota]);
+  }
+  await pool.query(`ALTER TABLE seguridad_activos DROP COLUMN dueno`);
+}
+
+async function migrarAccionesReferencia() {
+  const tieneReferencia = await columnaExiste('seguridad_acciones', 'referencia');
+  const tieneResponsable = await columnaExiste('seguridad_acciones', 'responsable');
+  if (tieneReferencia) {
+    const { rows } = await pool.query(`SELECT id, referencia FROM seguridad_acciones WHERE referencia IS NOT NULL AND referencia <> ''`);
+    for (const row of rows) {
+      const rIdsTodos = row.referencia.match(/R-\d+/g) || [];
+      const cIdsTodos = row.referencia.match(/C-\d+/g) || [];
+      const rIds = [];
+      for (const rid of rIdsTodos) {
+        const existe = await pool.query(`SELECT 1 FROM seguridad_riesgos WHERE id = $1`, [rid]);
+        if (existe.rows.length) rIds.push(rid);
+      }
+      const cIds = [];
+      for (const cid of cIdsTodos) {
+        const existe = await pool.query(`SELECT 1 FROM seguridad_controles WHERE id = $1`, [cid]);
+        if (existe.rows.length) cIds.push(cid);
+      }
+      for (const rid of rIds) {
+        await pool.query(`INSERT INTO seguridad_acciones_riesgos (accion_id, riesgo_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [row.id, rid]);
+      }
+      for (const cid of cIds) {
+        await pool.query(`INSERT INTO seguridad_acciones_controles (accion_id, control_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [row.id, cid]);
+      }
+      // Lo que no se pudo enlazar a un riesgo/control real (id inexistente, o
+      // texto sin ese formato) se conserva como nota, en vez de perderse.
+      const idsReconocidos = [...rIdsTodos, ...cIdsTodos];
+      const noEnlazados = idsReconocidos.filter(id => !rIds.includes(id) && !cIds.includes(id));
+      const notaReferencia = (!idsReconocidos.length)
+        ? row.referencia.replace(/`/g, '').trim()
+        : (noEnlazados.length ? `Referencia original (no encontrada): ${row.referencia}` : '');
+      if (notaReferencia) await pool.query(`UPDATE seguridad_acciones SET nota_referencia = $2 WHERE id = $1`, [row.id, notaReferencia]);
+    }
+    await pool.query(`ALTER TABLE seguridad_acciones DROP COLUMN referencia`);
+  }
+  if (tieneResponsable) {
+    await migrarResponsableATabla('seguridad_acciones', 'id', 'seguridad_acciones_actores', 'accion_id');
+  }
+}
 
 async function initSchema() {
   await pool.query(`
@@ -481,51 +586,137 @@ async function initSchema() {
 
   // Módulo de Seguridad: riesgos, controles, activos, plan de acción y
   // procedimientos, gestionables desde la app (antes solo vivían como
-  // .md/.yaml en el repo de documentación). Alcance global, sin edificio_id:
-  // la seguridad de la empresa no se segmenta por sede.
+  // .md/.yaml en el repo de documentación).
+  //
+  // Todo lo repetible (categoría, frecuencia, responsable) es un catálogo
+  // seleccionable, no texto libre — el texto libre queda solo en
+  // descripciones y notas. "edificio_id" es opcional: NULL significa que
+  // aplica a toda la empresa; se usa solo cuando algo es propio de una sede.
+  //
+  // Los "actores" (quién ejecuta/responde por un riesgo, control o acción)
+  // son de dos tipos: 'area' (un área de la empresa: IT, Dirección...) o
+  // 'automatizacion' (un proceso automático; hoy son solo catálogo, sin
+  // ejecución real — el modelo queda listo para conectarlos más adelante).
+  // La relación es muchos-a-muchos porque un mismo ítem puede ser
+  // responsabilidad conjunta de varias áreas (ej. "RRHH + IT").
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_categorias (
+      id     TEXT PRIMARY KEY,
+      nombre TEXT NOT NULL,
+      orden  INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_frecuencias (
+      id     TEXT PRIMARY KEY,
+      nombre TEXT NOT NULL,
+      orden  INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_actores (
+      id          SERIAL PRIMARY KEY,
+      tipo        TEXT NOT NULL CHECK (tipo IN ('area','automatizacion')),
+      nombre      TEXT NOT NULL,
+      descripcion TEXT NOT NULL DEFAULT '',
+      UNIQUE (tipo, nombre)
+    )
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS seguridad_riesgos (
       id          TEXT PRIMARY KEY,
       titulo      TEXT NOT NULL,
       nivel       TEXT NOT NULL CHECK (nivel IN ('alto','medio','bajo')),
       accion      TEXT NOT NULL DEFAULT '',
-      responsable TEXT NOT NULL DEFAULT '',
       estado      TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','en_curso','resuelto')),
+      edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL,
       updated_at  TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  await pool.query(`ALTER TABLE seguridad_riesgos ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS seguridad_controles (
       id                 TEXT PRIMARY KEY,
       nombre             TEXT NOT NULL,
-      categoria          TEXT NOT NULL,
+      categoria_id       TEXT NOT NULL REFERENCES seguridad_categorias(id),
+      frecuencia_id      TEXT REFERENCES seguridad_frecuencias(id),
       estado             TEXT NOT NULL DEFAULT 'no_implementado' CHECK (estado IN ('implementado','parcial','no_implementado')),
       riesgo_relacionado TEXT REFERENCES seguridad_riesgos(id) ON DELETE SET NULL,
+      edificio_id        INTEGER REFERENCES edificios(id) ON DELETE SET NULL,
       updated_at         TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  await pool.query(`ALTER TABLE seguridad_controles ADD COLUMN IF NOT EXISTS frecuencia_id TEXT REFERENCES seguridad_frecuencias(id)`);
+  await pool.query(`ALTER TABLE seguridad_controles ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL`);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS seguridad_activos (
-      id            TEXT PRIMARY KEY,
-      nombre        TEXT NOT NULL,
-      tipo          TEXT NOT NULL,
-      ubicacion     TEXT NOT NULL DEFAULT '',
-      dueno         TEXT NOT NULL DEFAULT '',
-      clasificacion TEXT NOT NULL CHECK (clasificacion IN ('interna','confidencial','restringida')),
-      updated_at    TIMESTAMPTZ DEFAULT NOW()
+      id             TEXT PRIMARY KEY,
+      nombre         TEXT NOT NULL,
+      tipo           TEXT NOT NULL,
+      ubicacion      TEXT NOT NULL DEFAULT '',
+      dueno_actor_id INTEGER REFERENCES seguridad_actores(id),
+      dueno_nota     TEXT NOT NULL DEFAULT '',
+      clasificacion  TEXT NOT NULL CHECK (clasificacion IN ('interna','confidencial','restringida')),
+      edificio_id    INTEGER REFERENCES edificios(id) ON DELETE SET NULL,
+      updated_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE seguridad_activos ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE seguridad_activos ADD COLUMN IF NOT EXISTS dueno_actor_id INTEGER REFERENCES seguridad_actores(id)`);
+  await pool.query(`ALTER TABLE seguridad_activos ADD COLUMN IF NOT EXISTS dueno_nota TEXT NOT NULL DEFAULT ''`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_acciones (
+      id             SERIAL PRIMARY KEY,
+      descripcion    TEXT NOT NULL,
+      nota_referencia TEXT NOT NULL DEFAULT '',
+      fase           TEXT NOT NULL CHECK (fase IN ('ahora','30_60','60_90')),
+      completado     BOOLEAN NOT NULL DEFAULT false,
+      orden          INTEGER NOT NULL DEFAULT 0,
+      edificio_id    INTEGER REFERENCES edificios(id) ON DELETE SET NULL
+    )
+  `);
+  await pool.query(`ALTER TABLE seguridad_acciones ADD COLUMN IF NOT EXISTS nota_referencia TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE seguridad_acciones ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_riesgos_actores (
+      riesgo_id TEXT NOT NULL REFERENCES seguridad_riesgos(id) ON DELETE CASCADE,
+      actor_id  INTEGER NOT NULL REFERENCES seguridad_actores(id) ON DELETE CASCADE,
+      PRIMARY KEY (riesgo_id, actor_id)
     )
   `);
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS seguridad_acciones (
-      id          SERIAL PRIMARY KEY,
-      descripcion TEXT NOT NULL,
-      referencia  TEXT NOT NULL DEFAULT '',
-      responsable TEXT NOT NULL DEFAULT '',
-      fase        TEXT NOT NULL CHECK (fase IN ('ahora','30_60','60_90')),
-      completado  BOOLEAN NOT NULL DEFAULT false,
-      orden       INTEGER NOT NULL DEFAULT 0
+    CREATE TABLE IF NOT EXISTS seguridad_controles_actores (
+      control_id TEXT NOT NULL REFERENCES seguridad_controles(id) ON DELETE CASCADE,
+      actor_id   INTEGER NOT NULL REFERENCES seguridad_actores(id) ON DELETE CASCADE,
+      PRIMARY KEY (control_id, actor_id)
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_acciones_actores (
+      accion_id INTEGER NOT NULL REFERENCES seguridad_acciones(id) ON DELETE CASCADE,
+      actor_id  INTEGER NOT NULL REFERENCES seguridad_actores(id) ON DELETE CASCADE,
+      PRIMARY KEY (accion_id, actor_id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_acciones_riesgos (
+      accion_id INTEGER NOT NULL REFERENCES seguridad_acciones(id) ON DELETE CASCADE,
+      riesgo_id TEXT NOT NULL REFERENCES seguridad_riesgos(id) ON DELETE CASCADE,
+      PRIMARY KEY (accion_id, riesgo_id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS seguridad_acciones_controles (
+      accion_id  INTEGER NOT NULL REFERENCES seguridad_acciones(id) ON DELETE CASCADE,
+      control_id TEXT NOT NULL REFERENCES seguridad_controles(id) ON DELETE CASCADE,
+      PRIMARY KEY (accion_id, control_id)
+    )
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS seguridad_procedimientos (
       id        SERIAL PRIMARY KEY,
@@ -535,32 +726,97 @@ async function initSchema() {
     )
   `);
 
-  // Semilla inicial del módulo de Seguridad, una sola vez (si está vacío).
-  // Viene de seed_seguridad.json, generado a partir del repo company-docs.
+  // Catálogos: se sincronizan siempre (no solo al sembrar), para que un
+  // despliegue nuevo sume categorías/frecuencias/actores que se agreguen acá
+  // sin pisar los que ya se crearon a mano desde la app.
+  for (const c of seedSeguridad.categorias) {
+    await pool.query(
+      `INSERT INTO seguridad_categorias (id, nombre, orden) VALUES ($1,$2,$3)
+       ON CONFLICT (id) DO UPDATE SET nombre = EXCLUDED.nombre, orden = EXCLUDED.orden`,
+      [c.id, c.nombre, c.orden]
+    );
+  }
+  for (const f of seedSeguridad.frecuencias) {
+    await pool.query(
+      `INSERT INTO seguridad_frecuencias (id, nombre, orden) VALUES ($1,$2,$3)
+       ON CONFLICT (id) DO UPDATE SET nombre = EXCLUDED.nombre, orden = EXCLUDED.orden`,
+      [f.id, f.nombre, f.orden]
+    );
+  }
+  const actorIdMap = {}; // id del seed -> id real en la base (puede diferir si ya existía)
+  for (const a of seedSeguridad.actores) {
+    const { rows } = await pool.query(
+      `INSERT INTO seguridad_actores (tipo, nombre, descripcion) VALUES ($1,$2,$3)
+       ON CONFLICT (tipo, nombre) DO UPDATE SET descripcion = EXCLUDED.descripcion RETURNING id`,
+      [a.tipo, a.nombre, a.descripcion]
+    );
+    actorIdMap[a.id] = rows[0].id;
+  }
+
+  // Migración de datos de la v1 (texto libre) a la v2 (catálogos y
+  // relaciones), solo si las columnas viejas todavía existen — en una
+  // instalación nueva no hacen nada. Va después de sincronizar catálogos
+  // (categoria_id referencia seguridad_categorias) y antes de la semilla,
+  // para no pisar datos reales que ya estuvieran cargados en producción.
+  await migrarResponsableATabla('seguridad_riesgos', 'id', 'seguridad_riesgos_actores', 'riesgo_id');
+  await migrarCategoriaControles();
+  await migrarDuenoActivos();
+  await migrarAccionesReferencia();
+
+  // Semilla de riesgos/controles/activos/acciones/procedimientos, una sola
+  // vez (si seguridad_riesgos está vacío). Viene de seed_seguridad_v2.json,
+  // generado a partir del repo company-docs.
   const { rows: segCheck } = await pool.query('SELECT COUNT(*) n FROM seguridad_riesgos');
   if (parseInt(segCheck[0].n) === 0) {
     for (const r of seedSeguridad.riesgos) {
       await pool.query(
-        `INSERT INTO seguridad_riesgos (id, titulo, nivel, accion, responsable, estado) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [r.id, r.titulo, r.nivel, r.accion, r.responsable, r.estado]
+        `INSERT INTO seguridad_riesgos (id, titulo, nivel, accion, estado, edificio_id) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [r.id, r.titulo, r.nivel, r.accion, r.estado, r.edificio_id]
+      );
+    }
+    for (const ra of seedSeguridad.riesgo_actores) {
+      await pool.query(
+        `INSERT INTO seguridad_riesgos_actores (riesgo_id, actor_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+        [ra.riesgo_id, actorIdMap[ra.actor_id]]
       );
     }
     for (const c of seedSeguridad.controles) {
       await pool.query(
-        `INSERT INTO seguridad_controles (id, nombre, categoria, estado, riesgo_relacionado) VALUES ($1,$2,$3,$4,$5)`,
-        [c.id, c.nombre, c.categoria, c.estado, c.riesgo_relacionado]
+        `INSERT INTO seguridad_controles (id, nombre, categoria_id, estado, riesgo_relacionado, frecuencia_id, edificio_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [c.id, c.nombre, c.categoria_id, c.estado, c.riesgo_relacionado, c.frecuencia_id, c.edificio_id]
       );
     }
     for (const a of seedSeguridad.activos) {
       await pool.query(
-        `INSERT INTO seguridad_activos (id, nombre, tipo, ubicacion, dueno, clasificacion) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [a.id, a.nombre, a.tipo, a.ubicacion, a.dueno, a.clasificacion]
+        `INSERT INTO seguridad_activos (id, nombre, tipo, ubicacion, dueno_actor_id, dueno_nota, clasificacion, edificio_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [a.id, a.nombre, a.tipo, a.ubicacion, actorIdMap[a.dueno_actor_id], a.dueno_nota, a.clasificacion, a.edificio_id]
       );
     }
     for (const acc of seedSeguridad.acciones) {
       await pool.query(
-        `INSERT INTO seguridad_acciones (descripcion, referencia, responsable, fase, completado, orden) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [acc.descripcion, acc.referencia, acc.responsable, acc.fase, acc.completado, acc.orden]
+        `INSERT INTO seguridad_acciones (id, descripcion, nota_referencia, fase, completado, orden, edificio_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [acc.id, acc.descripcion, acc.nota_referencia, acc.fase, acc.completado, acc.orden, acc.edificio_id ?? null]
+      );
+    }
+    await pool.query(`SELECT setval(pg_get_serial_sequence('seguridad_acciones','id'), (SELECT MAX(id) FROM seguridad_acciones))`);
+    for (const aa of seedSeguridad.acciones_actores) {
+      await pool.query(
+        `INSERT INTO seguridad_acciones_actores (accion_id, actor_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+        [aa.accion_id, actorIdMap[aa.actor_id]]
+      );
+    }
+    for (const ar of seedSeguridad.acciones_riesgos) {
+      await pool.query(
+        `INSERT INTO seguridad_acciones_riesgos (accion_id, riesgo_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+        [ar.accion_id, ar.riesgo_id]
+      );
+    }
+    for (const ac of seedSeguridad.acciones_controles) {
+      await pool.query(
+        `INSERT INTO seguridad_acciones_controles (accion_id, control_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+        [ac.accion_id, ac.control_id]
       );
     }
     for (const p of seedSeguridad.procedimientos) {
