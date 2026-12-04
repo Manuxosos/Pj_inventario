@@ -6,7 +6,7 @@ import {
   Sparkles, Trash2, KeyRound, Eye, X, Network, Table2, Crown, UserCog, User, Link2, Globe, ShieldCheck,
   CircleDashed, Send, MailCheck, CheckCircle2, PauseCircle, Ban, Inbox,
   PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, LayoutGrid,
-  MoreHorizontal, SlidersHorizontal, Route, ChevronRight,
+  SlidersHorizontal, Route, ChevronRight,
 } from 'lucide-react';
 import {
   getCorreos, crearPersonaCorreo, editarPersonaCorreo, borrarPersonaCorreo, crearCuentaCorreo,
@@ -99,13 +99,6 @@ export default function Correos({ showToast }) {
   const [masFiltros, setMasFiltros] = useState(false);
   const [procesos, setProcesos] = useState([]);
   const navigate = useNavigate();
-  // El menú "Más" se cierra al elegir una opción o al tocar fuera de él
-  const menuMas = useRef(null);
-  useEffect(() => {
-    const fuera = (e) => { if (menuMas.current?.open && !menuMas.current.contains(e.target)) menuMas.current.open = false; };
-    document.addEventListener('mousedown', fuera);
-    return () => document.removeEventListener('mousedown', fuera);
-  }, []);
   const [panel, setPanel] = useState(null);    // 'catalogos' | 'persona' | 'importar' | {historial: persona|null}
   const [avisoAbierto, setAvisoAbierto] = useState(false);
   const [avisoAgentesAbierto, setAvisoAgentesAbierto] = useState(false);
@@ -263,18 +256,16 @@ export default function Correos({ showToast }) {
             <input className="form-input" type="search" placeholder="Buscar persona o correo" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} aria-label="Buscar" />
           </label>
           <button className="btn btn-primary btn-sm" onClick={() => setPanel('persona')}><Plus size={14} /> Nuevo pedido</button>
-          <details className="correos-mas" ref={menuMas}>
-            <summary className="btn btn-secondary btn-sm" aria-label="Más acciones"><MoreHorizontal size={16} /></summary>
-            <div className="correos-mas-menu card" role="menu" onClick={() => { menuMas.current.open = false; }}>
-              <button role="menuitem" onClick={() => setPanel({ historial: null })}><History size={14} /> Historial</button>
-              <button role="menuitem" onClick={descargarExcel}><Download size={14} /> Exportar Excel</button>
-              <button role="menuitem" onClick={() => setPanel('importar')}><Upload size={14} /> Importar</button>
-              <button role="menuitem" onClick={() => setPanel('zoho')}><Cloud size={14} /> Cuentas admin (Zoho y Google)</button>
-              <button role="menuitem" onClick={() => setPanel('catalogos')}><FolderCog size={14} /> Edificios, equipos y dominios</button>
-            </div>
-          </details>
         </div>
       </header>
+
+      <nav className="correos-config" aria-label="Configuración de Correos">
+        <button className="correos-config-btn" onClick={() => setPanel('zoho')}><Cloud size={18} /><span>Cuentas admin</span><small>Zoho y Google</small></button>
+        <button className="correos-config-btn" onClick={() => setPanel('catalogos')}><FolderCog size={18} /><span>Edificios y dominios</span><small>Equipos y reglas</small></button>
+        <button className="correos-config-btn" onClick={() => setPanel('importar')}><Upload size={18} /><span>Importar</span><small>Excel o CSV de Zoho</small></button>
+        <button className="correos-config-btn" onClick={descargarExcel}><Download size={18} /><span>Exportar</span><small>Excel</small></button>
+        <button className="correos-config-btn" onClick={() => setPanel({ historial: null })}><History size={18} /><span>Historial</span><small>Todos los cambios</small></button>
+      </nav>
 
       <section className="correos-atencion" aria-label="Necesita atención">
         {tarjetas.map(t => (

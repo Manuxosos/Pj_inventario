@@ -486,3 +486,16 @@
 .adm-pasos { margin: 4px 0 8px; padding-left: 18px; display: grid; gap: 4px; color: var(--text-muted); line-height: 1.45; }
 .adm-pasos code { word-break: break-all; }
 .adm-nueva { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--glass-border); }
+
+/* Botones de configuración (antes en el menú "Más") */
+.correos-config { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.correos-config-btn { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left;
+  padding: 10px 12px; border-radius: 12px; cursor: pointer; font: inherit; color: var(--text);
+  background: var(--glass-bg); border: 1px solid var(--glass-border); transition: border-color var(--dur-rapida), background var(--dur-rapida), transform var(--dur-rapida); }
+.correos-config-btn svg { grid-row: span 2; color: var(--neon-cyan); }
+.correos-config-btn span { font-size: 13px; font-weight: 600; }
+.correos-config-btn small { font-size: 11px; color: var(--text-muted); }
+.correos-config-btn:hover { border-color: var(--neon-cyan); background: color-mix(in srgb, var(--neon-cyan) 7%, transparent); transform: translateY(-1px); }
+@media (max-width: 1000px) { .correos-config { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .correos-config { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .correos-config-btn:hover { transform: none; } }
