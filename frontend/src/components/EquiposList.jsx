@@ -435,7 +435,14 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
                       : <span className="text-muted">—</span>
                     }
                   </td>
-                  <td>{eq.responsable || '—'}</td>
+                  <td>
+                    {eq.responsable || '—'}
+                    {eq.persona_nombre && (
+                      <small className="eq-persona" title={eq.persona_correo || 'Persona enlazada en Correos'}>
+                        {eq.persona_nombre}{eq.persona_area ? ` · ${eq.persona_area}` : ''}
+                      </small>
+                    )}
+                  </td>
                   <td className="actions-cell">
                     <button className="btn btn-ghost btn-sm" onClick={() => onView(eq)} title="Ver detalle" aria-label="Ver detalle"><Eye size={14}/></button>
                     {puedeEditar && onEdit && (

@@ -7,7 +7,7 @@ import {
   Sparkles, Trash2, KeyRound, Eye, X, Network, Table2, Crown, UserCog, User, Link2, Globe, ShieldCheck,
   CircleDashed, Send, MailCheck, CheckCircle2, PauseCircle, Ban, Inbox,
   PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, LayoutGrid,
-  SlidersHorizontal, Route, ChevronRight, ChevronDown, ListChecks,
+  SlidersHorizontal, Route, ChevronRight, ChevronDown, ListChecks, Unlink, Laptop,
 } from 'lucide-react';
 import {
   getCorreos, crearPersonaCorreo, editarPersonaCorreo, borrarPersonaCorreo, crearCuentaCorreo,
@@ -15,6 +15,7 @@ import {
   editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
   guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
   unirPersonasCorreo, crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, dominiosZohoCuenta, agruparDominiosSueltos, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
+  enlazarResponsable, crearDesdeResponsable, ignorarResponsable, desenlazarResponsable,
 } from '../api';
 import EdificioIso from './EdificioIso';
 import Edificio3D from './Edificio3D';
@@ -232,6 +233,7 @@ export default function Correos({ showToast }) {
   const revision = calcularRevision(datos, distintas);
   const totalRevision = SECCIONES_REVISOR.reduce((n, sec) => n + revision[sec.key].length, 0);
   const tarjetas = [
+    { key: 'sinEnlazar', n: revision.sinEnlazar.length, label: 'Inventario sin persona', detalle: 'Responsables sin enlazar', tono: 'rojo', revisor: true },
     { key: 'sinClave', n: revision.sinClave.length, label: 'Sin contraseña', detalle: 'Buzones sin clave guardada', tono: 'ambar', revisor: true },
     { key: 'duplicados', n: revision.duplicados.length, label: 'Posibles duplicados', detalle: 'Mismo nombre o mismo usuario', tono: 'rojo', revisor: true },
     { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true },
@@ -773,6 +775,7 @@ function FichaPersona({ p, ctx, onClose }) {
       </div>
       <div className="cf-campo"><span className="cf-etq">Edificio y piso</span><UbicacionPersona p={p} ctx={ctx} /></div>
       {p.nota && <p className="correos-nota">{p.nota}</p>}
+      <EnInventario p={p} ctx={ctx} />
 
       {p.cuentas.map(c => (
         <div key={`${c.id}-${c.direccion}`} className="cm-cuenta">
@@ -795,6 +798,33 @@ function FichaPersona({ p, ctx, onClose }) {
         )) : <p className="cm-sin-guia">Todavía no hay un proceso escrito para correos. Lo agregamos con las políticas.</p>}
       </div>
     </article>
+  );
+}
+
+// Lo que esta persona tiene en el inventario: sus nombres internos y equipos
+function EnInventario({ p, ctx }) {
+  const internos = [...new Set([...(p.nombre_interno || '').split(',').map(s => s.trim()).filter(Boolean), ...(p.agente?.internos || [])])];
+  return (
+    <div className="cm-inv">
+      <span className="cf-etq">En el inventario</span>
+      {internos.length ? (
+        <div className="cm-inv-nombres">
+          {internos.map(n => (
+            <span key={n} className="chip-grupo">{n}
+              <button className="correos-link" title="Quitar este enlace" aria-label={`Quitar enlace ${n}`}
+                onClick={() => ctx.guardar(desenlazarResponsable(n, p.id), 'Enlace quitado')}><Unlink size={11} /></button>
+            </span>
+          ))}
+        </div>
+      ) : <small className="cm-sin-guia">Sin nombre interno. Se enlaza desde Revisor → Inventario sin persona.</small>}
+      {p.agente?.lista?.length > 0 && (
+        <ul className="cm-inv-equipos">
+          {p.agente.lista.map(e => (
+            <li key={e.id}><Laptop size={12} /> <span className="mono">{e.id_activo || e.numero_serie || `#${e.id}`}</span> {e.marca_modelo} <small>{e.edificio}{e.piso && ` · ${e.piso}`} · {e.estado}</small></li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -845,10 +875,12 @@ function calcularRevision(datos, distintas) {
   const dominiosSinAdmin = datos.servicios.filter(s => (s.proveedor === 'Zoho' || s.proveedor === 'Google Workspace') && !s.zoho_cuenta_id);
   const correosRaros = personas.flatMap(p => p.cuentas.map(c => ({ c, p, motivo: problemaCorreo(c.direccion) }))).filter(x => x.motivo);
   const sinUbicacion = personas.filter(p => !p.agente && (!p.oficina_id || !p.piso));
-  return { sinClave, duplicados, dominiosSinAdmin, correosRaros, sinUbicacion };
+  const sinEnlazar = datos.sinEnlazar || [];
+  return { sinEnlazar, sinClave, duplicados, dominiosSinAdmin, correosRaros, sinUbicacion };
 }
 
 const SECCIONES_REVISOR = [
+  { key: 'sinEnlazar',       titulo: 'Inventario sin persona',       ayuda: 'Nombres internos del inventario que todavía no están enlazados a nadie de Correos. Enlázalos una vez y quedan correlacionados en Agentes, Inventario y Correos.', Icono: Link2 },
   { key: 'sinClave',         titulo: 'Correos sin contraseña',       ayuda: 'Escribe la contraseña real de cada buzón. Queda cifrada y solo se ve con "Ver".', Icono: KeyRound },
   { key: 'duplicados',       titulo: 'Posibles personas duplicadas', ayuda: 'Mismo nombre o mismo usuario de correo. Elige con cuál quedarte y los correos de las otras pasan a ella.', Icono: Users },
   { key: 'dominiosSinAdmin', titulo: 'Dominios sin cuenta admin',    ayuda: 'Asígnalos a su cuenta admin de Zoho o Google, o agrúpalos en una temporal.', Icono: AtSign },
@@ -873,6 +905,7 @@ function VistaRevisor({ revision, ctx, abierta, setAbierta, onDistintas }) {
             </button>
             {open && n > 0 && (
               <div className="rv-cuerpo">
+                {sec.key === 'sinEnlazar' && <ListaSinEnlazar items={items} ctx={ctx} />}
                 {sec.key === 'sinClave' && <ListaSinClave items={items} ctx={ctx} />}
                 {sec.key === 'duplicados' && items.map(g => <GrupoDuplicado key={g.clave} g={g} ctx={ctx} onDistintas={() => onDistintas(g.clave)} />)}
                 {sec.key === 'dominiosSinAdmin' && <ListaDominiosSinAdmin items={items} ctx={ctx} />}
@@ -888,6 +921,70 @@ function VistaRevisor({ revision, ctx, abierta, setAbierta, onDistintas }) {
           </section>
         );
       })}
+    </div>
+  );
+}
+
+// Responsables del inventario sin persona: se enlazan a una persona de
+// Correos (su nombre interno queda guardado en ella), se crea la persona o se
+// marca que no es una persona (SERVER, SEGURIDAD, un área…).
+function sugerencias(item, personas, oficinaPorId) {
+  const palabras = new Set(slug(item.texto).split(/\s+/).filter(w => w.length > 2));
+  const puntos = (p) => {
+    const of = oficinaPorId.get(p.oficina_id);
+    let n = 0;
+    if (item.edificio_id && of?.edificio_id === item.edificio_id) n += 2;
+    if (item.piso && p.piso === item.piso) n += 1;
+    for (const w of slug(p.nombre).split(/\s+/)) if (palabras.has(w)) n += 3;
+    return n;
+  };
+  return personas.map(p => [p, puntos(p)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([p]) => p);
+}
+
+function ListaSinEnlazar({ items, ctx }) {
+  const [q, setQ] = useState('');
+  const [verTodos, setVerTodos] = useState(false);
+  const filtrados = q ? items.filter(x => slug(`${x.texto} ${x.edificio} ${x.piso}`).includes(slug(q))) : items;
+  const lista = verTodos ? filtrados : filtrados.slice(0, 30);
+  return (
+    <>
+      <div className="rv-buscar">
+        <Search size={13} />
+        <input className="form-input" placeholder="Buscar nombre interno, edificio o piso…" value={q} onChange={e => setQ(e.target.value)} aria-label="Buscar responsable" />
+      </div>
+      {lista.map(x => <FilaSinEnlazar key={x.clave} x={x} ctx={ctx} />)}
+      {filtrados.length > lista.length && (
+        <button className="btn btn-ghost btn-sm rv-mas" onClick={() => setVerTodos(true)}>Ver los {filtrados.length}</button>
+      )}
+    </>
+  );
+}
+
+function FilaSinEnlazar({ x, ctx }) {
+  const { datos, guardar, oficinaPorId } = ctx;
+  const [pid, setPid] = useState('');
+  const libres = datos.personas.filter(p => !p.agente);
+  const sug = sugerencias(x, libres, oficinaPorId);
+  const resto = datos.personas.filter(p => !sug.includes(p)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  return (
+    <div className="rv-fila rv-enlace">
+      <span className="rv-persona">
+        <b>{x.texto}</b>
+        <small><Laptop size={11} /> {x.equipos} {x.equipos === 1 ? 'equipo' : 'equipos'}{x.edificio ? ` · ${x.edificio}` : ' · Bodega / sin piso'}{x.piso && ` · ${x.piso}`}</small>
+      </span>
+      <select className="form-input" value={pid} onChange={e => setPid(e.target.value)} aria-label={`Persona para ${x.texto}`}>
+        <option value="">¿Quién es? Elige la persona…</option>
+        {sug.length > 0 && <optgroup label="Sugeridas (mismo edificio, piso o nombre)">{sug.map(p => <option key={p.id} value={p.id}>{p.nombre}{p.area ? ` · ${p.area}` : ''}</option>)}</optgroup>}
+        <optgroup label="Todas las personas">{resto.map(p => <option key={p.id} value={p.id}>{p.nombre}{p.agente ? ' (ya tiene equipos)' : ''}</option>)}</optgroup>
+      </select>
+      <span className="rv-acciones">
+        <button className="btn btn-primary btn-sm" disabled={!pid}
+          onClick={() => guardar(enlazarResponsable(x.texto, Number(pid)), `${x.texto} enlazado`)}><Link2 size={13} /> Enlazar</button>
+        <button className="btn btn-ghost btn-sm" title="Crear una persona nueva con este nombre"
+          onClick={() => { const nombre = window.prompt(`Nombre real de "${x.texto}"`, x.texto); if (nombre) guardar(crearDesdeResponsable(x.texto, nombre, 'Agente'), `${nombre} agregada`); }}><UserPlus size={13} /> Crear</button>
+        <button className="btn btn-ghost btn-sm" title="No es una persona (SERVER, un área, un puesto compartido…)"
+          onClick={() => guardar(ignorarResponsable(x.texto, 'No es una persona'), `${x.texto} marcado como "no es una persona"`)}><Ban size={13} /></button>
+      </span>
     </div>
   );
 }

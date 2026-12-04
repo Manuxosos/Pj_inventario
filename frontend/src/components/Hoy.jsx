@@ -145,8 +145,8 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
     if (sinCorreo) {
       lista.push({
         key: 'correos-sin', tipo: 'correos', Icono: Mail, modulo: 'Correos',
-        titulo: `${sinCorreo} ${sinCorreo === 1 ? 'agente sin correo' : 'agentes sin correo'}`,
-        detalle: 'Están en Agentes pero no tienen cuenta en Correos.',
+        titulo: `${sinCorreo} ${sinCorreo === 1 ? 'agente del inventario sin enlazar' : 'agentes del inventario sin enlazar'}`,
+        detalle: 'Tienen equipos pero no están enlazados a su persona en Correos (Revisor → Inventario sin persona).',
         puntaje: 60, ir: () => navigate('/correos'),
       });
     }

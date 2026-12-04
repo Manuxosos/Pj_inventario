@@ -52,13 +52,13 @@ function generarClave(largo = 14, { simbolos = true } = {}) {
 }
 
 const zoho = require('./zohoMail')(descifrar);
+const personasReg = require('./personas');
 
 // ── Utilidades ───────────────────────────────────────────────────────────────
 // Clave de comparación de nombres: sin tildes, mayúsculas, espacios simples.
 const normNombre = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 // En el inventario el responsable a veces trae su rol pegado ("Sol Vega /
 // Agente", "Paula Vega TL", "Maverick Torres / TL 7"): se quita para cruzar.
-const normAgente = (s) => normNombre(String(s || '').split('/')[0]).replace(/\s+(TL|AGENTE|HEAD)(\s+\d+)?$/, '').trim();
 const normCorreo = (s) => String(s || '').trim().toLowerCase();
 const tituloNombre = (s) => String(s || '').toLowerCase().replace(/(^|[\s'.-])\p{L}/gu, m => m.toUpperCase()).trim();
 const dominioDe = (correo) => (normCorreo(correo).split('@')[1] || '');
@@ -184,26 +184,54 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     return String(valor);
   }
 
-  // ── Misma forma que Agentes ──────────────────────────────────────────────
-  // Agentes del inventario por nombre: edificio y piso (el más frecuente de sus
-  // equipos, sin BODEGA, igual que el tablero de Agentes).
-  async function agentesInventario(db) {
+  // ── Enlace con Inventario / Agentes ──────────────────────────────────────
+  // Cada equipo está enlazado a su persona (equipos.persona_id, ver personas.js).
+  // De los equipos de cada persona salen su edificio y su piso (el más
+  // frecuente, sin BODEGA). Los responsables que todavía no se enlazaron a
+  // nadie quedan agrupados por su nombre interno para enlazarlos a mano.
+  async function cruceInventario(db) {
     const { rows } = await db.query(
-      `SELECT q.responsable, q.piso, q.edificio_id, e.nombre AS edificio FROM equipos q JOIN edificios e ON e.id = q.edificio_id
-       WHERE q.eliminado_en IS NULL AND q.responsable IS NOT NULL AND TRIM(q.responsable) != ''`);
-    const agentes = new Map();
+      `SELECT q.id, q.persona_id, q.responsable, q.piso, q.edificio_id, e.nombre AS edificio,
+              q.id_activo, q.marca_modelo, q.numero_serie, q.estado
+         FROM equipos q LEFT JOIN edificios e ON e.id = q.edificio_id
+        WHERE q.eliminado_en IS NULL AND (q.persona_id IS NOT NULL OR TRIM(COALESCE(q.responsable,'')) <> '')`);
+    const { rows: ign } = await db.query('SELECT clave FROM responsables_ignorados');
+    const ignorados = new Set(ign.map(x => x.clave));
+    const masFrecuente = (m) => [...m].sort((x, y) => y[1] - x[1])[0]?.[0];
+    const sumar = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+    const porPersona = new Map();
+    const sueltos = new Map();
     for (const e of rows) {
-      const k = normAgente(e.responsable);
-      if (!agentes.has(k)) {
-        const nombre = tituloNombre(String(e.responsable).split('/')[0]).replace(/\s+(TL|Agente|Head)(\s+\d+)?$/i, '').trim();
-        agentes.set(k, { nombre, edificio_id: e.edificio_id, edificio: e.edificio, pisos: new Map(), equipos: 0 });
+      const fuera = !e.piso || e.piso === 'BODEGA';
+      if (e.persona_id != null) {
+        if (!porPersona.has(e.persona_id)) porPersona.set(e.persona_id, { equipos: [], eds: new Map(), pisos: new Map(), internos: new Set() });
+        const x = porPersona.get(e.persona_id);
+        x.equipos.push({ id: e.id, id_activo: e.id_activo, marca_modelo: e.marca_modelo, numero_serie: e.numero_serie, estado: e.estado, piso: e.piso, edificio: e.edificio, responsable: e.responsable });
+        if (e.responsable) x.internos.add(String(e.responsable).trim());
+        if (!fuera) { sumar(x.eds, `${e.edificio_id}|${e.edificio}`); sumar(x.pisos, `${e.edificio_id}|${e.piso}`); }
+        continue;
       }
-      const a = agentes.get(k);
-      a.equipos++;
-      if (e.piso && e.piso !== 'BODEGA') a.pisos.set(e.piso, (a.pisos.get(e.piso) || 0) + 1);
+      const k = personasReg.claveResponsable(e.responsable);
+      if (!k || ignorados.has(k)) continue;
+      if (!sueltos.has(k)) sueltos.set(k, { clave: k, textos: new Map(), eds: new Map(), pisos: new Map(), equipos: 0 });
+      const x = sueltos.get(k);
+      x.equipos++;
+      sumar(x.textos, String(e.responsable).trim());
+      if (!fuera) { sumar(x.eds, `${e.edificio_id}|${e.edificio}`); sumar(x.pisos, e.piso); }
     }
-    for (const a of agentes.values()) a.piso = [...a.pisos].sort((x, y) => y[1] - x[1])[0]?.[0] || '';
-    return agentes;
+    const conUbicacion = (x) => {
+      const ed = masFrecuente(x.eds);
+      const [edificio_id, edificio] = ed ? ed.split('|') : [null, ''];
+      return { edificio_id: edificio_id ? Number(edificio_id) : null, edificio };
+    };
+    for (const x of porPersona.values()) {
+      Object.assign(x, conUbicacion(x));
+      x.piso = masFrecuente(new Map([...x.pisos].filter(([k]) => k.startsWith(`${x.edificio_id}|`)).map(([k, n]) => [k.split('|')[1], n]))) || '';
+    }
+    const pendientes = [...sueltos.values()].map(x => ({
+      clave: x.clave, texto: masFrecuente(x.textos), equipos: x.equipos, ...conUbicacion(x), piso: masFrecuente(x.pisos) || '',
+    })).sort((a, b) => (a.edificio || '').localeCompare(b.edificio || '', 'es') || (a.piso || '').localeCompare(b.piso || '', 'es', { numeric: true }) || a.texto.localeCompare(b.texto, 'es'));
+    return { porPersona, pendientes };
   }
 
   // Cada edificio del sistema existe también en Correos (vinculado). Si había
@@ -217,17 +245,17 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     }
   }
 
-  // Si una persona coincide con un agente del inventario, su edificio y piso
-  // salen de Agentes. Solo escribe cuando algo cambió, y lo deja en el historial.
-  // Devuelve lo que corrigió en esta pasada, para avisarlo en la vista (antes
-  // quedaba solo en el historial, sin que nadie lo notara).
-  async function alinearConAgentes(db, agentes) {
+  // El edificio y el piso de cada persona salen de sus equipos enlazados
+  // (así quien está en uno de los dos edificios de PY queda en el correcto).
+  // Solo escribe cuando algo cambió, y lo deja en el historial. Devuelve lo
+  // que corrigió en esta pasada, para avisarlo en la vista.
+  async function alinearConAgentes(db, porPersona) {
     const { rows: ofs } = await db.query('SELECT id, nombre, edificio_id FROM correo_oficinas WHERE edificio_id IS NOT NULL');
     const oficinaDeEdificio = new Map(ofs.map(o => [o.edificio_id, o]));
     const { rows: personas } = await db.query('SELECT id, nombre, oficina_id, piso FROM correo_personas');
     const realineados = [];
     for (const p of personas) {
-      const a = agentes.get(normAgente(p.nombre));
+      const a = porPersona.get(p.id);
       const of = a && oficinaDeEdificio.get(a.edificio_id);
       if (!of) continue;
       const piso = a.piso || p.piso;
@@ -237,34 +265,23 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       await db.query('UPDATE correo_personas SET oficina_id = $1, piso = $2, updated_at = NOW() WHERE id = $3', [of.id, piso, p.id]);
       await db.query(
         `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_nombre, campo, valor_ant, valor_nuevo)
-         VALUES ($1,$2,'Sincronización con Agentes','agente',$3,$4)`,
-        [p.id, p.nombre, anterior, `${nuevo} (según Agentes)`]);
+         VALUES ($1,$2,'Sincronización con Inventario','agente',$3,$4)`,
+        [p.id, p.nombre, anterior, `${nuevo} (según sus equipos)`]);
       realineados.push({ nombre: p.nombre, anterior, nuevo });
     }
     return realineados;
-  }
-
-  // Agentes reales (con equipo asignado en Inventario, fuera de BODEGA) para
-  // los que ninguna persona de Correos coincide por nombre: probablemente
-  // tienen equipo pero no se les dio de alta el correo todavía.
-  async function agentesSinCorreo(db, agentes) {
-    const { rows: personas } = await db.query('SELECT nombre FROM correo_personas');
-    const nombres = new Set(personas.map(p => normAgente(p.nombre)));
-    const out = [];
-    for (const [k, a] of agentes) {
-      if (!a.piso || nombres.has(k)) continue;
-      out.push({ nombre: a.nombre || k, edificio: a.edificio, piso: a.piso, equipos: a.equipos });
-    }
-    return out.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
   }
 
   // GET /api/correos — todo lo que necesita la vista en una llamada
   r.get('/', async (req, res) => {
     try {
       await asegurarEdificios(pool);
-      const agentes = await agentesInventario(pool);
-      const realineados = await alinearConAgentes(pool, agentes);
-      const sinCorreo = await agentesSinCorreo(pool, agentes);
+      await personasReg.enlazarPendientes(pool);
+      const { porPersona, pendientes } = await cruceInventario(pool);
+      const realineados = await alinearConAgentes(pool, porPersona);
+      // Compatibilidad con la vista: "agentes sin correo" = nombres internos
+      // del inventario que todavía no están enlazados a ninguna persona
+      const sinCorreo = pendientes.filter(x => x.piso).map(x => ({ nombre: x.texto, edificio: x.edificio, piso: x.piso, equipos: x.equipos }));
       const [{ rows: personas }, { rows: cuentas }, { rows: oficinas }, { rows: servicios }, { rows: reglasRows },
              { rows: equiposOf }, { rows: servEq }, { rows: zohoRows }] = await Promise.all([
         pool.query('SELECT * FROM correo_personas ORDER BY orden, id'),
@@ -288,19 +305,20 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const { rows: pisosInv } = await pool.query(
         `SELECT DISTINCT edificio_id, piso FROM equipos WHERE eliminado_en IS NULL AND piso IS NOT NULL AND piso NOT IN ('', 'BODEGA')`);
       const ordenPiso = (a, b) => a.localeCompare(b, 'es', { numeric: true });
-      const porPersona = new Map();
+      const enlaces = porPersona;
+      const cuentasDe = new Map();
       for (const c of cuentas) {
         if (c.persona_id == null) continue;
-        if (!porPersona.has(c.persona_id)) porPersona.set(c.persona_id, []);
-        porPersona.get(c.persona_id).push(c);
+        if (!cuentasDe.has(c.persona_id)) cuentasDe.set(c.persona_id, []);
+        cuentasDe.get(c.persona_id).push(c);
       }
       res.json({
         personas: personas.map(p => {
-          const a = agentes.get(normAgente(p.nombre));
+          const a = enlaces.get(p.id);
           return {
             ...p,
-            cuentas: porPersona.get(p.id) || [],
-            agente: a ? { edificio: a.edificio, piso: a.piso, equipos: a.equipos } : null,
+            cuentas: cuentasDe.get(p.id) || [],
+            agente: a ? { edificio: a.edificio, piso: a.piso, equipos: a.equipos.length, lista: a.equipos, internos: [...a.internos] } : null,
           };
         }),
         libres: cuentas.filter(c => c.persona_id == null),
@@ -322,8 +340,104 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         // (edificio/piso que no coincidían). Lo que ya coincide no aparece acá;
         // "sin equipo en Inventario" se deduce en el frontend de personas[].agente.
         alertasAgentes: { sinCorreo, realineados },
+        // Nombres internos del inventario sin persona enlazada (para el Revisor)
+        sinEnlazar: pendientes,
       });
     } catch (err) { error500(res, err); }
+  });
+
+  // ── Enlaces inventario ↔ persona ─────────────────────────────────────────
+  // POST /enlaces { responsable, persona_id } — el nombre interno queda
+  // guardado en la persona y todos los equipos con ese responsable se enlazan.
+  r.post('/enlaces', async (req, res) => {
+    const texto = String(req.body.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    const pid = Number(req.body.persona_id);
+    if (!clave || !Number.isInteger(pid)) return res.status(400).json({ error: 'Falta el responsable o la persona' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: [p] } = await client.query('SELECT id, nombre, nombre_interno FROM correo_personas WHERE id = $1 FOR UPDATE', [pid]);
+      if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'La persona no existe' }); }
+      const yaEs = personasReg.clavesPersona(p).includes(clave);
+      if (!yaEs) {
+        const nuevo = [...personasReg.internos(p.nombre_interno), texto].join(', ');
+        await client.query('UPDATE correo_personas SET nombre_interno = $1, updated_at = NOW() WHERE id = $2', [nuevo, pid]);
+        await registrar(client, req, { persona_id: pid, persona_nombre: p.nombre, campo: 'nombre_interno', ant: p.nombre_interno, nuevo });
+      }
+      const { rows: eqs } = await client.query(
+        `SELECT id, responsable FROM equipos WHERE eliminado_en IS NULL AND TRIM(COALESCE(responsable,'')) <> ''`);
+      const ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = $1 WHERE id = ANY($2::int[])', [pid, ids]);
+      await client.query('DELETE FROM responsables_ignorados WHERE clave = $1', [clave]);
+      await registrar(client, req, { persona_id: pid, persona_nombre: p.nombre, campo: 'enlace', ant: '', nuevo: `${texto} (${ids.length} equipos del inventario)` });
+      await client.query('COMMIT');
+      res.json({ ok: true, equipos: ids.length });
+    } catch (err) { await client.query('ROLLBACK'); error500(res, err); }
+    finally { client.release(); }
+  });
+
+  // POST /enlaces/nueva { responsable, nombre, jerarquia } — crea la persona
+  // (con su nombre real si se conoce) y le enlaza los equipos.
+  r.post('/enlaces/nueva', async (req, res) => {
+    const texto = String(req.body.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    const nombre = tituloNombre(String(req.body.nombre || texto).trim());
+    const jerarquia = JERARQUIAS.includes(req.body.jerarquia) ? req.body.jerarquia : 'Agente';
+    if (!clave || !nombre) return res.status(400).json({ error: 'Falta el nombre' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const interno = personasReg.claveResponsable(nombre) === clave ? '' : texto;
+      const { rows: [p] } = await client.query(
+        `INSERT INTO correo_personas (nombre, jerarquia, nombre_interno, orden)
+         VALUES ($1,$2,$3,(SELECT COALESCE(MAX(orden),0)+1 FROM correo_personas)) RETURNING id, nombre`, [nombre, jerarquia, interno]);
+      const { rows: eqs } = await client.query(
+        `SELECT id, responsable FROM equipos WHERE eliminado_en IS NULL AND TRIM(COALESCE(responsable,'')) <> ''`);
+      const ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = $1 WHERE id = ANY($2::int[])', [p.id, ids]);
+      await registrar(client, req, { persona_id: p.id, persona_nombre: p.nombre, campo: 'creacion', nuevo: `Creada desde el inventario (${texto}, ${ids.length} equipos)` });
+      await client.query('COMMIT');
+      res.status(201).json({ id: p.id, equipos: ids.length });
+    } catch (err) { await client.query('ROLLBACK'); error500(res, err); }
+    finally { client.release(); }
+  });
+
+  // POST /enlaces/ignorar { responsable, motivo } — no es una persona
+  // (SERVER, SEGURIDAD, un área…): deja de aparecer como pendiente.
+  r.post('/enlaces/ignorar', async (req, res) => {
+    const texto = String(req.body.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    if (!clave) return res.status(400).json({ error: 'Falta el responsable' });
+    try {
+      await pool.query(
+        `INSERT INTO responsables_ignorados (clave, texto, motivo) VALUES ($1,$2,$3)
+         ON CONFLICT (clave) DO UPDATE SET motivo = EXCLUDED.motivo`, [clave, texto, String(req.body.motivo || '').trim()]);
+      res.json({ ok: true });
+    } catch (err) { error500(res, err); }
+  });
+
+  // DELETE /enlaces { persona_id, responsable } — deshace un enlace
+  r.delete('/enlaces', async (req, res) => {
+    const texto = String(req.body?.responsable || req.query.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    const pid = Number(req.body?.persona_id || req.query.persona_id);
+    if (!clave || !Number.isInteger(pid)) return res.status(400).json({ error: 'Falta el responsable o la persona' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: [p] } = await client.query('SELECT id, nombre, nombre_interno FROM correo_personas WHERE id = $1 FOR UPDATE', [pid]);
+      if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'La persona no existe' }); }
+      const nuevo = personasReg.internos(p.nombre_interno).filter(x => personasReg.claveResponsable(x) !== clave).join(', ');
+      if (nuevo !== p.nombre_interno) await client.query('UPDATE correo_personas SET nombre_interno = $1, updated_at = NOW() WHERE id = $2', [nuevo, pid]);
+      const { rows: eqs } = await client.query('SELECT id, responsable FROM equipos WHERE persona_id = $1', [pid]);
+      const ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = NULL WHERE id = ANY($1::int[])', [ids]);
+      await registrar(client, req, { persona_id: pid, persona_nombre: p.nombre, campo: 'enlace', ant: texto, nuevo: 'Enlace quitado' });
+      await client.query('COMMIT');
+      res.json({ ok: true });
+    } catch (err) { await client.query('ROLLBACK'); error500(res, err); }
+    finally { client.release(); }
   });
 
   // ── Personas ─────────────────────────────────────────────────────────────
@@ -355,11 +469,11 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const { rows: [old] } = await pool.query('SELECT * FROM correo_personas WHERE id = $1', [req.params.id]);
       if (!old) return res.status(404).json({ error: 'No encontrado' });
       // Edificio y piso de un agente del inventario se cambian en Agentes, no aquí
-      if ((req.body.oficina_id !== undefined || req.body.piso !== undefined) && (await agentesInventario(pool)).has(normAgente(old.nombre))) {
-        return res.status(400).json({ error: `${old.nombre} es agente del inventario: su edificio y piso se cambian en Agentes.` });
+      if ((req.body.oficina_id !== undefined || req.body.piso !== undefined) && (await pool.query("SELECT 1 FROM equipos WHERE persona_id = $1 AND eliminado_en IS NULL AND piso IS NOT NULL AND piso <> 'BODEGA' LIMIT 1", [old.id])).rowCount) {
+        return res.status(400).json({ error: `${old.nombre} tiene equipos en el inventario: su edificio y piso salen de ahí (se cambian en Agentes / Inventario).` });
       }
       if (req.body.piso !== undefined) req.body.piso = String(req.body.piso || '').trim().toUpperCase();
-      const campos = ['nombre', 'area', 'equipo', 'jerarquia', 'nota', 'piso'].filter(c => req.body[c] !== undefined && String(req.body[c]).trim() !== String(old[c]));
+      const campos = ['nombre', 'area', 'equipo', 'jerarquia', 'nota', 'piso', 'nombre_interno'].filter(c => req.body[c] !== undefined && String(req.body[c]).trim() !== String(old[c]));
       for (const c of campos) {
         const nuevo = String(req.body[c]).trim();
         await pool.query(`UPDATE correo_personas SET ${c} = $1, updated_at = NOW() WHERE id = $2`, [nuevo, old.id]);
@@ -401,7 +515,12 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       if (!queda || !sale) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
       const { rowCount: correos } = await client.query('UPDATE correo_cuentas SET persona_id = $1, updated_at = NOW() WHERE persona_id = $2', [id, otra]);
       await client.query('UPDATE correo_historial SET persona_id = $1 WHERE persona_id = $2', [id, otra]);
+      // Sus equipos del inventario y sus nombres internos también pasan
+      await client.query('UPDATE equipos SET persona_id = $1 WHERE persona_id = $2', [id, otra]);
       const completar = {};
+      const internos = [...new Set([...personasReg.internos(queda.nombre_interno), ...personasReg.internos(sale.nombre_interno),
+        ...(personasReg.claveResponsable(sale.nombre) !== personasReg.claveResponsable(queda.nombre) ? [sale.nombre] : [])])].join(', ');
+      if (internos !== queda.nombre_interno) completar.nombre_interno = internos;
       for (const campo of ['area', 'equipo', 'piso']) if (!queda[campo] && sale[campo]) completar[campo] = sale[campo];
       if (queda.oficina_id == null && sale.oficina_id != null) completar.oficina_id = sale.oficina_id;
       if (sale.nota && !queda.nota.includes(sale.nota)) completar.nota = [queda.nota, sale.nota].filter(Boolean).join(' · ');

@@ -10,6 +10,7 @@ require('dotenv').config();
 const { pool, initPromise } = require('./database');
 const { login, verificarToken, esSuperAdmin } = require('./auth');
 const { construirWorkbookInventario } = require('./excelInventario');
+const personasReg = require('./personas');
 const { construirWorkbookGastos } = require('./excelGastos');
 const { construirWorkbookBajas } = require('./excelBajas');
 
@@ -133,7 +134,15 @@ function buildEquiposQuery(query, edificioId) {
 app.get('/api/equipos', async (req, res) => {
   try {
     const { q, params } = buildEquiposQuery(req.query, scopeEdificio(req));
-    const { rows } = await pool.query(q, params);
+    // Cada equipo trae a la persona enlazada (registro de Correos): nombre
+    // real y área. El correo solo lo ven los super admins.
+    const conCorreo = esSuperAdmin(req.user?.usuario, req.user?.rol);
+    const { rows } = await pool.query(
+      `SELECT e.*, p.nombre AS persona_nombre, p.area AS persona_area, p.jerarquia AS persona_jerarquia
+              ${conCorreo ? `, (SELECT c.direccion FROM correo_cuentas c WHERE c.persona_id = p.id AND COALESCE(c.direccion,'') <> '' ORDER BY c.id LIMIT 1) AS persona_correo` : ''}
+         FROM (${q.replace(/ ORDER BY .*$/, '')}) e
+         LEFT JOIN correo_personas p ON p.id = e.persona_id
+        ORDER BY e.piso, e.id_activo`, params);
     res.json(rows);
   } catch (err) {
     error500(res, err);
@@ -193,6 +202,7 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
       [...vals, edificioId]
     );
     const newId = rows[0].id;
+    await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [await personasReg.personaDeResponsable(pool, req.body.responsable), newId]);
     const label = req.body.id_activo || req.body.numero_serie || String(newId);
     await pool.query(
       `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
@@ -222,6 +232,10 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     vals.push(req.params.id);
     const sets = EQUIPO_FIELDS.map((f, i) => `${f} = $${i + 1}`).join(', ');
     await pool.query(`UPDATE equipos SET ${sets} WHERE id = $${EQUIPO_FIELDS.length + 1}`, vals);
+    // Si cambió el responsable, el equipo se vuelve a enlazar a su persona
+    if (personasReg.claveResponsable(old.responsable) !== personasReg.claveResponsable(req.body.responsable)) {
+      await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [await personasReg.personaDeResponsable(pool, req.body.responsable), req.params.id]);
+    }
 
     // Registrar cambios en historial
     const label = old.id_activo || old.numero_serie || req.params.id;

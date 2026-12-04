@@ -566,3 +566,16 @@
 .correos-ajuste small { color: var(--text-muted); font-size: 12px; }
 .correos-ajuste:hover { transform: perspective(700px) rotateX(6deg) translateY(-4px); border-color: var(--neon-cyan); box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--neon-cyan) 40%, transparent); }
 @media (prefers-reduced-motion: reduce) { .correos-ajuste:hover, .correos-pendientes:hover, .correos-barra .correos-vistas button:hover { transform: none; } }
+
+/* Enlace inventario ↔ persona */
+.rv-buscar { display: flex; align-items: center; gap: 8px; color: var(--text-muted); margin-bottom: 4px; }
+.rv-buscar .form-input { flex: 1; }
+.rv-enlace .rv-persona small { display: inline-flex; align-items: center; gap: 4px; }
+.rv-acciones { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rv-mas { justify-self: start; }
+.cm-inv { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px dashed var(--glass-border); }
+.cm-inv-nombres { display: flex; flex-wrap: wrap; gap: 6px; }
+.cm-inv-nombres .chip-grupo { display: inline-flex; align-items: center; gap: 4px; }
+.cm-inv-equipos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.cm-inv-equipos li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cm-inv-equipos small { color: var(--text-muted); }

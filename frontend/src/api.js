@@ -125,6 +125,11 @@ export const verClaveCorreo      = (id)          => api.post(`/correos/cuentas/$
 export const crearCatalogoCorreo = (tipo, data)  => api.post(`/correos/${tipo}`, data).then(r => r.data);
 export const editarCatalogoCorreo = (tipo, id, data) => api.put(`/correos/${tipo}/${id}`, data).then(r => r.data);
 export const borrarCatalogoCorreo = (tipo, id)   => api.delete(`/correos/${tipo}/${id}`).then(r => r.data);
+// Enlace entre el inventario (nombre interno del responsable) y la persona
+export const enlazarResponsable  = (responsable, persona_id) => api.post('/correos/enlaces', { responsable, persona_id }).then(r => r.data);
+export const crearDesdeResponsable = (responsable, nombre, jerarquia) => api.post('/correos/enlaces/nueva', { responsable, nombre, jerarquia }).then(r => r.data);
+export const ignorarResponsable  = (responsable, motivo) => api.post('/correos/enlaces/ignorar', { responsable, motivo }).then(r => r.data);
+export const desenlazarResponsable = (responsable, persona_id) => api.delete('/correos/enlaces', { data: { responsable, persona_id } }).then(r => r.data);
 export const getHistorialCorreos = (params)      => api.get('/correos/historial', { params }).then(r => r.data);
 export const exportarCorreos     = ()            => api.get('/correos/exportar', { responseType: 'blob' }).then(r => r.data);
 export const importarCorreos     = (data)        => api.post('/correos/importar', data).then(r => r.data);

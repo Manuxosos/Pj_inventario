@@ -581,6 +581,19 @@ async function initSchema() {
   // edificio (los del sistema quedan vinculados; otros existen solo aquí), con
   // pisos. La persona y el equipo (área con Slack/Telegram) tienen su piso.
   await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS piso TEXT NOT NULL DEFAULT ''`);
+  // Registro único de personas (ver personas.js): nombres internos de cada
+  // persona, enlace equipo → persona y responsables que no son personas.
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS nombre_interno TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE equipos ADD COLUMN IF NOT EXISTS persona_id INTEGER REFERENCES correo_personas(id) ON DELETE SET NULL`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS equipos_persona_idx ON equipos (persona_id)`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS responsables_ignorados (
+      clave      TEXT PRIMARY KEY,
+      texto      TEXT NOT NULL,
+      motivo     TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
   await pool.query(`ALTER TABLE correo_equipos ADD COLUMN IF NOT EXISTS piso TEXT NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE correo_equipos DROP CONSTRAINT IF EXISTS correo_equipos_oficina_id_area_key`);
   // Proyecto del equipo (ej: ScreenerMarket, EC Ete Group): dos proyectos pueden
