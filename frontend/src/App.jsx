@@ -187,6 +187,9 @@ export default function App() {
   };
 
   const navClass = ({ isActive }) => `nav-tab ${isActive ? 'active' : ''}`;
+  // Transición 3D entre páginas (View Transitions). Si el navegador no la
+  // tiene, React Router cambia de página normal y solo se ve el armado.
+  const conTransicion = typeof document !== 'undefined' && 'startViewTransition' in document;
   const cerrarMenu = () => setMenuAbierto(false);
 
   const userBadge = userInfo && (
@@ -213,54 +216,54 @@ export default function App() {
         </Link>
 
         <nav className="sidebar-nav">
-          <NavLink to="/inicio" className={navClass} onClick={cerrarMenu}>
+          <NavLink to="/inicio" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
             <Sun size={16} /> Hoy
           </NavLink>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Atender</span>
-            <NavLink to="/tareas" className={navClass} onClick={cerrarMenu}>
+            <NavLink to="/tareas" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
               <CheckSquare size={16} /> Tareas
               {tareasAbiertas > 0 && <span className="nav-badge" aria-label={`${tareasAbiertas} abiertas`}>{tareasAbiertas}</span>}
             </NavLink>
-            <NavLink to="/tickets" className={navClass} onClick={cerrarMenu}>
+            <NavLink to="/tickets" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
               <Ticket size={16} /> Tickets
             </NavLink>
           </div>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Lo que cuidamos</span>
-            <NavLink to="/agentes" className={navClass} onClick={cerrarMenu}>
+            <NavLink to="/agentes" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
               <Armchair size={16} /> Agentes y edificios
             </NavLink>
-            <NavLink to="/inventario" state={{ filtros: null }} className={navClass} onClick={cerrarMenu}>
+            <NavLink to="/inventario" state={{ filtros: null }} className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
               <ClipboardList size={16} /> Inventario
             </NavLink>
             {esSuperAdmin && (
-              <NavLink to="/correos" className={navClass} onClick={cerrarMenu}>
+              <NavLink to="/correos" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
                 <Mail size={16} /> Correos
               </NavLink>
             )}
-            <NavLink to="/bajas" className={navClass} onClick={cerrarMenu}>
+            <NavLink to="/bajas" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
               <Ban size={16} /> Bajas
             </NavLink>
           </div>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Controlar</span>
-            <NavLink to="/dashboard" className={navClass} onClick={cerrarMenu}>
+            <NavLink to="/dashboard" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
               <LayoutDashboard size={16} /> Dashboard
             </NavLink>
-            <NavLink to="/gastos" className={navClass} onClick={cerrarMenu}>
+            <NavLink to="/gastos" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
               <Wallet size={16} /> Gastos
             </NavLink>
             {esAdmin && (
-              <NavLink to="/seguridad" className={navClass} onClick={cerrarMenu}>
+              <NavLink to="/seguridad" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
                 <ShieldCheck size={16} /> Seguridad
               </NavLink>
             )}
             {esAdmin && (
-              <NavLink to="/usuarios" className={navClass} onClick={cerrarMenu}>
+              <NavLink to="/usuarios" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
                 <Users size={16} /> Usuarios
               </NavLink>
             )}
@@ -269,7 +272,7 @@ export default function App() {
           {esAdmin && (
             <div className="sidebar-grupo">
               <span className="sidebar-grupo-label">Cómo se hace</span>
-              <NavLink to="/procesos" className={navClass} onClick={cerrarMenu}>
+              <NavLink to="/procesos" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
                 <RouteIcon size={16} /> Procesos
               </NavLink>
             </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
@@ -95,7 +95,7 @@ const etiquetaOficina = (o) => `${o.pais ? `${o.pais} · ` : ''}${o.nombre}`;
 export default function Correos({ showToast }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
-  const [vista, setVista] = useState('mapa'); // 'mapa' | 'clasificacion' | 'tabla' | 'jerarquia'
+  const [vista, setVista] = useState('mapa'); // 'mapa' | 'revisor' | 'clasificacion' | 'tabla' | 'jerarquia' | 'ajustes'
   const [atencion, setAtencion] = useState(''); // '' | 'sin' | 'falta' | 'revisar'
   const [masFiltros, setMasFiltros] = useState(false);
   const [revAbierta, setRevAbierta] = useState(null);
@@ -231,6 +231,13 @@ export default function Correos({ showToast }) {
     { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true },
     { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'neutro' },
   ];
+  // Cambiar de vista desarma la actual y arma la nueva (View Transitions)
+  const cambiarVista = (v) => {
+    if (v === vista) return;
+    if (!document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { setVista(v); return; }
+    document.startViewTransition(() => flushSync(() => setVista(v))).ready.catch(() => {});
+  };
+  const conFiltros = vista !== 'revisor' && vista !== 'ajustes';
   const abrirRevisor = (key) => { setAtencion(''); setVista('revisor'); setRevAbierta(key); };
   const marcarDistintas = (clave) => {
     const nuevo = new Set(distintas); nuevo.add(clave);
@@ -272,15 +279,34 @@ export default function Correos({ showToast }) {
         </div>
       </header>
 
-      <nav className="correos-config" aria-label="Configuración de Correos">
-        <button className="correos-config-btn" onClick={() => setPanel('zoho')}><Cloud size={18} /><span>Cuentas admin</span><small>Zoho y Google</small></button>
-        <button className="correos-config-btn" onClick={() => setPanel('catalogos')}><FolderCog size={18} /><span>Edificios y dominios</span><small>Equipos y reglas</small></button>
-        <button className="correos-config-btn" onClick={() => setPanel('importar')}><Upload size={18} /><span>Importar</span><small>Excel o CSV de Zoho</small></button>
-        <button className="correos-config-btn" onClick={descargarExcel}><Download size={18} /><span>Exportar</span><small>Excel</small></button>
-        <button className="correos-config-btn" onClick={() => setPanel({ historial: null })}><History size={18} /><span>Historial</span><small>Todos los cambios</small></button>
-      </nav>
+      <div className="correos-barra">
+        <div className="correos-vistas" role="tablist" aria-label="Vista">
+          <button role="tab" aria-selected={vista === 'mapa'} className={vista === 'mapa' ? 'activo' : ''} onClick={() => cambiarVista('mapa')}><Building2 size={14} /> Mapa 3D</button>
+          <button role="tab" aria-selected={vista === 'revisor'} className={vista === 'revisor' ? 'activo' : ''} onClick={() => cambiarVista('revisor')}><ListChecks size={14} /> Revisor{totalRevision > 0 && <span className="correos-tab-n">{totalRevision}</span>}</button>
+          <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => cambiarVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
+          <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => cambiarVista('tabla')}><Table2 size={14} /> Tabla</button>
+          <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => cambiarVista('jerarquia')}><Network size={14} /> Jerarquía</button>
+          <button role="tab" aria-selected={vista === 'ajustes'} className={vista === 'ajustes' ? 'activo' : ''} onClick={() => cambiarVista('ajustes')}><FolderCog size={14} /> Ajustes</button>
+        </div>
+        {vista === 'mapa' && !atencion && totalRevision > 0 && (
+          <button className="correos-pendientes" onClick={() => cambiarVista('revisor')}>
+            <AlertTriangle size={13} /> {totalRevision} por revisar <ChevronRight size={13} />
+          </button>
+        )}
+        {atencion && (
+          <button className="correos-filtro-activo" onClick={() => elegirAtencion(atencion)}>
+            Mostrando: {tarjetas.find(t => t.key === atencion).label} <X size={12} />
+          </button>
+        )}
+        {conFiltros && (
+          <button className={`btn btn-ghost btn-sm correos-mas-filtros ${masFiltros ? 'activo' : ''}`} aria-expanded={masFiltros} onClick={() => setMasFiltros(m => !m)}>
+            <SlidersHorizontal size={14} /> Filtros{filtrosActivos > 0 && ` (${filtrosActivos})`}
+          </button>
+        )}
+      </div>
 
-      <section className="correos-atencion" aria-label="Necesita atención">
+      {(vista === 'revisor' || atencion) && (
+      <section className="correos-atencion pieza-3d" aria-label="Necesita atención">
         {tarjetas.map(t => (
           <button key={t.key} type="button"
             className={`card correos-at correos-at-${t.tono} ${(t.revisor ? vista === 'revisor' && revAbierta === t.key : atencion === t.key) ? 'activo' : ''} ${t.n === 0 ? 'cero' : ''}`}
@@ -292,6 +318,7 @@ export default function Correos({ showToast }) {
           </button>
         ))}
       </section>
+      )}
 
       {atencion === 'revisar' && compartidos.length > 0 && (
         <details id="correos-compartidos" className="correos-compartidos card" open={avisoAbierto} onToggle={e => setAvisoAbierto(e.currentTarget.open)}>
@@ -349,26 +376,8 @@ export default function Correos({ showToast }) {
         </details>
       )}
 
-      <div className="correos-barra">
-        <div className="correos-vistas" role="tablist" aria-label="Vista">
-          <button role="tab" aria-selected={vista === 'mapa'} className={vista === 'mapa' ? 'activo' : ''} onClick={() => setVista('mapa')}><Building2 size={14} /> Mapa 3D</button>
-          <button role="tab" aria-selected={vista === 'revisor'} className={vista === 'revisor' ? 'activo' : ''} onClick={() => setVista('revisor')}><ListChecks size={14} /> Revisor{totalRevision > 0 && <span className="correos-tab-n">{totalRevision}</span>}</button>
-          <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => setVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
-          <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => setVista('tabla')}><Table2 size={14} /> Tabla</button>
-          <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => setVista('jerarquia')}><Network size={14} /> Jerarquía</button>
-        </div>
-        {atencion && (
-          <button className="correos-filtro-activo" onClick={() => elegirAtencion(atencion)}>
-            Mostrando: {tarjetas.find(t => t.key === atencion).label} <X size={12} />
-          </button>
-        )}
-        <button className={`btn btn-ghost btn-sm correos-mas-filtros ${masFiltros ? 'activo' : ''}`} aria-expanded={masFiltros} onClick={() => setMasFiltros(m => !m)}>
-          <SlidersHorizontal size={14} /> Más filtros{filtrosActivos > 0 && ` (${filtrosActivos})`}
-        </button>
-      </div>
-
-      {masFiltros && (
-        <div className="correos-filtros card">
+      {conFiltros && masFiltros && (
+        <div className="correos-filtros card pieza-3d">
           <select className="form-input" value={f.pais} onChange={e => setF({ ...f, pais: e.target.value, oficina: '' })} aria-label="País">
             <option value="">Todos los países</option>{paises.map(a => <option key={a}>{a}</option>)}
           </select>
@@ -412,7 +421,15 @@ export default function Correos({ showToast }) {
         </div>
       )}
 
-      {vista === 'revisor' ? (
+      {vista === 'ajustes' ? (
+        <div className="correos-ajustes" key="ajustes">
+          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel('zoho')}><Cloud size={26} /><span>Cuentas admin</span><small>Zoho y Google con sus dominios</small></button>
+          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel('catalogos')}><FolderCog size={26} /><span>Edificios y dominios</span><small>Equipos, proyectos y reglas</small></button>
+          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel('importar')}><Upload size={26} /><span>Importar</span><small>Excel o CSV de Zoho</small></button>
+          <button className="correos-ajuste card pieza-3d" onClick={descargarExcel}><Download size={26} /><span>Exportar</span><small>Todo a Excel</small></button>
+          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel({ historial: null })}><History size={26} /><span>Historial</span><small>Todos los cambios</small></button>
+        </div>
+      ) : vista === 'revisor' ? (
         <VistaRevisor revision={revision} ctx={ctx} abierta={revAbierta} setAbierta={setRevAbierta} onDistintas={marcarDistintas} />
       ) : personas.length === 0 ? (
         <div className="table-empty card"><p>Todavía no hay personas. Crea el primer pedido o importa un Excel o el CSV de usuarios de Zoho Mail.</p></div>

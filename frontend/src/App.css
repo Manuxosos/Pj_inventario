@@ -672,3 +672,60 @@
 }
 .leyenda-estados li { display: inline-flex; align-items: center; gap: 5px; }
 .leyenda-estados li svg { color: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
+
+/* ══ Menú reactivo ══════════════════════════════════════════════════════ */
+.nav-tab { position: relative; overflow: hidden; transition: color .18s, background .18s, border-color .18s, box-shadow .25s, transform .18s cubic-bezier(.34,1.56,.64,1); }
+.nav-tab svg { transition: transform .3s cubic-bezier(.34,1.56,.64,1), filter .2s; flex-shrink: 0; }
+.nav-tab:hover { transform: translateX(4px); }
+.nav-tab:hover svg { transform: scale(1.18) rotate(-6deg); filter: drop-shadow(0 0 6px var(--neon-cyan)); }
+.nav-tab:active { transform: translateX(2px) scale(.97); }
+/* barra luminosa que crece al activar */
+.nav-tab::before { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--neon-cyan); box-shadow: 0 0 10px var(--neon-cyan); transform: scaleY(0); transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+.nav-tab.active::before { transform: scaleY(1); }
+/* brillo que barre el botón al pasar */
+.nav-tab::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(0,245,255,.14) 50%, transparent 70%); transform: translateX(-110%); }
+.nav-tab:hover::after { transform: translateX(110%); transition: transform .6s ease; }
+.nav-tab.active svg { animation: nav-icono-pop .45s cubic-bezier(.34,1.56,.64,1); }
+@keyframes nav-icono-pop { 0% { transform: scale(.6) rotateY(180deg); } 100% { transform: none; } }
+.nav-badge { animation: nav-badge-late 2.4s ease-in-out infinite; }
+@keyframes nav-badge-late { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--neon-amber) 40%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
+
+/* ══ Construcción / deconstrucción 3D entre páginas ═════════════════════ */
+/* Solo el área principal participa (la barra lateral queda quieta). El nombre
+   se pone únicamente mientras dura la transición, así no queda un contexto de
+   apilamiento permanente que tape los modales. */
+html:active-view-transition .app-main { view-transition-name: pagina; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(pagina) { animation-duration: .5s; }
+::view-transition-old(pagina) { animation: pagina-desarmar .32s cubic-bezier(.55,0,.75,.2) both; transform-origin: 50% 0; }
+::view-transition-new(pagina) { animation: pagina-armar .5s cubic-bezier(.2,.9,.25,1.05) .14s both; transform-origin: 50% 0; }
+@keyframes pagina-desarmar {
+  to { opacity: 0; transform: perspective(1400px) rotateX(22deg) translateZ(-260px) translateY(-40px); filter: blur(3px); }
+}
+@keyframes pagina-armar {
+  from { opacity: 0; transform: perspective(1400px) rotateX(-16deg) translateZ(-180px) translateY(50px); }
+}
+
+/* Piezas que se arman al entrar: cada bloque de la página cae en su lugar,
+   uno tras otro. "backwards" para que al terminar no quede transform (un
+   transform permanente rompe los modales position:fixed). */
+.tab-fade > * > *:not(.modal-overlay):not(.edp-overlay):not(.bulk-bar):not(.toast), .pieza-3d {
+  animation: pieza-armar .55s cubic-bezier(.2,.9,.25,1.08) backwards;
+  transform-origin: 50% 0;
+}
+.tab-fade > * > *:nth-child(2) { animation-delay: .06s; }
+.tab-fade > * > *:nth-child(3) { animation-delay: .12s; }
+.tab-fade > * > *:nth-child(4) { animation-delay: .18s; }
+.tab-fade > * > *:nth-child(5) { animation-delay: .24s; }
+.tab-fade > * > *:nth-child(n+6) { animation-delay: .3s; }
+@keyframes pieza-armar {
+  from { opacity: 0; transform: perspective(900px) rotateX(-55deg) translateY(26px) translateZ(-60px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(pagina), ::view-transition-new(pagina) { animation: none; }
+  .tab-fade > * > *, .pieza-3d, .nav-tab.active svg, .nav-badge { animation: none; }
+  .nav-tab:hover, .nav-tab:active, .nav-tab:hover svg { transform: none; }
+}
