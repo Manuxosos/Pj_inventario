@@ -98,6 +98,7 @@ export default function Correos({ showToast }) {
   const [avisoAgentesAbierto, setAvisoAgentesAbierto] = useState(false);
   const [f, setF] = useState({ q: '', pais: '', oficina: '', piso: '', area: '', jerarquia: '', proveedor: '', estado: '', pendientes: false, fueraDeRegla: false });
 
+  const toast = (m, t) => showToast?.(m, t);
   const cargar = () => getCorreos().then(d => {
     setDatos(d);
     setError('');
@@ -106,7 +107,6 @@ export default function Correos({ showToast }) {
   }).catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
   useEffect(() => { cargar(); }, []);
 
-  const toast = (m, t) => showToast?.(m, t);
   const guardar = async (promesa, ok) => {
     try { await promesa; await cargar(); if (ok) toast(ok); }
     catch (e) { toast(errorDe(e, 'No se pudo guardar'), 'error'); await cargar(); }
