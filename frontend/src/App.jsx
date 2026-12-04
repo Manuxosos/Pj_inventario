@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, Menu, X, ShieldCheck } from 'lucide-react';
+import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home } from 'lucide-react';
 import Login from './components/Login';
 import { getEquipo, getEdificios, getTareas, setEdificioActivo } from './api';
 import Toast from './components/Toast';
@@ -63,6 +63,13 @@ export default function App() {
   const [toast, setToast] = useState(null); // { message, type }
   const [buscadorAbierto, setBuscadorAbierto] = useState(false);
   const [menuAbierto, setMenuAbierto] = useState(false);
+  // Menú lateral: ancho o solo íconos (se recuerda). En pantallas angostas
+  // siempre está en íconos y el botón lo despliega encima del contenido.
+  const [colapsado, setColapsado] = useState(() => localStorage.getItem('menuColapsado') === '1');
+  const alternarMenu = () => {
+    if (window.matchMedia('(max-width: 880px)').matches) { setMenuAbierto(m => !m); return; }
+    setColapsado(c => { localStorage.setItem('menuColapsado', c ? '0' : '1'); return !c; });
+  };
 
   const userInfo = autenticado ? getUserInfo() : null;
   const rol      = userInfo?.rol || 'observador';
@@ -226,62 +233,73 @@ export default function App() {
 
   const sidebar = (
     <>
-      <aside className={`app-sidebar ${menuAbierto ? 'app-sidebar-abierta' : ''}`}>
-        <Link to="/inicio" className="sidebar-brand" onClick={cerrarMenu}>
-          <Monitor size={24} color="#60a5fa" />
-          <h1>OfficeTech</h1>
-        </Link>
+      <aside className={`app-sidebar ${colapsado ? 'colapsada' : ''} ${menuAbierto ? 'app-sidebar-abierta' : ''}`}>
+        <div className="sidebar-cabeza">
+          <Link to="/inicio" className="sidebar-brand" onClick={cerrarMenu} title="OfficeTech">
+            <Monitor size={24} color="#60a5fa" />
+            <h1>OfficeTech</h1>
+          </Link>
+          <button className="sidebar-toggle" onClick={alternarMenu}
+            aria-label="Mostrar u ocultar los nombres del menú" title="Mostrar u ocultar los nombres del menú">
+            <PanelLeftOpen size={17} className="ico-abrir" /><PanelLeftClose size={17} className="ico-cerrar" />
+          </button>
+        </div>
 
         <nav className="sidebar-nav">
-          <NavLink to="/inicio" className={navClass} onClick={navegar3D}>
-            <Sun size={16} /> Hoy
+          {esGlobal && (
+            <NavLink to="/entrada" className={navClass} title="Edificios" onClick={navegar3D}>
+              <Home size={16} /> <span className="nav-txt">Edificios</span>
+            </NavLink>
+          )}
+          <NavLink to="/inicio" className={navClass} title="Hoy" onClick={navegar3D}>
+            <Sun size={16} /> <span className="nav-txt">Hoy</span>
           </NavLink>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Atender</span>
-            <NavLink to="/tareas" className={navClass} onClick={navegar3D}>
-              <CheckSquare size={16} /> Tareas
+            <NavLink to="/tareas" className={navClass} title="Tareas" onClick={navegar3D}>
+              <CheckSquare size={16} /> <span className="nav-txt">Tareas</span>
               {tareasAbiertas > 0 && <span className="nav-badge" aria-label={`${tareasAbiertas} abiertas`}>{tareasAbiertas}</span>}
             </NavLink>
-            <NavLink to="/tickets" className={navClass} onClick={navegar3D}>
-              <Ticket size={16} /> Tickets
+            <NavLink to="/tickets" className={navClass} title="Tickets" onClick={navegar3D}>
+              <Ticket size={16} /> <span className="nav-txt">Tickets</span>
             </NavLink>
           </div>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Lo que cuidamos</span>
-            <NavLink to="/agentes" className={navClass} onClick={navegar3D}>
-              <Armchair size={16} /> Agentes y edificios
+            <NavLink to="/agentes" className={navClass} title="Agentes y edificios" onClick={navegar3D}>
+              <Armchair size={16} /> <span className="nav-txt">Agentes y edificios</span>
             </NavLink>
-            <NavLink to="/inventario" state={{ filtros: null }} className={navClass} onClick={navegar3D}>
-              <ClipboardList size={16} /> Inventario
+            <NavLink to="/inventario" state={{ filtros: null }} className={navClass} title="Inventario" onClick={navegar3D}>
+              <ClipboardList size={16} /> <span className="nav-txt">Inventario</span>
             </NavLink>
             {esSuperAdmin && (
-              <NavLink to="/correos" className={navClass} onClick={navegar3D}>
-                <Mail size={16} /> Correos
+              <NavLink to="/correos" className={navClass} title="Correos" onClick={navegar3D}>
+                <Mail size={16} /> <span className="nav-txt">Correos</span>
               </NavLink>
             )}
-            <NavLink to="/bajas" className={navClass} onClick={navegar3D}>
-              <Ban size={16} /> Bajas
+            <NavLink to="/bajas" className={navClass} title="Bajas" onClick={navegar3D}>
+              <Ban size={16} /> <span className="nav-txt">Bajas</span>
             </NavLink>
           </div>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Controlar</span>
-            <NavLink to="/dashboard" className={navClass} onClick={navegar3D}>
-              <LayoutDashboard size={16} /> Dashboard
+            <NavLink to="/dashboard" className={navClass} title="Dashboard" onClick={navegar3D}>
+              <LayoutDashboard size={16} /> <span className="nav-txt">Dashboard</span>
             </NavLink>
-            <NavLink to="/gastos" className={navClass} onClick={navegar3D}>
-              <Wallet size={16} /> Gastos
+            <NavLink to="/gastos" className={navClass} title="Gastos" onClick={navegar3D}>
+              <Wallet size={16} /> <span className="nav-txt">Gastos</span>
             </NavLink>
             {esAdmin && (
-              <NavLink to="/seguridad" className={navClass} onClick={navegar3D}>
-                <ShieldCheck size={16} /> Seguridad
+              <NavLink to="/seguridad" className={navClass} title="Seguridad" onClick={navegar3D}>
+                <ShieldCheck size={16} /> <span className="nav-txt">Seguridad</span>
               </NavLink>
             )}
             {esAdmin && (
-              <NavLink to="/usuarios" className={navClass} onClick={navegar3D}>
-                <Users size={16} /> Usuarios
+              <NavLink to="/usuarios" className={navClass} title="Usuarios" onClick={navegar3D}>
+                <Users size={16} /> <span className="nav-txt">Usuarios</span>
               </NavLink>
             )}
           </div>
@@ -289,8 +307,8 @@ export default function App() {
           {esAdmin && (
             <div className="sidebar-grupo">
               <span className="sidebar-grupo-label">Cómo se hace</span>
-              <NavLink to="/procesos" className={navClass} onClick={navegar3D}>
-                <RouteIcon size={16} /> Procesos
+              <NavLink to="/procesos" className={navClass} title="Procesos" onClick={navegar3D}>
+                <RouteIcon size={16} /> <span className="nav-txt">Procesos</span>
               </NavLink>
             </div>
           )}
@@ -300,41 +318,41 @@ export default function App() {
     </>
   );
 
+  const SECCIONES = {
+    '/inicio': [Sun, 'Hoy'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
+    '/agentes': [Armchair, 'Agentes y edificios'], '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
+    '/bajas': [Ban, 'Bajas'], '/dashboard': [LayoutDashboard, 'Dashboard'], '/gastos': [Wallet, 'Gastos'],
+    '/seguridad': [ShieldCheck, 'Seguridad'], '/usuarios': [Users, 'Usuarios'], '/procesos': [RouteIcon, 'Procesos'],
+  };
+  const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname] || [Sun, ''];
+  const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
+
   const topbar = (
     <header className="app-topbar">
-      <button
-        className="header-menu-toggle"
-        onClick={() => setMenuAbierto(m => !m)}
-        aria-label={menuAbierto ? 'Cerrar menú' : 'Abrir menú'}
-      >
-        {menuAbierto ? <X size={20} /> : <Menu size={20} />}
+      <div className="topbar-izq">
+        {esGlobal && (
+          <button className="topbar-home" onClick={() => navigate('/entrada')} title="Volver a todos los edificios" aria-label="Volver a todos los edificios">
+            <Home size={17} />
+          </button>
+        )}
+        <span className="topbar-seccion"><IconoSeccion size={16} /> {nombreSeccion}</span>
+      </div>
+
+      <button className="topbar-buscar" onClick={() => setBuscadorAbierto(true)} aria-label="Buscar (Ctrl+K)">
+        <Search size={15} />
+        <span>Buscar equipo, persona o correo…</span>
+        <kbd>Ctrl K</kbd>
       </button>
 
       <div className="app-topbar-right">
-        {esGlobal && (
-          <div className="edificio-selector" title="Edificio">
-            <button className="btn-icon-neon edificio-elegir" onClick={() => navigate('/entrada')} title="Elegir edificio en 3D" aria-label="Elegir edificio">
-              <Building2 size={15} />
-            </button>
-            <select
-              className="form-input"
-              value={edificioSel ?? ''}
-              onChange={e => handleEdificioChange(e.target.value)}
-              style={{ width: 'auto', padding: '4px 8px' }}
-            >
-              <option value="">Todos los edificios</option>
-              {edificios.map(ed => (
-                <option key={ed.id} value={ed.id}>{ed.nombre}</option>
-              ))}
-            </select>
-          </div>
-        )}
-        <button className="btn-icon-neon" onClick={() => setBuscadorAbierto(true)} title="Buscar (Ctrl+K)" aria-label="Buscar (Ctrl+K)">
-          <Search size={16} />
-        </button>
         {enInventario && puedeEditar && (!esGlobal || edificioSel != null) && (
-          <button className="btn btn-primary" onClick={() => setModal({ mode: 'create' })}>
-            <PlusCircle size={14} /> Nuevo Equipo
+          <button className="btn btn-primary btn-sm" onClick={() => setModal({ mode: 'create' })}>
+            <PlusCircle size={14} /> Nuevo equipo
+          </button>
+        )}
+        {esGlobal && (
+          <button className="topbar-edificio" onClick={() => navigate('/entrada')} title="Cambiar de edificio">
+            <Building2 size={14} /> <span>{nombreEdificio}</span>
           </button>
         )}
         {userBadge}

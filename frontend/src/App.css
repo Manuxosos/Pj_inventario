@@ -109,46 +109,72 @@
 
 .app-topbar-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 
-/* ── Menu hamburguesa (solo mobile, abre la sidebar) ── */
-.header-menu-toggle {
-  display: none;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 6px;
-  border-radius: var(--radius);
-  align-items: center;
-  justify-content: center;
-}
+/* ── Menú lateral: ancho o solo íconos ── */
+.app-sidebar { transition: width .28s cubic-bezier(.4,0,.2,1), padding .28s, box-shadow .28s; overflow-x: hidden; }
+.sidebar-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; }
+.sidebar-brand h1, .nav-txt, .sidebar-grupo-label { white-space: nowrap; transition: opacity .2s, transform .25s; }
+.sidebar-toggle { flex-shrink: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; cursor: pointer;
+  color: var(--text-muted); background: transparent; border: 1px solid transparent; transition: color .2s, border-color .2s, background .2s, transform .2s; }
+.sidebar-toggle:hover { color: var(--neon-cyan); border-color: rgba(0,245,255,.3); background: rgba(0,245,255,.06); }
+.sidebar-toggle:active { transform: scale(.9); }
+.sidebar-toggle .ico-abrir { display: none; }
 
-.sidebar-overlay {
-  display: none;
-}
+/* Modo íconos */
+.app-sidebar.colapsada:not(.app-sidebar-abierta) { width: 68px; padding: 20px 10px; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-cabeza { flex-direction: column; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-brand { padding: 0; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-brand h1,
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-txt { opacity: 0; width: 0; overflow: hidden; transform: translateX(-8px); }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 6px; background: var(--glass-border); opacity: 1; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-tab { justify-content: center; padding: 10px 0; gap: 0; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-tab:hover { transform: scale(1.08); }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 15px; padding: 0 4px; font-size: 9.5px; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .ico-abrir { display: block; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .ico-cerrar { display: none; }
 
+.sidebar-overlay { display: none; }
+
+/* Pantallas angostas: siempre íconos; el botón lo despliega encima */
 @media (max-width: 880px) {
-  .header-menu-toggle { display: inline-flex; }
-
-  .app-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    transform: translateX(-100%);
-    transition: transform 0.2s ease-out;
-    width: 240px;
-    box-shadow: 16px 0 30px rgba(0,0,0,0.45);
-  }
-  .app-sidebar.app-sidebar-abierta { transform: translateX(0); }
-
-  .sidebar-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(2,6,14,0.55);
-    z-index: 99;
-  }
-
-  .app-topbar-right { flex-wrap: wrap; justify-content: flex-start; }
-  .edificio-selector select { width: 100% !important; }
+  .app-sidebar:not(.app-sidebar-abierta) { width: 68px; padding: 20px 10px; }
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-cabeza { flex-direction: column; }
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-brand { padding: 0; }
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-brand h1,
+  .app-sidebar:not(.app-sidebar-abierta) .nav-txt { opacity: 0; width: 0; overflow: hidden; }
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 6px; background: var(--glass-border); opacity: 1; }
+  .app-sidebar:not(.app-sidebar-abierta) .nav-tab { justify-content: center; padding: 10px 0; gap: 0; }
+  .app-sidebar:not(.app-sidebar-abierta) .nav-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 15px; padding: 0 4px; font-size: 9.5px; }
+  .app-sidebar:not(.app-sidebar-abierta) .ico-abrir { display: block; }
+  .app-sidebar:not(.app-sidebar-abierta) .ico-cerrar { display: none; }
+  .app-sidebar.app-sidebar-abierta { position: fixed; inset: 0 auto 0 0; width: 240px; box-shadow: 16px 0 40px rgba(0,0,0,.5); }
+  .app-shell:has(.app-sidebar-abierta) .app-content { margin-left: 68px; }
+  .sidebar-overlay { display: block; position: fixed; inset: 0; background: rgba(2,6,14,0.55); z-index: 99; }
 }
+
+/* ── Barra superior: sección | buscador | edificio y usuario ── */
+.app-topbar { display: grid; grid-template-columns: 1fr minmax(240px, 460px) 1fr; justify-content: initial; }
+.topbar-izq { min-width: 0; }
+.topbar-seccion { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-seccion svg { color: var(--neon-cyan); filter: drop-shadow(0 0 6px rgba(0,245,255,.5)); }
+.topbar-buscar { display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 8px 0 14px; border-radius: 12px; cursor: text; font: inherit;
+  color: var(--text-muted); background: rgba(0,245,255,.04); border: 1px solid var(--glass-border); transition: border-color .2s, box-shadow .25s, background .2s; }
+.topbar-buscar span { flex: 1; text-align: left; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-buscar kbd { font-family: var(--font-mono); font-size: 10.5px; padding: 3px 7px; border-radius: 6px; color: var(--text-muted); background: rgba(255,255,255,.05); border: 1px solid var(--glass-border); }
+.topbar-buscar:hover, .topbar-buscar:focus-visible { border-color: rgba(0,245,255,.5); background: rgba(0,245,255,.07); box-shadow: 0 0 18px rgba(0,245,255,.15); outline: none; }
+.topbar-buscar:hover svg { color: var(--neon-cyan); }
+.app-topbar-right { flex-wrap: nowrap; }
+.topbar-edificio { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  color: var(--neon-cyan); background: rgba(0,245,255,.06); border: 1px solid rgba(0,245,255,.3); white-space: nowrap; transition: background .2s, box-shadow .2s; }
+.topbar-edificio:hover { background: rgba(0,245,255,.12); box-shadow: 0 0 14px rgba(0,245,255,.25); }
+@media (max-width: 1100px) {
+  .app-topbar { grid-template-columns: auto minmax(160px, 1fr) auto; gap: 12px; padding: 0 14px; }
+  .topbar-buscar span, .topbar-buscar kbd { display: none; }
+  .topbar-buscar { width: 38px; padding: 0; justify-content: center; justify-self: center; }
+  .user-badge > div:last-child { display: none; }
+  .user-badge { padding: 5px; }
+}
+@media (max-width: 600px) { .topbar-seccion { font-size: 0; } .topbar-edificio span { display: none; } }
 
 /* ── Base compartida de los modales (overlay flotante centrado) ──
    Vive acá, en el CSS que carga siempre desde el arranque, y no en el
@@ -711,6 +737,10 @@
 @keyframes hud-scan { 85% { opacity: 1; } to { transform: translateY(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hud-scan { display: none; } }
 
-/* Botón para volver a la pantalla de edificios */
-.edificio-elegir { color: var(--neon-cyan); border-color: rgba(0,245,255,.3); }
-.edificio-elegir:hover { color: var(--neon-cyan); border-color: var(--neon-cyan); box-shadow: 0 0 12px rgba(0,245,255,.3); }
+/* Botón de inicio: vuelve a la pantalla de todos los edificios */
+.topbar-izq { display: flex; align-items: center; gap: 12px; }
+.topbar-home { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; cursor: pointer;
+  color: var(--neon-cyan); background: rgba(0,245,255,.06); border: 1px solid rgba(0,245,255,.3); transition: background .2s, box-shadow .25s, transform .2s cubic-bezier(.34,1.56,.64,1); }
+.topbar-home:hover { background: rgba(0,245,255,.14); box-shadow: 0 0 16px rgba(0,245,255,.35); transform: translateY(-1px) scale(1.05); }
+.topbar-home:active { transform: scale(.92); }
+@media (prefers-reduced-motion: reduce) { .topbar-home:hover, .topbar-home:active { transform: none; } }
