@@ -95,10 +95,15 @@ export default function Correos({ showToast }) {
   const [vista, setVista] = useState('edificios'); // 'edificios' | 'tabla' | 'jerarquia'
   const [panel, setPanel] = useState(null);    // 'catalogos' | 'persona' | 'importar' | {historial: persona|null}
   const [avisoAbierto, setAvisoAbierto] = useState(false);
+  const [avisoAgentesAbierto, setAvisoAgentesAbierto] = useState(false);
   const [f, setF] = useState({ q: '', pais: '', oficina: '', piso: '', area: '', jerarquia: '', proveedor: '', estado: '', pendientes: false, fueraDeRegla: false });
 
-  const cargar = () => getCorreos().then(d => { setDatos(d); setError(''); })
-    .catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
+  const cargar = () => getCorreos().then(d => {
+    setDatos(d);
+    setError('');
+    const n = d.alertasAgentes?.realineados?.length || 0;
+    if (n > 0) toast(`Se corrigió el edificio/piso de ${n} ${n === 1 ? 'persona' : 'personas'} para que coincida con Agentes`);
+  }).catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
   useEffect(() => { cargar(); }, []);
 
   const toast = (m, t) => showToast?.(m, t);
@@ -170,6 +175,12 @@ export default function Correos({ showToast }) {
 
   const usoDominio = proyectosPorDominio(datos);
   const compartidos = datos.servicios.filter(sv => usoDominio.get(sv.id).length > 1);
+  // Incongruencias con Agentes (Inventario): gente con equipo pero sin correo,
+  // y al revés, agentes sin ningún equipo con ese nombre en Inventario.
+  const agentesSinCorreo = datos.alertasAgentes?.sinCorreo || [];
+  const sinEquipoInventario = personas.filter(p => p.jerarquia === 'Agente' && !p.agente);
+  const incongruenciasAgentes = agentesSinCorreo.length + sinEquipoInventario.length;
+  const abrirAvisoAgentes = () => { setAvisoAgentesAbierto(true); document.getElementById('correos-agentes')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   const stats = [
     { n: personas.length, label: 'Personas', Icon: Users },
     { n: datos.oficinas.length, label: 'Edificios', Icon: Building2 },
@@ -181,6 +192,8 @@ export default function Correos({ showToast }) {
     { n: mesasSinTL.size, label: 'Mesas sin TL', Icon: Users, alerta: true },
     { n: compartidos.length, label: 'Dominios compartidos', Icon: Link2, alerta: true,
       accion: compartidos.length ? () => { setAvisoAbierto(true); document.getElementById('correos-compartidos')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } : undefined },
+    { n: incongruenciasAgentes, label: 'No coincide con Agentes', Icon: AlertTriangle, alerta: true,
+      accion: incongruenciasAgentes ? abrirAvisoAgentes : undefined },
     { n: datos.libres.length, label: 'Buzones libres', Icon: Mail },
     { n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') },
   ];
@@ -251,6 +264,43 @@ export default function Correos({ showToast }) {
               </li>
             ))}
           </ul>
+        </details>
+      )}
+
+      {incongruenciasAgentes > 0 && (
+        <details id="correos-agentes" className="correos-compartidos card" open={avisoAgentesAbierto} onToggle={e => setAvisoAgentesAbierto(e.currentTarget.open)}>
+          <summary>
+            <AlertTriangle size={15} />
+            <b>{incongruenciasAgentes === 1 ? '1 incongruencia' : `${incongruenciasAgentes} incongruencias`} entre Agentes y Correos</b>
+            <span>El edificio y piso de quien coincide por nombre ya se corrige solo; esto es lo que no se pudo resolver.</span>
+          </summary>
+          {agentesSinCorreo.length > 0 && (
+            <>
+              <p className="correos-agentes-subtitulo">Tienen equipo asignado en Inventario pero ninguna cuenta de correo:</p>
+              <ul>
+                {agentesSinCorreo.map(a => (
+                  <li key={a.nombre}>
+                    <span>{a.nombre}</span>
+                    <span className="correos-compartidos-proy"><span className="chip-grupo">{a.edificio}{a.piso && ` · ${a.piso}`}</span></span>
+                    <small>{a.equipos} {a.equipos === 1 ? 'equipo' : 'equipos'}</small>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {sinEquipoInventario.length > 0 && (
+            <>
+              <p className="correos-agentes-subtitulo">Son "Agente" en Correos pero ningún equipo en Inventario tiene ese nombre como responsable (puede ser un nombre distinto o que todavía no se le asigne equipo):</p>
+              <ul>
+                {sinEquipoInventario.map(p => (
+                  <li key={p.id}>
+                    <span>{p.nombre}</span>
+                    <span className="correos-compartidos-proy"><span className="chip-grupo">{oficinaDe(p).nombre}{p.piso && ` · ${p.piso}`}</span></span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </details>
       )}
 
