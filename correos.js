@@ -161,11 +161,77 @@ function interpretar(filas) {
 
 module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   const r = express.Router();
-  // Todo el módulo es exclusivo de los super admins (CORREOS_SUPER_ADMINS en
-  // el .env): se comprueba en cada petición, sin confiar en el token.
-  r.use((req, res, next) => (esSuperAdmin(req.user?.usuario, req.user?.rol)
-    ? next()
-    : res.status(403).json({ error: 'Esta sección es solo para super administradores' })));
+  // Acceso: los super admins (CORREOS_SUPER_ADMINS en el .env) ven todo. Un
+  // IT con edificio fijo entra en modo limitado: solo la gente y los correos
+  // de SU edificio, y solo las rutas de RUTAS_IT (personas, enlaces con el
+  // inventario, pedidos de correo y claves). Dominios, Zoho, reglas,
+  // importar/exportar, unir y borrar siguen siendo del super admin.
+  const RUTAS_IT = [
+    /^GET \/$/, /^GET \/historial$/,
+    /^POST \/personas$/, /^PUT \/personas\/\d+$/,
+    /^POST \/enlaces(\/nueva|\/ignorar)?$/, /^DELETE \/enlaces$/,
+    /^POST \/cuentas$/, /^PUT \/cuentas\/\d+$/,
+    /^PUT \/cuentas\/\d+\/clave$/, /^POST \/cuentas\/\d+\/clave\/(generar|ver)$/,
+  ];
+  r.use(async (req, res, next) => {
+    if (esSuperAdmin(req.user?.usuario, req.user?.rol)) { req.alcance = null; return next(); }
+    if (req.user?.rol !== 'it' || req.user.edificio_id == null) {
+      return res.status(403).json({ error: 'Correos es para super administradores y para el IT de cada edificio' });
+    }
+    if (!RUTAS_IT.some(rx => rx.test(`${req.method} ${req.path}`))) {
+      return res.status(403).json({ error: 'Esto lo hace un super administrador' });
+    }
+    try {
+      await asegurarEdificios(pool);
+      const { rows } = await pool.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [req.user.edificio_id]);
+      req.alcance = { edificioId: req.user.edificio_id, oficinaIds: rows.map(o => o.id) };
+      const fuera = await fueraDeAlcance(req);
+      if (fuera) return res.status(403).json({ error: fuera });
+      next();
+    } catch (err) { error500(res, err); }
+  });
+
+  // ¿La persona está en el edificio del IT?
+  async function personaEnAlcance(req, id) {
+    if (id == null || id === '') return false;
+    const { rows: [p] } = await pool.query('SELECT oficina_id FROM correo_personas WHERE id = $1', [parseInt(id)]);
+    return !!p && req.alcance.oficinaIds.includes(p.oficina_id);
+  }
+  // ¿Ese responsable del inventario tiene equipos en el edificio del IT?
+  async function responsableEnAlcance(req, texto) {
+    const clave = personasReg.claveResponsable(texto);
+    if (!clave) return true; // la ruta responde el 400
+    const { rows } = await pool.query(
+      `SELECT responsable FROM equipos WHERE eliminado_en IS NULL AND edificio_id = $1 AND TRIM(COALESCE(responsable,'')) <> ''`, [req.alcance.edificioId]);
+    return rows.some(e => personasReg.claveResponsable(e.responsable) === clave);
+  }
+  // Revisa que todo lo que toca la petición sea del edificio del IT.
+  // Devuelve el motivo si no lo es.
+  async function fueraDeAlcance(req) {
+    const b = req.body || {};
+    const otro = 'Esa persona no es de tu edificio';
+    const [, recurso, id] = req.path.split('/');
+    if (recurso === 'personas') {
+      if (id && !(await personaEnAlcance(req, id))) return otro;
+      if (req.method === 'POST' && !req.alcance.oficinaIds.includes(parseInt(b.oficina_id))) return 'Elige tu edificio';
+      if (b.oficina_id !== undefined && !req.alcance.oficinaIds.includes(parseInt(b.oficina_id))) return 'Solo puedes ubicar personas en tu edificio';
+    }
+    if (recurso === 'cuentas') {
+      if (id) {
+        const { rows: [c] } = await pool.query('SELECT persona_id FROM correo_cuentas WHERE id = $1', [parseInt(id)]);
+        if (c && !(await personaEnAlcance(req, c.persona_id))) return 'Ese correo no es de tu edificio';
+      }
+      if ((req.method === 'POST' && !id) || b.persona_id !== undefined) {
+        if (!(await personaEnAlcance(req, b.persona_id))) return otro;
+      }
+    }
+    if (recurso === 'enlaces') {
+      if (!(await responsableEnAlcance(req, b.responsable || req.query.responsable))) return 'Ese responsable no tiene equipos en tu edificio';
+      const pid = b.persona_id ?? req.query.persona_id;
+      if (!id && !(await personaEnAlcance(req, pid))) return otro; // POST /enlaces y DELETE /enlaces
+    }
+    return null;
+  }
   const quien = (req) => req.user.nombre || req.user.usuario;
 
   async function registrar(db, req, { persona_id, cuenta_id = null, persona_nombre, campo, ant = '', nuevo = '' }) {
@@ -311,6 +377,35 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         if (c.persona_id == null) continue;
         if (!cuentasDe.has(c.persona_id)) cuentasDe.set(c.persona_id, []);
         cuentasDe.get(c.persona_id).push(c);
+      }
+      // IT de un edificio: solo lo suyo
+      const al = req.alcance;
+      if (al) {
+        const { rows: [ed] } = await pool.query('SELECT nombre FROM edificios WHERE id = $1', [al.edificioId]);
+        const pendMios = pendientes.filter(x => x.edificio_id === al.edificioId);
+        return res.json({
+          limitado: { edificio_id: al.edificioId, edificio: ed?.nombre || '' },
+          personas: personas.filter(p => al.oficinaIds.includes(p.oficina_id)).map(p => {
+            const a = enlaces.get(p.id);
+            return { ...p, cuentas: cuentasDe.get(p.id) || [],
+              agente: a ? { edificio: a.edificio, piso: a.piso, equipos: a.equipos.length, lista: a.equipos, internos: [...a.internos] } : null };
+          }),
+          libres: [],
+          oficinas: oficinas.filter(o => al.oficinaIds.includes(o.id)).map(o => ({
+            ...o,
+            equipos: equiposOf.filter(e => e.oficina_id === o.id),
+            pisos: [...new Set([
+              ...pisosInv.filter(x => x.edificio_id === o.edificio_id).map(x => x.piso),
+              ...personas.filter(p => p.oficina_id === o.id && p.piso).map(p => p.piso),
+              ...equiposOf.filter(e => e.oficina_id === o.id && e.piso).map(e => e.piso),
+            ])].sort(ordenPiso),
+          })),
+          servicios: servicios.map(sv => ({ ...sv, equipo_ids: servEq.filter(x => x.servicio_id === sv.id).map(x => x.equipo_id) })),
+          zoho: { cuentas: [], dcs: {}, scopes: [] },
+          reglas, jerarquias: JERARQUIAS, estados: ESTADOS, proveedores: PROVEEDORES,
+          alertasAgentes: { sinCorreo: pendMios.filter(x => x.piso).map(x => ({ nombre: x.texto, edificio: x.edificio, piso: x.piso, equipos: x.equipos })), realineados: [] },
+          sinEnlazar: pendMios,
+        });
       }
       res.json({
         personas: personas.map(p => {
@@ -1103,6 +1198,11 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const params = [];
       let q = 'SELECT * FROM correo_historial';
       if (req.query.persona_id) { params.push(req.query.persona_id); q += ` WHERE persona_id = $1`; }
+      // IT de un edificio: solo el historial de su gente
+      if (req.alcance) {
+        params.push(req.alcance.oficinaIds);
+        q += `${params.length > 1 ? ' AND' : ' WHERE'} persona_id IN (SELECT id FROM correo_personas WHERE oficina_id = ANY($${params.length}::int[]))`;
+      }
       params.push(limit);
       q += ` ORDER BY created_at DESC, id DESC LIMIT $${params.length}`;
       res.json((await pool.query(q, params)).rows);

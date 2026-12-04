@@ -129,7 +129,7 @@ export default function Correos({ showToast }) {
     setError('');
     const n = d.alertasAgentes?.realineados?.length || 0;
     if (n > 0) toast(`Se corrigió el edificio/piso de ${n} ${n === 1 ? 'persona' : 'personas'} para que coincida con Agentes`);
-  }).catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
+  }).catch(e => setError(e?.response?.status === 403 ? (e.response.data?.error || 'No tienes acceso a Correos.') + '.' : 'No se pudieron cargar los correos.'));
   useEffect(() => { cargar(); getSeguridadProcedimientos().then(setProcesos).catch(() => {}); }, []);
 
   const guardar = async (promesa, ok) => {
@@ -186,11 +186,13 @@ export default function Correos({ showToast }) {
   if (error) return (
     <div className="table-empty">
       <p>{error}</p>
-      {!error.includes('super') && <button className="btn btn-primary btn-sm" onClick={cargar}>Reintentar</button>}
+      {!error.includes('acceso') && !error.includes('super') && <button className="btn btn-primary btn-sm" onClick={cargar}>Reintentar</button>}
     </div>
   );
   if (!datos) return <div className="correos"><div className="skeleton-bar" style={{ height: 320, borderRadius: 14 }} /></div>;
 
+  // IT de un edificio: solo su edificio, sin Ajustes, Zoho, unir ni borrar
+  const limitado = datos.limitado || null;
   const cuentas = personas.flatMap(p => p.cuentas.map(c => ({ ...c, p })));
   const paises = [...new Set([...datos.oficinas.map(o => o.pais), ...datos.servicios.map(s => s.pais)].filter(Boolean))].sort();
   const areas = [...new Set(personas.map(p => p.area || 'Sin área'))];
@@ -219,8 +221,10 @@ export default function Correos({ showToast }) {
       accion: compartidos.length ? () => elegirAtencion('revisar') : undefined },
     { n: incongruenciasAgentes, label: 'No coincide con Agentes', Icon: AlertTriangle, alerta: true,
       accion: incongruenciasAgentes ? () => elegirAtencion('revisar') : undefined },
-    { n: datos.libres.length, label: 'Buzones libres', Icon: Mail },
-    { n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') },
+    ...(limitado ? [] : [
+      { n: datos.libres.length, label: 'Buzones libres', Icon: Mail },
+      { n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') },
+    ]),
   ];
   // Los buzones libres respetan los filtros que aplican a un correo
   const libres = datos.libres.filter(c => {
@@ -233,19 +237,20 @@ export default function Correos({ showToast }) {
     return !f.oficina && !f.area && !f.jerarquia && !f.pendientes && !f.fueraDeRegla;
   });
 
-  const ctx = { datos, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, procesos,
+  const ctx = { datos, limitado, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, procesos,
     abrirHistorial: (p) => setPanel({ historial: p }),
     abrirProceso: (pr) => navigate('/procesos', { state: { proc: pr.id } }) };
 
   // Tres tarjetas de atención en vez de doce números: tocar una muestra solo eso
   const nEstado = (e) => personas.filter(p => estadoPersona(p, { fueraDeRegla }) === e).length;
   const revision = calcularRevision(datos, distintas);
-  const totalRevision = SECCIONES_REVISOR.reduce((n, sec) => n + revision[sec.key].length, 0);
+  const seccionesRevisor = SECCIONES_REVISOR.filter(s => !limitado || !s.soloSuper);
+  const totalRevision = seccionesRevisor.reduce((n, sec) => n + revision[sec.key].length, 0);
   const tarjetas = [
     { key: 'sinEnlazar', n: revision.sinEnlazar.length, label: 'Inventario sin persona', detalle: 'Responsables sin enlazar', tono: 'rojo', revisor: true },
     { key: 'sinClave', n: revision.sinClave.length, label: 'Sin contraseña', detalle: 'Buzones sin clave guardada', tono: 'ambar', revisor: true },
-    { key: 'duplicados', n: revision.duplicados.length, label: 'Posibles duplicados', detalle: 'Mismo nombre o mismo usuario', tono: 'rojo', revisor: true },
-    { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true },
+    ...(limitado ? [] : [{ key: 'duplicados', n: revision.duplicados.length, label: 'Posibles duplicados', detalle: 'Mismo nombre o mismo usuario', tono: 'rojo', revisor: true },
+    { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true }]),
     { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'neutro' },
   ];
   // Cambiar de vista desarma los bloques de la actual y arma la nueva
@@ -284,7 +289,9 @@ export default function Correos({ showToast }) {
       <header className="correos-top">
         <div>
           <h2>Correos</h2>
-          <p>Edificio → piso → persona. <span className="correos-exclusivo"><ShieldCheck size={12} /> Solo super administradores</span></p>
+          <p>Edificio → piso → persona. {limitado
+            ? <span className="correos-exclusivo"><Building2 size={12} /> Solo {limitado.edificio}</span>
+            : <span className="correos-exclusivo"><ShieldCheck size={12} /> Solo super administradores</span>}</p>
         </div>
         <div className="correos-acciones">
           <label className="correos-buscar correos-buscar-top">
@@ -302,7 +309,7 @@ export default function Correos({ showToast }) {
           <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => cambiarVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
           <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => cambiarVista('tabla')}><Table2 size={14} /> Tabla</button>
           <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => cambiarVista('jerarquia')}><Network size={14} /> Jerarquía</button>
-          <button role="tab" aria-selected={vista === 'ajustes'} className={vista === 'ajustes' ? 'activo' : ''} onClick={() => cambiarVista('ajustes')}><FolderCog size={14} /> Ajustes</button>
+          {!limitado && <button role="tab" aria-selected={vista === 'ajustes'} className={vista === 'ajustes' ? 'activo' : ''} onClick={() => cambiarVista('ajustes')}><FolderCog size={14} /> Ajustes</button>}
         </div>
         {vista === 'mapa' && !atencion && totalRevision > 0 && (
           <button className="correos-pendientes" onClick={() => cambiarVista('revisor')}>
@@ -437,7 +444,7 @@ export default function Correos({ showToast }) {
         </div>
       )}
 
-      {vista === 'ajustes' ? (
+      {vista === 'ajustes' && !limitado ? (
         <div className="correos-ajustes" key="ajustes">
           <button className="correos-ajuste card" onClick={() => setPanel('zoho')}><Cloud size={26} /><span>Cuentas admin</span><small>Zoho y Google con sus dominios</small></button>
           <button className="correos-ajuste card" onClick={() => setPanel('catalogos')}><FolderCog size={26} /><span>Edificios y dominios</span><small>Equipos, proyectos y reglas</small></button>
@@ -446,7 +453,7 @@ export default function Correos({ showToast }) {
           <button className="correos-ajuste card" onClick={() => setPanel({ historial: null })}><History size={26} /><span>Historial</span><small>Todos los cambios</small></button>
         </div>
       ) : vista === 'revisor' ? (
-        <VistaRevisor revision={revision} ctx={ctx} abierta={revAbierta} setAbierta={setRevAbierta} onDistintas={marcarDistintas} />
+        <VistaRevisor secciones={seccionesRevisor} revision={revision} ctx={ctx} abierta={revAbierta} setAbierta={setRevAbierta} onDistintas={marcarDistintas} />
       ) : personas.length === 0 ? (
         <div className="table-empty card"><p>Todavía no hay personas. Crea el primer pedido o importa un Excel o el CSV de usuarios de Zoho Mail.</p></div>
       ) : oficinas.length === 0 && libres.length === 0 ? (
@@ -793,7 +800,7 @@ function FichaPersona({ p, ctx, onClose }) {
       {p.cuentas.map(c => (
         <div key={`${c.id}-${c.direccion}`} className="cm-cuenta">
           <CeldasCuenta c={c} p={p} ctx={ctx} enFicha />
-          <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />
+          {!ctx.limitado && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
         </div>
       ))}
 
@@ -896,16 +903,16 @@ function calcularRevision(datos, distintas) {
 const SECCIONES_REVISOR = [
   { key: 'sinEnlazar',       titulo: 'Inventario sin persona',       ayuda: 'Nombres internos del inventario que todavía no están enlazados a nadie de Correos. Enlázalos una vez y quedan correlacionados en Agentes, Inventario y Correos.', Icono: Link2 },
   { key: 'sinClave',         titulo: 'Correos sin contraseña',       ayuda: 'Escribe la contraseña real de cada buzón. Queda cifrada y solo se ve con "Ver".', Icono: KeyRound },
-  { key: 'duplicados',       titulo: 'Posibles personas duplicadas', ayuda: 'Mismo nombre o mismo usuario de correo. Elige con cuál quedarte y los correos de las otras pasan a ella.', Icono: Users },
-  { key: 'dominiosSinAdmin', titulo: 'Dominios sin cuenta admin',    ayuda: 'Asígnalos a su cuenta admin de Zoho o Google, o agrúpalos en una temporal.', Icono: AtSign },
+  { key: 'duplicados',       titulo: 'Posibles personas duplicadas', ayuda: 'Mismo nombre o mismo usuario de correo. Elige con cuál quedarte y los correos de las otras pasan a ella.', Icono: Users, soloSuper: true },
+  { key: 'dominiosSinAdmin', titulo: 'Dominios sin cuenta admin',    ayuda: 'Asígnalos a su cuenta admin de Zoho o Google, o agrúpalos en una temporal.', Icono: AtSign, soloSuper: true },
   { key: 'correosRaros',     titulo: 'Correos para revisar',         ayuda: 'Tildes, espacios o correos personales (gmail, yopmail…). Corrige la dirección aquí mismo.', Icono: AlertTriangle },
   { key: 'sinUbicacion',     titulo: 'Personas sin edificio o piso', ayuda: 'Sin edificio, sin piso o en una oficina que no es un edificio del sistema (ej. "PY" cuando hay dos edificios en PY). Las que tienen equipos se ubican solas.', Icono: Building2 },
 ];
 
-function VistaRevisor({ revision, ctx, abierta, setAbierta, onDistintas }) {
+function VistaRevisor({ secciones, revision, ctx, abierta, setAbierta, onDistintas }) {
   return (
     <div className="rv">
-      {SECCIONES_REVISOR.map(sec => {
+      {secciones.map(sec => {
         const items = revision[sec.key];
         const n = items.length;
         const open = abierta === sec.key;
@@ -1335,8 +1342,8 @@ function FilasPersona({ p, ctx }) {
         <td colSpan={4} className="correos-sin-cuenta">Sin correo · <button className="correos-link" onClick={agregarCorreo}><Plus size={11} /> Agregar pedido</button></td>
       )}
       <td className="correos-acciones-fila">
-        {c && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
-        {i === 0 && (
+        {c && !ctx.limitado && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
+        {i === 0 && !ctx.limitado && (
           <button className={`btn-icon-neon correos-borrar-persona ${borrando ? 'armado' : ''}`}
             title="Eliminar persona" aria-label="Eliminar persona"
             onClick={() => { if (!borrando) { setBorrando(true); setTimeout(() => setBorrando(false), 3000); } else guardar(borrarPersonaCorreo(p.id), `${p.nombre} eliminado`); }}>
@@ -1402,7 +1409,7 @@ function CeldasCuenta({ c, p, ctx, enFicha = false }) {
           <div className="correos-meta-servicio">{c.rol_servicio}{c.rol_servicio && c.ultimo_acceso && ' · '}{c.ultimo_acceso && `Último acceso: ${c.ultimo_acceso}`}</div>
         )}
         {c.notas && c.persona_id && <div className="correos-meta-servicio">{c.notas}</div>}
-        <AccionesZoho c={c} servicio={servicio} ctx={ctx} />
+        {!ctx.limitado && <AccionesZoho c={c} servicio={servicio} ctx={ctx} />}
       </Celda>
       <Celda enFicha={enFicha} etiqueta="Estado">
         <span className="correos-estado" style={{ '--c': `var(--estado-${meta.token})` }} title={meta.desc}>
@@ -2010,7 +2017,7 @@ function PanelCatalogos({ datos, ctx, onClose }) {
 // Nuevo pedido: la persona (oficina, área, equipo, jerarquía) y el correo que
 // pidió (país → servicio que cumpla la regla de su jerarquía).
 function PanelPedido({ datos, areas, ctx, onClose }) {
-  const [p, setP] = useState({ nombre: '', oficina_id: '', piso: '', area: '', equipo: '', jerarquia: 'Agente', nota: '', pais: '', servicio_id: '' });
+  const [p, setP] = useState({ nombre: '', oficina_id: datos.limitado ? String(datos.oficinas[0]?.id ?? '') : '', piso: '', area: '', equipo: '', jerarquia: 'Agente', nota: '', pais: '', servicio_id: '' });
   const [guardando, setGuardando] = useState(false);
   const oficina = datos.oficinas.find(o => String(o.id) === String(p.oficina_id));
   const paises = [...new Set(datos.servicios.map(s => s.pais).filter(Boolean))].sort();

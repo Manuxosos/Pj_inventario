@@ -96,6 +96,8 @@ export default function App() {
   const esAdmin      = rol === 'admin';
   // Solo para mostrar u ocultar Correos: el servidor lo vuelve a comprobar.
   const esSuperAdmin = esAdmin && !!userInfo?.super_admin;
+  // El IT de un edificio entra a Correos limitado a su edificio
+  const puedeCorreos = esSuperAdmin || (rol === 'it' && userInfo?.edificio_id != null);
   // Alcance global (Fase 2): cuentas sin edificio_id fijo ven todos los
   // edificios y pueden elegir cuál mirar. Admin siempre es global; un
   // observador puede ser global (Santiago) o limitado a un solo edificio.
@@ -293,7 +295,7 @@ export default function App() {
             <NavLink to="/inventario" state={{ filtros: null }} className={navClass} title="Inventario" onClick={navegar3D}>
               <ClipboardList size={16} /> <span className="nav-txt">Inventario</span>
             </NavLink>
-            {esSuperAdmin && (
+            {puedeCorreos && (
               <NavLink to="/correos" className={navClass} title="Correos" onClick={navegar3D}>
                 <Mail size={16} /> <span className="nav-txt">Correos</span>
               </NavLink>
@@ -410,11 +412,11 @@ export default function App() {
       <Routes>
         <Route path="/entrada" element={esGlobal ? (
           <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
-            <Entrada esSuperAdmin={esSuperAdmin} nombre={userInfo?.nombre || userInfo?.usuario} onElegir={(id) => { sessionStorage.setItem(ENTRO_KEY, '1'); handleEdificioChange(id == null ? '' : String(id)); navigate('/inicio'); }} />
+            <Entrada esSuperAdmin={puedeCorreos} nombre={userInfo?.nombre || userInfo?.usuario} onElegir={(id) => { sessionStorage.setItem(ENTRO_KEY, '1'); handleEdificioChange(id == null ? '' : String(id)); navigate('/inicio'); }} />
           </Suspense>
         ) : <Navigate to="/inicio" replace />} />
         <Route path="/inicio" element={seccion(
-          <Hoy userInfo={userInfo} rol={rol} esAdmin={esAdmin} esSuperAdmin={esSuperAdmin} refresh={refresh} showToast={showToast}
+          <Hoy userInfo={userInfo} rol={rol} esAdmin={esAdmin} puedeCorreos={puedeCorreos} refresh={refresh} showToast={showToast}
             edificioNombre={edificios.find(e => e.id === edificioSel)?.nombre}
             onCambiarEdificio={esGlobal ? () => navigate('/entrada') : undefined} />
         )} />
@@ -450,7 +452,7 @@ export default function App() {
           <Bajas rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
         <Route path="/agentes" element={seccion(
-          <Agentes esSuperAdmin={esSuperAdmin}
+          <Agentes esSuperAdmin={puedeCorreos}
             rol={rol}
             esGlobal={esGlobal}
             showToast={showToast}
@@ -461,7 +463,7 @@ export default function App() {
           />
         )} />
         <Route path="/correos" element={
-          esSuperAdmin ? seccion(<Correos showToast={showToast} />) : <Navigate to="/inicio" replace />
+          puedeCorreos ? seccion(<Correos showToast={showToast} />) : <Navigate to="/inicio" replace />
         } />
         <Route path="/usuarios" element={
           esAdmin ? seccion(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/inicio" replace />

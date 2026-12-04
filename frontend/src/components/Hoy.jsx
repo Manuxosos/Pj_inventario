@@ -89,7 +89,7 @@ const GRUPOS_MODULOS = [
   ] },
 ];
 
-export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, showToast, edificioNombre, onCambiarEdificio }) {
+export default function Hoy({ userInfo, rol, esAdmin, puedeCorreos, refresh, showToast, edificioNombre, onCambiarEdificio }) {
   const navigate = useNavigate();
   const puedeEditar = rol === 'admin' || rol === 'it';
   const [tareas, setTareas] = useState(null);
@@ -108,7 +108,7 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
       getSeguridadAcciones().then(setAccionesSeg).catch(() => {});
       getSeguridadProcedimientos().then(setProcesos).catch(() => {});
     }
-  }, [esAdmin, esSuperAdmin, puedeEditar]);
+  }, [esAdmin, puedeEditar]);
 
   useEffect(() => { cargar(); }, [cargar, refresh]);
 
@@ -148,7 +148,7 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
         key: `reg-${x.key}`, tipo: 'correos', Icono: Mail, modulo: 'Datos por corregir',
         titulo: x.titulo, detalle: x.detalle,
         puntaje: x.tono === 'rojo' ? 80 : 60,
-        ir: () => navigate(esSuperAdmin ? `/correos?revisor=${x.sec}` : '/agentes'),
+        ir: () => navigate(puedeCorreos ? `/correos?revisor=${x.sec}` : '/agentes'),
       });
     }
     const ahora = accionesSeg.filter(a => !a.completado && a.fase === 'ahora');
@@ -166,7 +166,7 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
     const normales = lista.filter(x => !saltados.includes(x.key));
     const alFinal = saltados.map(k => lista.find(x => x.key === k)).filter(Boolean);
     return [...normales, ...alFinal];
-  }, [tareas, alertasReg, accionesSeg, saltados, guiaDe, nombreEdificio, navigate, userInfo, esSuperAdmin]);
+  }, [tareas, alertasReg, accionesSeg, saltados, guiaDe, nombreEdificio, navigate, userInfo, puedeCorreos]);
 
   const focos = pendientes.slice(0, 3);
   const resto = pendientes.slice(3);
@@ -288,7 +288,7 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
         <h3 id="hoy-modulos-t" className="hoy-titulo">Módulos</h3>
         <div className="hoy-modulos">
           {GRUPOS_MODULOS.map(g => {
-            const visibles = g.modulos.filter(m => !m.solo || (m.solo === 'admin' ? esAdmin : esSuperAdmin));
+            const visibles = g.modulos.filter(m => !m.solo || (m.solo === 'admin' ? esAdmin : puedeCorreos));
             if (!visibles.length) return null;
             return (
               <div key={g.titulo} className={`hoy-grupo hoy-grupo-${g.tono}`}>

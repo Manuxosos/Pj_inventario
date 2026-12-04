@@ -19,7 +19,7 @@ export default function AlertasRegistro({ esSuperAdmin, refresh }) {
           <span className="ar-txt"><b>{x.titulo}</b><small>{x.detalle}</small></span>
           {esSuperAdmin
             ? <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/correos?revisor=${x.sec}`)}>Corregir <ChevronRight size={13} /></button>
-            : <small className="ar-quien">Lo corrige un super administrador en Correos</small>}
+            : <small className="ar-quien">Lo corrige el IT del edificio o un super administrador en Correos</small>}
         </div>
       ))}
     </section>
