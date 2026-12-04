@@ -692,41 +692,21 @@
 .nav-badge { animation: nav-badge-late 2.4s ease-in-out infinite; }
 @keyframes nav-badge-late { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--neon-amber) 40%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
 
-/* ══ Construcción 3D al entrar ═════════════════════════════════════════ */
-/* El desarme lo hace animacion3d.js antes de navegar. Aquí cada bloque nuevo
-   se levanta girando desde abajo, uno tras otro. "backwards" para que al
-   terminar no quede transform (un transform permanente rompe los modales). */
-.tab-fade > * > *:not(.modal-overlay):not(.edp-overlay):not(.bulk-bar):not(.toast), .pieza-3d {
-  animation: pieza-armar .5s linear backwards;
-  transform-origin: 50% 50%;
-}
-.tab-fade > * > *:nth-child(2) { animation-delay: .05s; }
-.tab-fade > * > *:nth-child(3) { animation-delay: .08s; }
-.tab-fade > * > *:nth-child(4) { animation-delay: .12s; }
-.tab-fade > * > *:nth-child(5) { animation-delay: .16s; }
-.tab-fade > * > *:nth-child(n+6) { animation-delay: .2s; }
-@keyframes pieza-armar {
-  0%   { opacity: 0; transform: perspective(900px) rotateX(-40deg) scaleX(0) scaleY(.03); filter: brightness(3) drop-shadow(0 0 12px #00f5ff); }
-  30%  { opacity: 1; transform: scaleX(1) scaleY(.03); filter: brightness(3) drop-shadow(0 0 12px #00f5ff); }
-  58%  { transform: scaleY(1); filter: brightness(1.8) drop-shadow(0 0 8px #00f5ff); }
-  66%  { opacity: .35; }
-  74%  { opacity: 1; transform: translateX(2px); }
-  82%  { opacity: .7; transform: none; filter: brightness(1.2); }
-  100% { opacity: 1; transform: none; filter: none; }
-}
+/* ══ Armado holográfico ═════════════════════════════════════════════════ */
+/* Lo hace animacion3d.js bloque por bloque (solo transform/opacity). Mientras
+   dura, el bloque lleva un borde cian fijo que no se repinta. */
+.holo-on { box-shadow: 0 0 0 1px rgba(0,245,255,.85), 0 0 18px rgba(0,245,255,.45) !important; will-change: transform, opacity; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-fade > * > *, .pieza-3d, .nav-tab.active svg, .nav-badge { animation: none; }
+  .nav-tab.active svg, .nav-badge { animation: none; }
   .nav-tab:hover, .nav-tab:active, .nav-tab:hover svg { transform: none; }
 }
 
 /* Láser de escaneo que recorre la página al entrar (estilo HUD) */
 .app-main { position: relative; }
-.hud-scan { position: absolute; left: 0; right: 0; top: 0; height: 2px; pointer-events: none; z-index: 5;
-  background: linear-gradient(90deg, transparent, #00f5ff 20%, #fff 50%, #00f5ff 80%, transparent);
-  box-shadow: 0 0 18px 4px rgba(0,245,255,.55), 0 0 60px 10px rgba(0,245,255,.18);
-  animation: hud-scan .7s cubic-bezier(.4,0,.2,1) forwards; }
-.hud-scan::after { content: ''; position: absolute; left: 0; right: 0; bottom: 2px; height: 90px;
-  background: linear-gradient(to top, rgba(0,245,255,.12), transparent); }
-@keyframes hud-scan { 0% { top: 0; opacity: 1; } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+.hud-scan { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+.hud-scan::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 100%;
+  background: linear-gradient(to bottom, transparent calc(100% - 90px), rgba(0,245,255,.10) calc(100% - 2px), #00f5ff calc(100% - 2px));
+  transform: translateY(-100%); animation: hud-scan .7s cubic-bezier(.4,0,.2,1) forwards; will-change: transform; }
+@keyframes hud-scan { 85% { opacity: 1; } to { transform: translateY(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hud-scan { display: none; } }

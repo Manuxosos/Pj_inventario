@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { desarmar } from '../animacion3d';
+import { desarmar, vigilarArmado } from '../animacion3d';
 import { useNavigate } from 'react-router-dom';
 import {
   Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
@@ -97,6 +97,11 @@ export default function Correos({ showToast }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [vista, setVista] = useState('mapa'); // 'mapa' | 'revisor' | 'clasificacion' | 'tabla' | 'jerarquia' | 'ajustes'
+  const primeraVista = useRef(true);
+  useEffect(() => {
+    if (primeraVista.current) { primeraVista.current = false; return; }
+    return vigilarArmado(document.querySelector('.app-main'), 1200);
+  }, [vista]);
   const [atencion, setAtencion] = useState(''); // '' | 'sin' | 'falta' | 'revisar'
   const [masFiltros, setMasFiltros] = useState(false);
   const [revAbierta, setRevAbierta] = useState(null);
@@ -306,7 +311,7 @@ export default function Correos({ showToast }) {
       </div>
 
       {(vista === 'revisor' || atencion) && (
-      <section className="correos-atencion pieza-3d" aria-label="Necesita atención">
+      <section className="correos-atencion" aria-label="Necesita atención">
         {tarjetas.map(t => (
           <button key={t.key} type="button"
             className={`card correos-at correos-at-${t.tono} ${(t.revisor ? vista === 'revisor' && revAbierta === t.key : atencion === t.key) ? 'activo' : ''} ${t.n === 0 ? 'cero' : ''}`}
@@ -377,7 +382,7 @@ export default function Correos({ showToast }) {
       )}
 
       {conFiltros && masFiltros && (
-        <div className="correos-filtros card pieza-3d">
+        <div className="correos-filtros card">
           <select className="form-input" value={f.pais} onChange={e => setF({ ...f, pais: e.target.value, oficina: '' })} aria-label="País">
             <option value="">Todos los países</option>{paises.map(a => <option key={a}>{a}</option>)}
           </select>
@@ -423,11 +428,11 @@ export default function Correos({ showToast }) {
 
       {vista === 'ajustes' ? (
         <div className="correos-ajustes" key="ajustes">
-          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel('zoho')}><Cloud size={26} /><span>Cuentas admin</span><small>Zoho y Google con sus dominios</small></button>
-          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel('catalogos')}><FolderCog size={26} /><span>Edificios y dominios</span><small>Equipos, proyectos y reglas</small></button>
-          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel('importar')}><Upload size={26} /><span>Importar</span><small>Excel o CSV de Zoho</small></button>
-          <button className="correos-ajuste card pieza-3d" onClick={descargarExcel}><Download size={26} /><span>Exportar</span><small>Todo a Excel</small></button>
-          <button className="correos-ajuste card pieza-3d" onClick={() => setPanel({ historial: null })}><History size={26} /><span>Historial</span><small>Todos los cambios</small></button>
+          <button className="correos-ajuste card" onClick={() => setPanel('zoho')}><Cloud size={26} /><span>Cuentas admin</span><small>Zoho y Google con sus dominios</small></button>
+          <button className="correos-ajuste card" onClick={() => setPanel('catalogos')}><FolderCog size={26} /><span>Edificios y dominios</span><small>Equipos, proyectos y reglas</small></button>
+          <button className="correos-ajuste card" onClick={() => setPanel('importar')}><Upload size={26} /><span>Importar</span><small>Excel o CSV de Zoho</small></button>
+          <button className="correos-ajuste card" onClick={descargarExcel}><Download size={26} /><span>Exportar</span><small>Todo a Excel</small></button>
+          <button className="correos-ajuste card" onClick={() => setPanel({ historial: null })}><History size={26} /><span>Historial</span><small>Todos los cambios</small></button>
         </div>
       ) : vista === 'revisor' ? (
         <VistaRevisor revision={revision} ctx={ctx} abierta={revAbierta} setAbierta={setRevAbierta} onDistintas={marcarDistintas} />

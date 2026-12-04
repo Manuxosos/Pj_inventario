@@ -565,17 +565,4 @@
 .correos-ajuste span { font-size: 15px; font-weight: 650; }
 .correos-ajuste small { color: var(--text-muted); font-size: 12px; }
 .correos-ajuste:hover { transform: perspective(700px) rotateX(6deg) translateY(-4px); border-color: var(--neon-cyan); box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--neon-cyan) 40%, transparent); }
-.correos-ajustes .pieza-3d:nth-child(2) { animation-delay: .05s; }
-.correos-ajustes .pieza-3d:nth-child(3) { animation-delay: .1s; }
-.correos-ajustes .pieza-3d:nth-child(4) { animation-delay: .15s; }
-.correos-ajustes .pieza-3d:nth-child(5) { animation-delay: .2s; }
 @media (prefers-reduced-motion: reduce) { .correos-ajuste:hover, .correos-pendientes:hover, .correos-barra .correos-vistas button:hover { transform: none; } }
-
-/* Armado 3D de cada vista: los bloques se levantan uno tras otro */
-.correos-barra ~ *:not(.modal-overlay), .cm-area, .rv-sec { animation: pieza-armar .5s linear backwards; transform-origin: 50% 50%; }
-.cm-area:nth-child(2), .rv-sec:nth-child(2) { animation-delay: .04s; }
-.cm-area:nth-child(3), .rv-sec:nth-child(3) { animation-delay: .08s; }
-.cm-area:nth-child(4), .rv-sec:nth-child(4) { animation-delay: .12s; }
-.cm-area:nth-child(5), .rv-sec:nth-child(5) { animation-delay: .16s; }
-.cm-area:nth-child(n+6) { animation-delay: .2s; }
-@media (prefers-reduced-motion: reduce) { .correos-barra ~ *, .cm-area, .rv-sec { animation: none; } }

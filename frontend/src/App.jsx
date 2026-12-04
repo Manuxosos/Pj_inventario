@@ -1,11 +1,11 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, Menu, X, ShieldCheck } from 'lucide-react';
 import Login from './components/Login';
 import { getEquipo, getEdificios, getTareas, setEdificioActivo } from './api';
 import Toast from './components/Toast';
 import { colorAgente } from './agenteColor';
-import { desarmar, PIEZAS_PAGINA } from './animacion3d';
+import { desarmar, vigilarArmado, PIEZAS_PAGINA } from './animacion3d';
 import './App.css';
 
 // Carga diferida: cada pestaña (y sus dependencias pesadas, como recharts
@@ -104,6 +104,10 @@ export default function App() {
       showToast('No se pudo abrir el equipo', 'error');
     }
   };
+
+  // Al entrar a una sección, sus bloques se arman como holograma (también los
+  // que llegan después, cuando responde el servidor).
+  useLayoutEffect(() => vigilarArmado(document.querySelector('.app-main')), [location.key]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
