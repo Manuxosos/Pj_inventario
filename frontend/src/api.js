@@ -78,6 +78,7 @@ export const deleteTicket  = (id)   => api.delete(`/tickets/${id}`).then(r => r.
 // IDs de activo estándar (SIGLA-TIPO-NNNN)
 export const getEstandarizarIds    = ()      => api.get('/activos/estandarizar').then(r => r.data);
 export const aplicarEstandarizarIds = (tipos) => api.post('/activos/estandarizar', { tipos }).then(r => r.data);
+export const getAlertasRegistro = () => api.get('/registro/alertas').then(r => r.data);
 export const getAgentesRegistro = () => api.get('/agentes-registro').then(r => r.data);
 export const registrarAgente    = (responsable, nombre) => api.post('/agentes-registro', { responsable, nombre }).then(r => r.data);
 export const getCatalogoTickets = () => api.get('/tickets/catalogo').then(r => r.data);

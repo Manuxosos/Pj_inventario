@@ -410,7 +410,7 @@ export default function App() {
       <Routes>
         <Route path="/entrada" element={esGlobal ? (
           <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
-            <Entrada nombre={userInfo?.nombre || userInfo?.usuario} onElegir={(id) => { sessionStorage.setItem(ENTRO_KEY, '1'); handleEdificioChange(id == null ? '' : String(id)); navigate('/inicio'); }} />
+            <Entrada esSuperAdmin={esSuperAdmin} nombre={userInfo?.nombre || userInfo?.usuario} onElegir={(id) => { sessionStorage.setItem(ENTRO_KEY, '1'); handleEdificioChange(id == null ? '' : String(id)); navigate('/inicio'); }} />
           </Suspense>
         ) : <Navigate to="/inicio" replace />} />
         <Route path="/inicio" element={seccion(
@@ -450,7 +450,7 @@ export default function App() {
           <Bajas rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
         <Route path="/agentes" element={seccion(
-          <Agentes
+          <Agentes esSuperAdmin={esSuperAdmin}
             rol={rol}
             esGlobal={esGlobal}
             showToast={showToast}

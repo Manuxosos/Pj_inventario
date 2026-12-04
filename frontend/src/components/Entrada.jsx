@@ -4,11 +4,12 @@ import EdificioIso from './EdificioIso';
 import { getAgentesEdificios } from '../api';
 import { desarmar } from '../animacion3d';
 import './Entrada.css';
+import AlertasRegistro from './AlertasRegistro';
 
 // Primera pantalla después de entrar: los edificios en grande para elegir a
 // cuál entrar. Al elegir, los demás se desarman, el elegido sube y se
 // enciende, y recién ahí se entra al sistema (pantalla Hoy).
-export default function Entrada({ nombre, onElegir }) {
+export default function Entrada({ nombre, onElegir, esSuperAdmin }) {
   const [edificios, setEdificios] = useState(null);
   const [elegido, setElegido] = useState(undefined); // undefined = nada; null = todos
 
@@ -33,6 +34,7 @@ export default function Entrada({ nombre, onElegir }) {
         <h1>Hola{nombre ? `, ${nombre.split(' ')[0]}` : ''}. ¿A qué edificio entramos?</h1>
         <p>Elige uno para ver solo lo suyo, o entra a todos.</p>
       </header>
+      <div className="entrada-alertas"><AlertasRegistro esSuperAdmin={esSuperAdmin} /></div>
 
       {edificios === null ? (
         <p className="entrada-cargando">Cargando edificios…</p>

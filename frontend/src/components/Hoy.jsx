@@ -7,10 +7,11 @@ import {
 } from 'lucide-react';
 import EdificioIso from './EdificioIso';
 import {
-  getTareas, updateTarea, getAgentesEdificios, getCorreos,
+  getTareas, updateTarea, getAgentesEdificios, getAlertasRegistro,
   getSeguridadAcciones, getSeguridadProcedimientos,
 } from '../api';
 import './Hoy.css';
+import { itemsAlertas } from '../alertasRegistro';
 
 // Pantalla "Hoy": la entrada al sistema. En vez de un menú de módulos, junta
 // lo pendiente de todos lados (tareas, alertas de Correos, plan de Seguridad),
@@ -93,7 +94,7 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
   const puedeEditar = rol === 'admin' || rol === 'it';
   const [tareas, setTareas] = useState(null);
   const [edificios, setEdificios] = useState([]);
-  const [alertasCorreo, setAlertasCorreo] = useState(null);
+  const [alertasReg, setAlertasReg] = useState(null);
   const [accionesSeg, setAccionesSeg] = useState([]);
   const [procesos, setProcesos] = useState([]);
   const [saltados, setSaltados] = useState([]);   // claves movidas al final por "Ahora no"
@@ -102,12 +103,12 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
   const cargar = useCallback(() => {
     getTareas().then(setTareas).catch(() => setTareas([]));
     getAgentesEdificios().then(setEdificios).catch(() => {});
-    if (esSuperAdmin) getCorreos().then(d => setAlertasCorreo(d.alertasAgentes || null)).catch(() => {});
+    if (puedeEditar) getAlertasRegistro().then(setAlertasReg).catch(() => {});
     if (esAdmin) {
       getSeguridadAcciones().then(setAccionesSeg).catch(() => {});
       getSeguridadProcedimientos().then(setProcesos).catch(() => {});
     }
-  }, [esAdmin, esSuperAdmin]);
+  }, [esAdmin, esSuperAdmin, puedeEditar]);
 
   useEffect(() => { cargar(); }, [cargar, refresh]);
 
@@ -141,13 +142,13 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
         ir: () => navigate('/tareas'),
       });
     }
-    const sinCorreo = alertasCorreo?.sinCorreo?.length || 0;
-    if (sinCorreo) {
+    // Datos que rompen la correlación (correo sin agente ubicado, etc.)
+    for (const x of itemsAlertas(alertasReg)) {
       lista.push({
-        key: 'correos-sin', tipo: 'correos', Icono: Mail, modulo: 'Correos',
-        titulo: `${sinCorreo} ${sinCorreo === 1 ? 'agente del inventario sin enlazar' : 'agentes del inventario sin enlazar'}`,
-        detalle: 'Tienen equipos pero no están enlazados a su persona en Correos (Revisor → Inventario sin persona).',
-        puntaje: 60, ir: () => navigate('/correos'),
+        key: `reg-${x.key}`, tipo: 'correos', Icono: Mail, modulo: 'Datos por corregir',
+        titulo: x.titulo, detalle: x.detalle,
+        puntaje: x.tono === 'rojo' ? 80 : 60,
+        ir: () => navigate(esSuperAdmin ? `/correos?revisor=${x.sec}` : '/agentes'),
       });
     }
     const ahora = accionesSeg.filter(a => !a.completado && a.fase === 'ahora');
@@ -165,7 +166,7 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
     const normales = lista.filter(x => !saltados.includes(x.key));
     const alFinal = saltados.map(k => lista.find(x => x.key === k)).filter(Boolean);
     return [...normales, ...alFinal];
-  }, [tareas, alertasCorreo, accionesSeg, saltados, guiaDe, nombreEdificio, navigate, userInfo]);
+  }, [tareas, alertasReg, accionesSeg, saltados, guiaDe, nombreEdificio, navigate, userInfo, esSuperAdmin]);
 
   const focos = pendientes.slice(0, 3);
   const resto = pendientes.slice(3);

@@ -150,6 +150,33 @@ app.get('/api/equipos', async (req, res) => {
   }
 });
 
+// ── Alertas de consistencia del registro ────────────────────────────────
+// Regla: no existe un correo sin un agente, y todo agente está en un
+// edificio real. Lo que no cumple queda como alerta en Hoy, Edificios y
+// Agentes hasta que se corrige (en Correos → Revisor).
+app.get('/api/registro/alertas', async (req, res) => {
+  try {
+    const { rows: sinEd } = await pool.query(
+      `SELECT COALESCE(o.nombre, 'Sin edificio') AS oficina, COUNT(*)::int AS n,
+              COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM correo_cuentas c WHERE c.persona_id = p.id))::int AS con_correo
+         FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id
+        WHERE o.edificio_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)
+        GROUP BY 1 ORDER BY 2 DESC`);
+    const { rows: [{ libres }] } = await pool.query('SELECT COUNT(*)::int AS libres FROM correo_cuentas WHERE persona_id IS NULL');
+    const { rows: eqs } = await pool.query(
+      `SELECT responsable FROM equipos WHERE eliminado_en IS NULL AND persona_id IS NULL AND TRIM(COALESCE(responsable,'')) <> ''`);
+    const { rows: ign } = await pool.query('SELECT clave FROM responsables_ignorados');
+    const ignorados = new Set(ign.map(x => x.clave));
+    const sinRegistro = new Set(eqs.map(e => personasReg.claveResponsable(e.responsable)).filter(k => k && !ignorados.has(k)));
+    res.json({
+      personasSinEdificio: { total: sinEd.reduce((s, x) => s + x.n, 0), conCorreo: sinEd.reduce((s, x) => s + x.con_correo, 0), porOficina: sinEd },
+      correosSinPersona: libres,
+      inventarioSinPersona: sinRegistro.size,
+    });
+  } catch (err) { error500(res, err); }
+});
+
 // ── Agentes (registro único) ─────────────────────────────────────────────
 // GET /api/agentes-registro — todos los agentes con su ID y sus equipos (del
 // edificio activo). Lo usan el formulario de equipo y Tickets para elegir al

@@ -4,10 +4,11 @@ import { getAgentesEdificios } from '../api';
 import EdificioIso from './EdificioIso';
 import EdificioPopup from './EdificioPopup';
 import './Agentes.css';
+import AlertasRegistro from './AlertasRegistro';
 
 // Vista de Agentes: un icono 3D por edificio. Al hacer click se abre su
 // ventana con los pisos y, dentro de cada piso, las mesas y agentes.
-export default function Agentes({ rol, esGlobal, onOpenEquipo, onEditEquipo, onGoToInventario, refresh, showToast }) {
+export default function Agentes({ esSuperAdmin, rol, esGlobal, onOpenEquipo, onEditEquipo, onGoToInventario, refresh, showToast }) {
   const [edificios, setEdificios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -37,6 +38,8 @@ export default function Agentes({ rol, esGlobal, onOpenEquipo, onEditEquipo, onG
           <p className="agentes-sub">Elige un edificio para ver sus pisos, mesas y agentes.</p>
         </div>
       </div>
+
+      <AlertasRegistro esSuperAdmin={esSuperAdmin} refresh={refresh} />
 
       {loading ? (
         <div className="edificios-grid">

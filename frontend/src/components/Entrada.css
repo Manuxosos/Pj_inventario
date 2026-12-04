@@ -63,3 +63,5 @@
   .entrada-grilla, .entrada-cab, .entrada-ed, .entrada-ed.elegido, .entrada-hud span, .entrada-hud i::after { animation: none; }
   .entrada-ed:hover, .entrada-ed:hover .edificio-iso { transform: none; }
 }
+
+.entrada-alertas { position: relative; z-index: 2; width: min(900px, 92vw); margin: 0 auto 12px; }

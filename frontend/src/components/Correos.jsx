@@ -99,7 +99,8 @@ const etiquetaOficina = (o) => `${o.pais ? `${o.pais} · ` : ''}${o.nombre}`;
 export default function Correos({ showToast }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
-  const [vista, setVista] = useState('mapa'); // 'mapa' | 'revisor' | 'clasificacion' | 'tabla' | 'jerarquia' | 'ajustes'
+  const revisorPedido = new URLSearchParams(window.location.search).get('revisor');
+  const [vista, setVista] = useState(revisorPedido ? 'revisor' : 'mapa'); // 'mapa' | 'revisor' | 'clasificacion' | 'tabla' | 'jerarquia' | 'ajustes'
   const primeraVista = useRef(true);
   useEffect(() => {
     if (primeraVista.current) { primeraVista.current = false; return; }
@@ -107,7 +108,13 @@ export default function Correos({ showToast }) {
   }, [vista]);
   const [atencion, setAtencion] = useState(''); // '' | 'sin' | 'falta' | 'revisar'
   const [masFiltros, setMasFiltros] = useState(false);
-  const [revAbierta, setRevAbierta] = useState(null);
+  const [revAbierta, setRevAbierta] = useState(revisorPedido || null);
+  // Si se llegó desde una alerta (?revisor=...), bajar hasta esa sección
+  useEffect(() => {
+    if (!revisorPedido || !datos) return;
+    const t = setTimeout(() => document.getElementById(`rv-${revisorPedido}`)?.scrollIntoView({ block: 'start' }), 900);
+    return () => clearTimeout(t);
+  }, [revisorPedido, datos]);
   const [distintas, setDistintas] = useState(leerDistintas);
   const [procesos, setProcesos] = useState([]);
   const navigate = useNavigate();
