@@ -692,40 +692,25 @@
 .nav-badge { animation: nav-badge-late 2.4s ease-in-out infinite; }
 @keyframes nav-badge-late { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--neon-amber) 40%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
 
-/* ══ Construcción / deconstrucción 3D entre páginas ═════════════════════ */
-/* Solo el área principal participa (la barra lateral queda quieta). El nombre
-   se pone únicamente mientras dura la transición, así no queda un contexto de
-   apilamiento permanente que tape los modales. */
-html:active-view-transition .app-main { view-transition-name: pagina; }
-::view-transition-old(root), ::view-transition-new(root) { animation: none; }
-::view-transition-group(pagina) { animation-duration: .5s; }
-::view-transition-old(pagina) { animation: pagina-desarmar .32s cubic-bezier(.55,0,.75,.2) both; transform-origin: 50% 0; }
-::view-transition-new(pagina) { animation: pagina-armar .5s cubic-bezier(.2,.9,.25,1.05) .14s both; transform-origin: 50% 0; }
-@keyframes pagina-desarmar {
-  to { opacity: 0; transform: perspective(1400px) rotateX(22deg) translateZ(-260px) translateY(-40px); filter: blur(3px); }
-}
-@keyframes pagina-armar {
-  from { opacity: 0; transform: perspective(1400px) rotateX(-16deg) translateZ(-180px) translateY(50px); }
-}
-
-/* Piezas que se arman al entrar: cada bloque de la página cae en su lugar,
-   uno tras otro. "backwards" para que al terminar no quede transform (un
-   transform permanente rompe los modales position:fixed). */
+/* ══ Construcción 3D al entrar ═════════════════════════════════════════ */
+/* El desarme lo hace animacion3d.js antes de navegar. Aquí cada bloque nuevo
+   se levanta girando desde abajo, uno tras otro. "backwards" para que al
+   terminar no quede transform (un transform permanente rompe los modales). */
 .tab-fade > * > *:not(.modal-overlay):not(.edp-overlay):not(.bulk-bar):not(.toast), .pieza-3d {
-  animation: pieza-armar .55s cubic-bezier(.2,.9,.25,1.08) backwards;
-  transform-origin: 50% 0;
+  animation: pieza-armar .36s cubic-bezier(.2,1.2,.4,1) backwards;
+  transform-origin: 50% 100%;
 }
-.tab-fade > * > *:nth-child(2) { animation-delay: .06s; }
-.tab-fade > * > *:nth-child(3) { animation-delay: .12s; }
-.tab-fade > * > *:nth-child(4) { animation-delay: .18s; }
-.tab-fade > * > *:nth-child(5) { animation-delay: .24s; }
-.tab-fade > * > *:nth-child(n+6) { animation-delay: .3s; }
+.tab-fade > * > *:nth-child(2) { animation-delay: .04s; }
+.tab-fade > * > *:nth-child(3) { animation-delay: .08s; }
+.tab-fade > * > *:nth-child(4) { animation-delay: .12s; }
+.tab-fade > * > *:nth-child(5) { animation-delay: .16s; }
+.tab-fade > * > *:nth-child(n+6) { animation-delay: .2s; }
 @keyframes pieza-armar {
-  from { opacity: 0; transform: perspective(900px) rotateX(-55deg) translateY(26px) translateZ(-60px); }
+  from { opacity: 0; transform: perspective(900px) rotateX(-85deg) translateY(30px) translateZ(-80px); }
+  60% { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(pagina), ::view-transition-new(pagina) { animation: none; }
   .tab-fade > * > *, .pieza-3d, .nav-tab.active svg, .nav-badge { animation: none; }
   .nav-tab:hover, .nav-tab:active, .nav-tab:hover svg { transform: none; }
 }

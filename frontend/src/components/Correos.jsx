@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
+import { desarmar } from '../animacion3d';
 import { useNavigate } from 'react-router-dom';
 import {
   Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
@@ -231,11 +232,10 @@ export default function Correos({ showToast }) {
     { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true },
     { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'neutro' },
   ];
-  // Cambiar de vista desarma la actual y arma la nueva (View Transitions)
+  // Cambiar de vista desarma los bloques de la actual y arma la nueva
   const cambiarVista = (v) => {
     if (v === vista) return;
-    if (!document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { setVista(v); return; }
-    document.startViewTransition(() => flushSync(() => setVista(v))).ready.catch(() => {});
+    desarmar(PIEZAS_VISTA).then(cancelar => { setVista(v); requestAnimationFrame(cancelar); });
   };
   const conFiltros = vista !== 'revisor' && vista !== 'ajustes';
   const abrirRevisor = (key) => { setAtencion(''); setVista('revisor'); setRevAbierta(key); };
@@ -796,6 +796,7 @@ function FichaPersona({ p, ctx, onClose }) {
 // ── Revisor: incongruencias con su arreglo a un clic ─────────────────────
 // Reglas fijas (sin IA). Nada se cambia sin que se apriete el botón, y todo
 // queda en el historial.
+const PIEZAS_VISTA = '.correos-atencion, .correos-filtros, .cm-edificio, .cm-area, .cm-ficha, .rv-sec, .correos-ajuste, .correos-tabla-wrap, .table-wrapper, .correos-barra ~ .card';
 const DOMINIOS_PERSONALES = ['gmail.com', 'yopmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'live.com'];
 const DISTINTAS_KEY = 'correos-distintas';
 const leerDistintas = () => { try { return new Set(JSON.parse(localStorage.getItem(DISTINTAS_KEY) || '[]')); } catch { return new Set(); } };

@@ -5,6 +5,7 @@ import Login from './components/Login';
 import { getEquipo, getEdificios, getTareas, setEdificioActivo } from './api';
 import Toast from './components/Toast';
 import { colorAgente } from './agenteColor';
+import { desarmar, PIEZAS_PAGINA } from './animacion3d';
 import './App.css';
 
 // Carga diferida: cada pestaña (y sus dependencias pesadas, como recharts
@@ -187,9 +188,18 @@ export default function App() {
   };
 
   const navClass = ({ isActive }) => `nav-tab ${isActive ? 'active' : ''}`;
-  // Transición 3D entre páginas (View Transitions). Si el navegador no la
-  // tiene, React Router cambia de página normal y solo se ve el armado.
-  const conTransicion = typeof document !== 'undefined' && 'startViewTransition' in document;
+  // Cambio de página en 3D: primero se desarman los bloques de la página
+  // actual y después navega; la nueva se arma sola (CSS .tab-fade).
+  const navegar3D = (e) => {
+    cerrarMenu();
+    const a = e.currentTarget;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    if (a.getAttribute('aria-current') === 'page') return;
+    e.preventDefault();
+    const to = a.getAttribute('href');
+    const state = to === '/inventario' ? { filtros: null } : undefined;
+    desarmar(PIEZAS_PAGINA).then(() => navigate(to, { state }));
+  };
   const cerrarMenu = () => setMenuAbierto(false);
 
   const userBadge = userInfo && (
@@ -216,54 +226,54 @@ export default function App() {
         </Link>
 
         <nav className="sidebar-nav">
-          <NavLink to="/inicio" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+          <NavLink to="/inicio" className={navClass} onClick={navegar3D}>
             <Sun size={16} /> Hoy
           </NavLink>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Atender</span>
-            <NavLink to="/tareas" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+            <NavLink to="/tareas" className={navClass} onClick={navegar3D}>
               <CheckSquare size={16} /> Tareas
               {tareasAbiertas > 0 && <span className="nav-badge" aria-label={`${tareasAbiertas} abiertas`}>{tareasAbiertas}</span>}
             </NavLink>
-            <NavLink to="/tickets" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+            <NavLink to="/tickets" className={navClass} onClick={navegar3D}>
               <Ticket size={16} /> Tickets
             </NavLink>
           </div>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Lo que cuidamos</span>
-            <NavLink to="/agentes" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+            <NavLink to="/agentes" className={navClass} onClick={navegar3D}>
               <Armchair size={16} /> Agentes y edificios
             </NavLink>
-            <NavLink to="/inventario" state={{ filtros: null }} className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+            <NavLink to="/inventario" state={{ filtros: null }} className={navClass} onClick={navegar3D}>
               <ClipboardList size={16} /> Inventario
             </NavLink>
             {esSuperAdmin && (
-              <NavLink to="/correos" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+              <NavLink to="/correos" className={navClass} onClick={navegar3D}>
                 <Mail size={16} /> Correos
               </NavLink>
             )}
-            <NavLink to="/bajas" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+            <NavLink to="/bajas" className={navClass} onClick={navegar3D}>
               <Ban size={16} /> Bajas
             </NavLink>
           </div>
 
           <div className="sidebar-grupo">
             <span className="sidebar-grupo-label">Controlar</span>
-            <NavLink to="/dashboard" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+            <NavLink to="/dashboard" className={navClass} onClick={navegar3D}>
               <LayoutDashboard size={16} /> Dashboard
             </NavLink>
-            <NavLink to="/gastos" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+            <NavLink to="/gastos" className={navClass} onClick={navegar3D}>
               <Wallet size={16} /> Gastos
             </NavLink>
             {esAdmin && (
-              <NavLink to="/seguridad" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+              <NavLink to="/seguridad" className={navClass} onClick={navegar3D}>
                 <ShieldCheck size={16} /> Seguridad
               </NavLink>
             )}
             {esAdmin && (
-              <NavLink to="/usuarios" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+              <NavLink to="/usuarios" className={navClass} onClick={navegar3D}>
                 <Users size={16} /> Usuarios
               </NavLink>
             )}
@@ -272,7 +282,7 @@ export default function App() {
           {esAdmin && (
             <div className="sidebar-grupo">
               <span className="sidebar-grupo-label">Cómo se hace</span>
-              <NavLink to="/procesos" className={navClass} viewTransition={conTransicion} onClick={cerrarMenu}>
+              <NavLink to="/procesos" className={navClass} onClick={navegar3D}>
                 <RouteIcon size={16} /> Procesos
               </NavLink>
             </div>

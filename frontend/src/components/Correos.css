@@ -570,3 +570,12 @@
 .correos-ajustes .pieza-3d:nth-child(4) { animation-delay: .15s; }
 .correos-ajustes .pieza-3d:nth-child(5) { animation-delay: .2s; }
 @media (prefers-reduced-motion: reduce) { .correos-ajuste:hover, .correos-pendientes:hover, .correos-barra .correos-vistas button:hover { transform: none; } }
+
+/* Armado 3D de cada vista: los bloques se levantan uno tras otro */
+.correos-barra ~ *:not(.modal-overlay), .cm-area, .rv-sec { animation: pieza-armar .36s cubic-bezier(.2,1.2,.4,1) backwards; transform-origin: 50% 100%; }
+.cm-area:nth-child(2), .rv-sec:nth-child(2) { animation-delay: .04s; }
+.cm-area:nth-child(3), .rv-sec:nth-child(3) { animation-delay: .08s; }
+.cm-area:nth-child(4), .rv-sec:nth-child(4) { animation-delay: .12s; }
+.cm-area:nth-child(5), .rv-sec:nth-child(5) { animation-delay: .16s; }
+.cm-area:nth-child(n+6) { animation-delay: .2s; }
+@media (prefers-reduced-motion: reduce) { .correos-barra ~ *, .cm-area, .rv-sec { animation: none; } }
