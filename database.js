@@ -11,6 +11,111 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD || '',
 });
 
+// ── Migración de texto libre (v1) a catálogos/relaciones (v2) ──────────────
+// Si la columna vieja ya no existe (instalación nueva, o ya migrada antes),
+// no hace nada. Si existe, traspasa sus valores antes de borrarla, para no
+// perder datos cargados a mano en producción entre la v1 y la v2.
+async function columnaExiste(tabla, columna) {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`,
+    [tabla, columna]
+  );
+  return rows.length > 0;
+}
+
+async function actorIdPorNombre(nombre) {
+  const { rows } = await pool.query(
+    `INSERT INTO seguridad_actores (tipo, nombre) VALUES ('area', $1)
+     ON CONFLICT (tipo, nombre) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id`,
+    [nombre]
+  );
+  return rows[0].id;
+}
+
+// "RRHH + IT" / "Dirección / Legal" -> un actor de área por cada nombre.
+async function migrarResponsableATabla(tabla, columnaId, tablaUnion, columnaUnionId) {
+  if (!(await columnaExiste(tabla, 'responsable'))) return;
+  const { rows } = await pool.query(`SELECT ${columnaId} AS id, responsable FROM ${tabla} WHERE responsable IS NOT NULL AND responsable <> ''`);
+  for (const row of rows) {
+    const nombres = row.responsable.split(/[+/]/).map(s => s.trim()).filter(Boolean);
+    for (const nombre of nombres) {
+      const actorId = await actorIdPorNombre(nombre);
+      await pool.query(
+        `INSERT INTO ${tablaUnion} (${columnaUnionId}, actor_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+        [row.id, actorId]
+      );
+    }
+  }
+  await pool.query(`ALTER TABLE ${tabla} DROP COLUMN responsable`);
+}
+
+async function migrarCategoriaControles() {
+  await pool.query(`ALTER TABLE seguridad_controles ADD COLUMN IF NOT EXISTS categoria_id TEXT REFERENCES seguridad_categorias(id)`);
+  if (await columnaExiste('seguridad_controles', 'categoria')) {
+    // El texto de "categoria" en la v1 ya era el mismo slug que el id del
+    // catálogo (acceso, sesion, infraestructura...), así que el valor se
+    // traspasa tal cual, sin transformarlo.
+    await pool.query(`UPDATE seguridad_controles SET categoria_id = categoria WHERE categoria_id IS NULL`);
+    await pool.query(`ALTER TABLE seguridad_controles DROP COLUMN categoria`);
+  }
+  await pool.query(`ALTER TABLE seguridad_controles ALTER COLUMN categoria_id SET NOT NULL`);
+}
+
+async function migrarDuenoActivos() {
+  if (!(await columnaExiste('seguridad_activos', 'dueno'))) return;
+  const { rows } = await pool.query(`SELECT id, dueno FROM seguridad_activos WHERE dueno IS NOT NULL AND dueno <> ''`);
+  for (const row of rows) {
+    // "IT (super_admin)" -> dueño "IT", nota "super_admin" (el paréntesis es
+    // una aclaración, no parte del nombre del área).
+    const m = row.dueno.match(/^(.*?)\s*\((.+)\)\s*$/);
+    const nombre = m ? m[1].trim() : row.dueno.trim();
+    const nota = m ? m[2].trim() : '';
+    const actorId = await actorIdPorNombre(nombre);
+    await pool.query(`UPDATE seguridad_activos SET dueno_actor_id = $2, dueno_nota = $3 WHERE id = $1`, [row.id, actorId, nota]);
+  }
+  await pool.query(`ALTER TABLE seguridad_activos DROP COLUMN dueno`);
+}
+
+async function migrarAccionesReferencia() {
+  const tieneReferencia = await columnaExiste('seguridad_acciones', 'referencia');
+  const tieneResponsable = await columnaExiste('seguridad_acciones', 'responsable');
+  if (tieneReferencia) {
+    const { rows } = await pool.query(`SELECT id, referencia FROM seguridad_acciones WHERE referencia IS NOT NULL AND referencia <> ''`);
+    for (const row of rows) {
+      const rIdsTodos = row.referencia.match(/R-\d+/g) || [];
+      const cIdsTodos = row.referencia.match(/C-\d+/g) || [];
+      const rIds = [];
+      for (const rid of rIdsTodos) {
+        const existe = await pool.query(`SELECT 1 FROM seguridad_riesgos WHERE id = $1`, [rid]);
+        if (existe.rows.length) rIds.push(rid);
+      }
+      const cIds = [];
+      for (const cid of cIdsTodos) {
+        const existe = await pool.query(`SELECT 1 FROM seguridad_controles WHERE id = $1`, [cid]);
+        if (existe.rows.length) cIds.push(cid);
+      }
+      for (const rid of rIds) {
+        await pool.query(`INSERT INTO seguridad_acciones_riesgos (accion_id, riesgo_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [row.id, rid]);
+      }
+      for (const cid of cIds) {
+        await pool.query(`INSERT INTO seguridad_acciones_controles (accion_id, control_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [row.id, cid]);
+      }
+      // Lo que no se pudo enlazar a un riesgo/control real (id inexistente, o
+      // texto sin ese formato) se conserva como nota, en vez de perderse.
+      const idsReconocidos = [...rIdsTodos, ...cIdsTodos];
+      const noEnlazados = idsReconocidos.filter(id => !rIds.includes(id) && !cIds.includes(id));
+      const notaReferencia = (!idsReconocidos.length)
+        ? row.referencia.replace(/`/g, '').trim()
+        : (noEnlazados.length ? `Referencia original (no encontrada): ${row.referencia}` : '');
+      if (notaReferencia) await pool.query(`UPDATE seguridad_acciones SET nota_referencia = $2 WHERE id = $1`, [row.id, notaReferencia]);
+    }
+    await pool.query(`ALTER TABLE seguridad_acciones DROP COLUMN referencia`);
+  }
+  if (tieneResponsable) {
+    await migrarResponsableATabla('seguridad_acciones', 'id', 'seguridad_acciones_actores', 'accion_id');
+  }
+}
+
 async function initSchema() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS equipos (
@@ -529,8 +634,7 @@ async function initSchema() {
       updated_at  TIMESTAMPTZ DEFAULT NOW()
     )
   `);
-  await pool.query(`ALTER TABLE seguridad_riesgos DROP COLUMN IF EXISTS responsable`);
-
+  await pool.query(`ALTER TABLE seguridad_riesgos ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS seguridad_controles (
       id                 TEXT PRIMARY KEY,
@@ -559,8 +663,9 @@ async function initSchema() {
       updated_at     TIMESTAMPTZ DEFAULT NOW()
     )
   `);
-  await pool.query(`ALTER TABLE seguridad_activos DROP COLUMN IF EXISTS dueno`);
   await pool.query(`ALTER TABLE seguridad_activos ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE seguridad_activos ADD COLUMN IF NOT EXISTS dueno_actor_id INTEGER REFERENCES seguridad_actores(id)`);
+  await pool.query(`ALTER TABLE seguridad_activos ADD COLUMN IF NOT EXISTS dueno_nota TEXT NOT NULL DEFAULT ''`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS seguridad_acciones (
@@ -573,8 +678,6 @@ async function initSchema() {
       edificio_id    INTEGER REFERENCES edificios(id) ON DELETE SET NULL
     )
   `);
-  await pool.query(`ALTER TABLE seguridad_acciones DROP COLUMN IF EXISTS referencia`);
-  await pool.query(`ALTER TABLE seguridad_acciones DROP COLUMN IF EXISTS responsable`);
   await pool.query(`ALTER TABLE seguridad_acciones ADD COLUMN IF NOT EXISTS nota_referencia TEXT NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE seguridad_acciones ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL`);
 
@@ -649,6 +752,16 @@ async function initSchema() {
     );
     actorIdMap[a.id] = rows[0].id;
   }
+
+  // Migración de datos de la v1 (texto libre) a la v2 (catálogos y
+  // relaciones), solo si las columnas viejas todavía existen — en una
+  // instalación nueva no hacen nada. Va después de sincronizar catálogos
+  // (categoria_id referencia seguridad_categorias) y antes de la semilla,
+  // para no pisar datos reales que ya estuvieran cargados en producción.
+  await migrarResponsableATabla('seguridad_riesgos', 'id', 'seguridad_riesgos_actores', 'riesgo_id');
+  await migrarCategoriaControles();
+  await migrarDuenoActivos();
+  await migrarAccionesReferencia();
 
   // Semilla de riesgos/controles/activos/acciones/procedimientos, una sola
   // vez (si seguridad_riesgos está vacío). Viene de seed_seguridad_v2.json,
