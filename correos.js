@@ -451,6 +451,9 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     try {
       const err = validarPersona(req.body, false);
       if (err) return res.status(400).json({ error: err });
+      if (req.body.oficina_id && !(await pool.query('SELECT 1 FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [parseInt(req.body.oficina_id)])).rowCount) {
+        return res.status(400).json({ error: 'Elige un edificio del sistema.' });
+      }
       const { rows: [{ max }] } = await pool.query('SELECT COALESCE(MAX(orden), 0) AS max FROM correo_personas');
       const { rows: [p] } = await pool.query(
         `INSERT INTO correo_personas (orden, nombre, area, equipo, jerarquia, nota, oficina_id, piso) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
@@ -482,6 +485,10 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       let n = campos.length;
       if (req.body.oficina_id !== undefined) {
         const of = req.body.oficina_id === '' || req.body.oficina_id == null ? null : parseInt(req.body.oficina_id);
+        // Solo edificios del sistema: los edificios son el nivel macro de todo
+        if (of != null && !(await pool.query('SELECT 1 FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [of])).rowCount) {
+          return res.status(400).json({ error: 'Elige un edificio del sistema (las oficinas sueltas ya no se usan).' });
+        }
         if (of !== old.oficina_id) {
           await pool.query('UPDATE correo_personas SET oficina_id = $1, updated_at = NOW() WHERE id = $2', [of, old.id]);
           await registrar(pool, req, { persona_id: old.id, persona_nombre: old.nombre, campo: 'oficina_id',

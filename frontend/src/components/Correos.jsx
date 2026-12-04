@@ -585,7 +585,11 @@ function UbicacionPersona({ p, ctx }) {
       <select className={`form-input ${!p.oficina_id ? 'correos-vacio' : ''}`} value={p.oficina_id ?? ''}
         onChange={e => guardar(editarPersonaCorreo(p.id, { oficina_id: e.target.value }))} aria-label="Edificio">
         <option value="">— edificio —</option>
-        {datos.oficinas.map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
+        {/* Solo edificios del sistema (los macro). Una oficina suelta de antes
+            solo aparece si la persona todavía está en ella, para sacarla. */}
+        {datos.oficinas.filter(o => o.edificio_id || o.id === p.oficina_id).map(o => (
+          <option key={o.id} value={o.id} disabled={!o.edificio_id}>{etiquetaOficina(o)}{o.edificio_id ? '' : ' (no es un edificio del sistema)'}</option>
+        ))}
       </select>
       <input className={`form-input ${!p.piso ? 'correos-vacio' : ''}`} key={p.piso} defaultValue={p.piso} list={idLista} placeholder="Piso"
         onBlur={e => e.target.value.trim().toUpperCase() !== p.piso && guardar(editarPersonaCorreo(p.id, { piso: e.target.value }))}
@@ -876,7 +880,8 @@ function calcularRevision(datos, distintas) {
   const duplicados = gruposDuplicados(personas).filter(g => !distintas.has(g.clave));
   const dominiosSinAdmin = datos.servicios.filter(s => (s.proveedor === 'Zoho' || s.proveedor === 'Google Workspace') && !s.zoho_cuenta_id);
   const correosRaros = personas.flatMap(p => p.cuentas.map(c => ({ c, p, motivo: problemaCorreo(c.direccion) }))).filter(x => x.motivo);
-  const sinUbicacion = personas.filter(p => !p.agente && (!p.oficina_id || !p.piso));
+  const esEdificio = new Set(datos.oficinas.filter(o => o.edificio_id).map(o => o.id));
+  const sinUbicacion = personas.filter(p => !p.agente && (!p.oficina_id || !p.piso || !esEdificio.has(p.oficina_id)));
   const sinEnlazar = datos.sinEnlazar || [];
   return { sinEnlazar, sinClave, duplicados, dominiosSinAdmin, correosRaros, sinUbicacion };
 }
@@ -887,7 +892,7 @@ const SECCIONES_REVISOR = [
   { key: 'duplicados',       titulo: 'Posibles personas duplicadas', ayuda: 'Mismo nombre o mismo usuario de correo. Elige con cuál quedarte y los correos de las otras pasan a ella.', Icono: Users },
   { key: 'dominiosSinAdmin', titulo: 'Dominios sin cuenta admin',    ayuda: 'Asígnalos a su cuenta admin de Zoho o Google, o agrúpalos en una temporal.', Icono: AtSign },
   { key: 'correosRaros',     titulo: 'Correos para revisar',         ayuda: 'Tildes, espacios o correos personales (gmail, yopmail…). Corrige la dirección aquí mismo.', Icono: AlertTriangle },
-  { key: 'sinUbicacion',     titulo: 'Personas sin edificio o piso', ayuda: 'Solo las que no vienen de Agentes (esas se ubican solas).', Icono: Building2 },
+  { key: 'sinUbicacion',     titulo: 'Personas sin edificio o piso', ayuda: 'Sin edificio, sin piso o en una oficina que no es un edificio del sistema (ej. "PY" cuando hay dos edificios en PY). Las que tienen equipos se ubican solas.', Icono: Building2 },
 ];
 
 function VistaRevisor({ revision, ctx, abierta, setAbierta, onDistintas }) {
@@ -1977,7 +1982,7 @@ function PanelPedido({ datos, areas, ctx, onClose }) {
         <h4 className="correos-form-ancho correos-form-seccion"><User size={14} /> Persona</h4>
         <label>Nombre<input className="form-input" required value={p.nombre} onChange={e => setP({ ...p, nombre: e.target.value })} autoFocus /></label>
         <label>Edificio<select className="form-input" value={p.oficina_id} onChange={e => setP({ ...p, oficina_id: e.target.value, piso: '', servicio_id: '' })}>
-          <option value="">— elegir —</option>{datos.oficinas.map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
+          <option value="">— elegir —</option>{datos.oficinas.filter(o => o.edificio_id).map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
         </select></label>
         <label>Piso<input className="form-input" list="pedido-pisos" value={p.piso} onChange={e => setP({ ...p, piso: e.target.value })} placeholder="Ej: PISO 4" /></label>
         <datalist id="pedido-pisos">{(oficina?.pisos || []).map(x => <option key={x} value={x} />)}</datalist>
