@@ -194,7 +194,10 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     const agentes = new Map();
     for (const e of rows) {
       const k = normAgente(e.responsable);
-      if (!agentes.has(k)) agentes.set(k, { edificio_id: e.edificio_id, edificio: e.edificio, pisos: new Map(), equipos: 0 });
+      if (!agentes.has(k)) {
+        const nombre = tituloNombre(String(e.responsable).split('/')[0]).replace(/\s+(TL|Agente|Head)(\s+\d+)?$/i, '').trim();
+        agentes.set(k, { nombre, edificio_id: e.edificio_id, edificio: e.edificio, pisos: new Map(), equipos: 0 });
+      }
       const a = agentes.get(k);
       a.equipos++;
       if (e.piso && e.piso !== 'BODEGA') a.pisos.set(e.piso, (a.pisos.get(e.piso) || 0) + 1);
@@ -216,23 +219,43 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
 
   // Si una persona coincide con un agente del inventario, su edificio y piso
   // salen de Agentes. Solo escribe cuando algo cambió, y lo deja en el historial.
+  // Devuelve lo que corrigió en esta pasada, para avisarlo en la vista (antes
+  // quedaba solo en el historial, sin que nadie lo notara).
   async function alinearConAgentes(db, agentes) {
     const { rows: ofs } = await db.query('SELECT id, nombre, edificio_id FROM correo_oficinas WHERE edificio_id IS NOT NULL');
     const oficinaDeEdificio = new Map(ofs.map(o => [o.edificio_id, o]));
     const { rows: personas } = await db.query('SELECT id, nombre, oficina_id, piso FROM correo_personas');
+    const realineados = [];
     for (const p of personas) {
       const a = agentes.get(normAgente(p.nombre));
       const of = a && oficinaDeEdificio.get(a.edificio_id);
       if (!of) continue;
       const piso = a.piso || p.piso;
       if (of.id === p.oficina_id && piso === p.piso) continue;
+      const anterior = p.oficina_id ? `${(await etiqueta(db, 'oficina_id', p.oficina_id))}${p.piso ? ` · ${p.piso}` : ''}` : 'Sin edificio';
+      const nuevo = `${of.nombre}${piso ? ` · ${piso}` : ''}`;
       await db.query('UPDATE correo_personas SET oficina_id = $1, piso = $2, updated_at = NOW() WHERE id = $3', [of.id, piso, p.id]);
       await db.query(
         `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_nombre, campo, valor_ant, valor_nuevo)
          VALUES ($1,$2,'Sincronización con Agentes','agente',$3,$4)`,
-        [p.id, p.nombre, p.oficina_id ? `${(await etiqueta(db, 'oficina_id', p.oficina_id))}${p.piso ? ` · ${p.piso}` : ''}` : 'Sin edificio',
-         `${of.nombre}${piso ? ` · ${piso}` : ''} (según Agentes)`]);
+        [p.id, p.nombre, anterior, `${nuevo} (según Agentes)`]);
+      realineados.push({ nombre: p.nombre, anterior, nuevo });
     }
+    return realineados;
+  }
+
+  // Agentes reales (con equipo asignado en Inventario, fuera de BODEGA) para
+  // los que ninguna persona de Correos coincide por nombre: probablemente
+  // tienen equipo pero no se les dio de alta el correo todavía.
+  async function agentesSinCorreo(db, agentes) {
+    const { rows: personas } = await db.query('SELECT nombre FROM correo_personas');
+    const nombres = new Set(personas.map(p => normAgente(p.nombre)));
+    const out = [];
+    for (const [k, a] of agentes) {
+      if (!a.piso || nombres.has(k)) continue;
+      out.push({ nombre: a.nombre || k, edificio: a.edificio, piso: a.piso, equipos: a.equipos });
+    }
+    return out.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
   }
 
   // GET /api/correos — todo lo que necesita la vista en una llamada
@@ -240,9 +263,10 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     try {
       await asegurarEdificios(pool);
       const agentes = await agentesInventario(pool);
-      await alinearConAgentes(pool, agentes);
+      const realineados = await alinearConAgentes(pool, agentes);
+      const sinCorreo = await agentesSinCorreo(pool, agentes);
       const [{ rows: personas }, { rows: cuentas }, { rows: oficinas }, { rows: servicios }, { rows: reglasRows },
-             { rows: equiposOf }, { rows: servEq }, { rows: zohoRows }] = await Promise.all([
+             { rows: equiposOf }, { rows: servEq }, { rows: zohoRows }, { rows: clientesRows }] = await Promise.all([
         pool.query('SELECT * FROM correo_personas ORDER BY orden, id'),
         pool.query(`SELECT id, persona_id, servicio_id, direccion, estado, rol_servicio, ultimo_acceso, notas,
                            zuid IS NOT NULL AS en_zoho, (clave_cifrada IS NOT NULL) AS tiene_clave, clave_actualizada, updated_at
@@ -257,6 +281,9 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         pool.query('SELECT * FROM correo_equipos ORDER BY piso, area'),
         pool.query('SELECT servicio_id, equipo_id FROM correo_servicio_equipos'),
         pool.query('SELECT * FROM correo_zoho_cuentas ORDER BY nombre'),
+        pool.query(`SELECT c.id, c.nombre, c.notas,
+                           (SELECT COUNT(*)::int FROM correo_zoho_cuentas z WHERE z.cliente_id = c.id) AS cuentas
+                    FROM correo_clientes c ORDER BY c.nombre`),
       ]);
       // Reglas: proveedores permitidos por jerarquía (vacío = cualquiera)
       const reglas = Object.fromEntries(JERARQUIAS.map(j => [j, reglasRows.find(x => x.jerarquia === j)?.proveedores || []]));
@@ -292,7 +319,13 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         })),
         servicios: servicios.map(sv => ({ ...sv, equipo_ids: servEq.filter(x => x.servicio_id === sv.id).map(x => x.equipo_id) })),
         zoho: { cuentas: zohoRows.map(zohoPublica), dcs: Object.fromEntries(Object.entries(zoho.DCS).map(([k, v]) => [k, v.nombre])), scopes: zoho.SCOPES },
+        clientes: clientesRows,
         reglas, jerarquias: JERARQUIAS, estados: ESTADOS, proveedores: PROVEEDORES,
+        // Incongruencias entre Agentes (Inventario) y Correos: agentes reales
+        // sin cuenta de correo, y lo que se acaba de realinear en esta pasada
+        // (edificio/piso que no coincidían). Lo que ya coincide no aparece acá;
+        // "sin equipo en Inventario" se deduce en el frontend de personas[].agente.
+        alertasAgentes: { sinCorreo, realineados },
       });
     } catch (err) { error500(res, err); }
   });
@@ -638,6 +671,13 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     return { nombre: String(b.nombre || '').trim() || proveedor, dominio, proveedor, pais: String(b.pais || '').trim(),
              zoho_cuenta_id, notas: String(b.notas || '').trim() };
   }, ['nombre', 'dominio', 'proveedor', 'pais', 'zoho_cuenta_id', 'notas']);
+  // Clientes: las empresas a las que OfficeTech les presta servicio. Cada
+  // cuenta Zoho (y por ende sus dominios) pertenece, o no, a un cliente.
+  catalogo('clientes', (b) => {
+    const nombre = String(b.nombre || '').trim();
+    if (!nombre) return 'El nombre del cliente es obligatorio';
+    return { nombre, notas: String(b.notas || '').trim() };
+  }, ['nombre', 'notas']);
 
   // Qué equipos (oficina + área) usan un dominio
   r.put('/servicios/:id/equipos', async (req, res) => {
@@ -669,15 +709,16 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   function zohoPublica(c) {
     return {
       id: c.id, nombre: c.nombre, dc: c.dc, zoid: c.zoid, client_id: c.client_id, notas: c.notas, ultimo_sync: c.ultimo_sync,
-      tiene_secret: !!c.client_secret_enc, conectada: zoho.configurada(c),
+      cliente_id: c.cliente_id, tiene_secret: !!c.client_secret_enc, conectada: zoho.configurada(c),
     };
   }
   async function guardarZoho(b, id) {
     const c = { nombre: String(b.nombre || '').trim(), dc: zoho.DCS[b.dc] ? b.dc : 'com', zoid: String(b.zoid || '').trim() || null,
-                client_id: String(b.client_id || '').trim() || null, notas: String(b.notas || '').trim() };
+                client_id: String(b.client_id || '').trim() || null, notas: String(b.notas || '').trim(),
+                cliente_id: b.cliente_id === '' || b.cliente_id == null ? null : parseInt(b.cliente_id) };
     if (!c.nombre) throw Object.assign(new Error('nombre'), { status: 400, msg: 'El nombre es obligatorio' });
-    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5 WHERE id=$6', [c.nombre, c.dc, c.zoid, c.client_id, c.notas, id]);
-    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas) VALUES ($1,$2,$3,$4,$5) RETURNING id', [c.nombre, c.dc, c.zoid, c.client_id, c.notas])).rows[0].id;
+    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5, cliente_id=$6 WHERE id=$7', [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.cliente_id, id]);
+    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas, cliente_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.cliente_id])).rows[0].id;
     if (String(b.client_secret || '').trim()) await pool.query('UPDATE correo_zoho_cuentas SET client_secret_enc=$1 WHERE id=$2', [cifrar(String(b.client_secret).trim()), id]);
     zoho.olvidarToken(id);
     return id;
@@ -686,6 +727,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   const errorZoho = (res, err) => {
     if (err.status) return res.status(err.status).json({ error: err.msg });
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe una cuenta Zoho con ese nombre' });
+    if (err.code === '23503') return res.status(400).json({ error: 'El cliente ya no existe. Recarga la página.' });
     if (/^Zoho/.test(err.message || '')) return res.status(502).json({ error: err.message });
     if (err.cause || err.name === 'TypeError') return res.status(502).json({ error: 'No se pudo conectar con Zoho. Revisa la conexión a internet del servidor.' });
     return error500(res, err);

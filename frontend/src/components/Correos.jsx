@@ -4,14 +4,14 @@ import {
   Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
   Sparkles, Trash2, KeyRound, Eye, X, Network, Table2, Crown, UserCog, User, Link2, Globe, ShieldCheck,
   CircleDashed, Send, MailCheck, CheckCircle2, PauseCircle, Ban, Inbox,
-  PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, ChevronDown, LayoutGrid,
+  PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, ChevronDown, LayoutGrid, Briefcase,
 } from 'lucide-react';
 import {
   getCorreos, crearPersonaCorreo, editarPersonaCorreo, borrarPersonaCorreo, crearCuentaCorreo,
   editarCuentaCorreo, borrarCuentaCorreo, guardarClaveCorreo, verClaveCorreo, crearCatalogoCorreo,
   editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
   guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
-  crearZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho,
+  crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho,
 } from '../api';
 import EdificioIso from './EdificioIso';
 import './Agentes.css';
@@ -95,10 +95,15 @@ export default function Correos({ showToast }) {
   const [vista, setVista] = useState('edificios'); // 'edificios' | 'tabla' | 'jerarquia'
   const [panel, setPanel] = useState(null);    // 'catalogos' | 'persona' | 'importar' | {historial: persona|null}
   const [avisoAbierto, setAvisoAbierto] = useState(false);
+  const [avisoAgentesAbierto, setAvisoAgentesAbierto] = useState(false);
   const [f, setF] = useState({ q: '', pais: '', oficina: '', piso: '', area: '', jerarquia: '', proveedor: '', estado: '', pendientes: false, fueraDeRegla: false });
 
-  const cargar = () => getCorreos().then(d => { setDatos(d); setError(''); })
-    .catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
+  const cargar = () => getCorreos().then(d => {
+    setDatos(d);
+    setError('');
+    const n = d.alertasAgentes?.realineados?.length || 0;
+    if (n > 0) toast(`Se corrigió el edificio/piso de ${n} ${n === 1 ? 'persona' : 'personas'} para que coincida con Agentes`);
+  }).catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
   useEffect(() => { cargar(); }, []);
 
   const toast = (m, t) => showToast?.(m, t);
@@ -170,6 +175,12 @@ export default function Correos({ showToast }) {
 
   const usoDominio = proyectosPorDominio(datos);
   const compartidos = datos.servicios.filter(sv => usoDominio.get(sv.id).length > 1);
+  // Incongruencias con Agentes (Inventario): gente con equipo pero sin correo,
+  // y al revés, agentes sin ningún equipo con ese nombre en Inventario.
+  const agentesSinCorreo = datos.alertasAgentes?.sinCorreo || [];
+  const sinEquipoInventario = personas.filter(p => p.jerarquia === 'Agente' && !p.agente);
+  const incongruenciasAgentes = agentesSinCorreo.length + sinEquipoInventario.length;
+  const abrirAvisoAgentes = () => { setAvisoAgentesAbierto(true); document.getElementById('correos-agentes')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   const stats = [
     { n: personas.length, label: 'Personas', Icon: Users },
     { n: datos.oficinas.length, label: 'Edificios', Icon: Building2 },
@@ -181,6 +192,8 @@ export default function Correos({ showToast }) {
     { n: mesasSinTL.size, label: 'Mesas sin TL', Icon: Users, alerta: true },
     { n: compartidos.length, label: 'Dominios compartidos', Icon: Link2, alerta: true,
       accion: compartidos.length ? () => { setAvisoAbierto(true); document.getElementById('correos-compartidos')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } : undefined },
+    { n: incongruenciasAgentes, label: 'No coincide con Agentes', Icon: AlertTriangle, alerta: true,
+      accion: incongruenciasAgentes ? abrirAvisoAgentes : undefined },
     { n: datos.libres.length, label: 'Buzones libres', Icon: Mail },
     { n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') },
   ];
@@ -251,6 +264,43 @@ export default function Correos({ showToast }) {
               </li>
             ))}
           </ul>
+        </details>
+      )}
+
+      {incongruenciasAgentes > 0 && (
+        <details id="correos-agentes" className="correos-compartidos card" open={avisoAgentesAbierto} onToggle={e => setAvisoAgentesAbierto(e.currentTarget.open)}>
+          <summary>
+            <AlertTriangle size={15} />
+            <b>{incongruenciasAgentes === 1 ? '1 incongruencia' : `${incongruenciasAgentes} incongruencias`} entre Agentes y Correos</b>
+            <span>El edificio y piso de quien coincide por nombre ya se corrige solo; esto es lo que no se pudo resolver.</span>
+          </summary>
+          {agentesSinCorreo.length > 0 && (
+            <>
+              <p className="correos-agentes-subtitulo">Tienen equipo asignado en Inventario pero ninguna cuenta de correo:</p>
+              <ul>
+                {agentesSinCorreo.map(a => (
+                  <li key={a.nombre}>
+                    <span>{a.nombre}</span>
+                    <span className="correos-compartidos-proy"><span className="chip-grupo">{a.edificio}{a.piso && ` · ${a.piso}`}</span></span>
+                    <small>{a.equipos} {a.equipos === 1 ? 'equipo' : 'equipos'}</small>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {sinEquipoInventario.length > 0 && (
+            <>
+              <p className="correos-agentes-subtitulo">Son "Agente" en Correos pero ningún equipo en Inventario tiene ese nombre como responsable (puede ser un nombre distinto o que todavía no se le asigne equipo):</p>
+              <ul>
+                {sinEquipoInventario.map(p => (
+                  <li key={p.id}>
+                    <span>{p.nombre}</span>
+                    <span className="correos-compartidos-proy"><span className="chip-grupo">{oficinaDe(p).nombre}{p.piso && ` · ${p.piso}`}</span></span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </details>
       )}
 
@@ -1118,7 +1168,9 @@ function DominioCatalogo({ sv, datos, ctx }) {
 // Self Client, prueba de conexión y sincronización con vista previa.
 function PanelZoho({ datos, ctx, onClose }) {
   const { cuentas } = datos.zoho;
-  const [nueva, setNueva] = useState({ nombre: '', dc: 'com', client_id: '', client_secret: '' });
+  const clientes = datos.clientes || [];
+  const [nueva, setNueva] = useState({ nombre: '', dc: 'com', client_id: '', client_secret: '', cliente_id: '' });
+  const [nuevoCliente, setNuevoCliente] = useState('');
   const [codigos, setCodigos] = useState({});
   const [previa, setPrevia] = useState(null);   // { id, r }
   const [trabajando, setTrabajando] = useState(null);
@@ -1128,6 +1180,15 @@ function PanelZoho({ datos, ctx, onClose }) {
     catch (e) { ctx.toast(errorDe(e, 'Zoho no respondió'), 'error'); }
     finally { setTrabajando(null); }
   };
+  // Cambiar el cliente de una cuenta ya existente, sin tocar sus otros campos
+  // (sobre todo el zoid y el client_id, que no vienen en este formulario).
+  const cambiarCliente = (z, cliente_id) => ctx.guardar(
+    editarZohoCuenta(z.id, { nombre: z.nombre, dc: z.dc, zoid: z.zoid, client_id: z.client_id, notas: z.notas, cliente_id }),
+    'Cliente actualizado');
+  const gruposClientes = [
+    ...clientes.map(c => ({ cliente: c, cuentas: cuentas.filter(z => z.cliente_id === c.id) })),
+    { cliente: null, cuentas: cuentas.filter(z => z.cliente_id == null) },
+  ].filter(g => g.cliente || g.cuentas.length);
   return (
     <Modal titulo="Conexión con Zoho Mail" onClose={onClose} ancho={860}>
       <div className="correos-zoho-panel">
@@ -1143,14 +1204,44 @@ function PanelZoho({ datos, ctx, onClose }) {
           <p className="correos-ayuda">Los secretos quedan cifrados en el servidor y nunca se muestran de vuelta.</p>
         </details>
 
-        <ul className="correos-cat-lista">
-          {cuentas.map(z => (
+        <details className="correos-zoho-pasos">
+          <summary><Briefcase size={14} /> Clientes ({clientes.length})</summary>
+          <p className="correos-ayuda">OfficeTech presta servicio a varias empresas: cada cuenta Zoho (y sus dominios) pertenece, o no, a un cliente. Agrúpalas abajo asignando el cliente de cada cuenta.</p>
+          <ul className="correos-cat-lista">
+            {clientes.map(c => (
+              <li key={c.id} className="correos-cat-fila">
+                <span><b>{c.nombre}</b><small> · {c.cuentas} {c.cuentas === 1 ? 'cuenta Zoho' : 'cuentas Zoho'}</small></span>
+                <BotonBorrar titulo={`Quitar cliente ${c.nombre}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('clientes', c.id), 'Cliente quitado')} />
+              </li>
+            ))}
+            {clientes.length === 0 && <li className="correos-ayuda">Todavía no hay clientes.</li>}
+          </ul>
+          <form className="correos-cat-form" onSubmit={async e => {
+            e.preventDefault();
+            await ctx.guardar(crearCatalogoCorreo('clientes', { nombre: nuevoCliente }), 'Cliente agregado');
+            setNuevoCliente('');
+          }}>
+            <input className="form-input" placeholder="Nombre del cliente" value={nuevoCliente} onChange={e => setNuevoCliente(e.target.value)} aria-label="Nombre del cliente" required />
+            <button className="btn btn-secondary btn-sm" type="submit"><Plus size={13} /> Agregar cliente</button>
+          </form>
+        </details>
+
+        {gruposClientes.map(({ cliente, cuentas: cuentasGrupo }) => (
+        <div key={cliente?.id ?? 'sin'} className="correos-zoho-grupo">
+          <h4 className="correos-zoho-grupo-titulo"><Briefcase size={13} /> {cliente?.nombre || 'Sin cliente (uso interno)'}</h4>
+          <ul className="correos-cat-lista">
+          {cuentasGrupo.map(z => (
             <li key={z.id} className="correos-cat-oficina">
               <div className="correos-cat-fila">
                 <span>
                   <b>{z.nombre}</b><small> · {datos.zoho.dcs[z.dc] || z.dc}{z.zoid && ` · ZOID ${z.zoid}`}</small>
                   <span className={`correos-zoho-chip ${z.conectada ? '' : 'correos-zoho-no'}`}>{z.conectada ? <><PlugZap size={11} /> Conectada</> : 'Sin conectar'}</span>
                 </span>
+                <select className="form-input" value={z.cliente_id ?? ''} aria-label={`Cliente de ${z.nombre}`}
+                  onChange={e => cambiarCliente(z, e.target.value === '' ? null : e.target.value)}>
+                  <option value="">Sin cliente</option>
+                  {clientes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
                 <small>{z.ultimo_sync ? `Última sincronización: ${new Date(z.ultimo_sync).toLocaleString('es-CL')}` : 'Nunca sincronizada'}</small>
                 <BotonBorrar titulo={`Quitar ${z.nombre}`} onConfirm={() => ctx.guardar(borrarZohoCuenta(z.id), 'Cuenta Zoho quitada')} />
               </div>
@@ -1195,17 +1286,23 @@ function PanelZoho({ datos, ctx, onClose }) {
               )}
             </li>
           ))}
-          {cuentas.length === 0 && <li className="correos-ayuda">Todavía no hay cuentas Zoho.</li>}
-        </ul>
+          </ul>
+        </div>
+        ))}
+        {cuentas.length === 0 && <p className="correos-ayuda">Todavía no hay cuentas Zoho.</p>}
 
         <form className="correos-cat-form" onSubmit={async e => {
           e.preventDefault();
           await correr('nueva', () => crearZohoCuenta(nueva), 'Cuenta Zoho agregada. Ahora pega el código en "Conectar".');
-          setNueva({ nombre: '', dc: nueva.dc, client_id: '', client_secret: '' });
+          setNueva({ nombre: '', dc: nueva.dc, client_id: '', client_secret: '', cliente_id: nueva.cliente_id });
         }}>
           <input className="form-input" placeholder="Nombre (ej: Zoho Ecuador)" value={nueva.nombre} onChange={e => setNueva({ ...nueva, nombre: e.target.value })} aria-label="Nombre de la cuenta Zoho" required />
           <select className="form-input" value={nueva.dc} onChange={e => setNueva({ ...nueva, dc: e.target.value })} aria-label="Data center">
             {Object.entries(datos.zoho.dcs).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <select className="form-input" value={nueva.cliente_id} onChange={e => setNueva({ ...nueva, cliente_id: e.target.value })} aria-label="Cliente de la nueva cuenta">
+            <option value="">Sin cliente</option>
+            {clientes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
           </select>
           <input className="form-input mono" placeholder="Client ID" value={nueva.client_id} onChange={e => setNueva({ ...nueva, client_id: e.target.value })} aria-label="Client ID" required spellCheck="false" autoComplete="off" />
           <input className="form-input mono" type="password" placeholder="Client Secret" value={nueva.client_secret} onChange={e => setNueva({ ...nueva, client_secret: e.target.value })} aria-label="Client Secret" required autoComplete="new-password" />
@@ -1219,7 +1316,21 @@ function PanelZoho({ datos, ctx, onClose }) {
 function PanelCatalogos({ datos, ctx, onClose }) {
   const [of, setOf] = useState({ nombre: '', pais: '', ubicacion: '', edificio_id: '' });
   const [sv, setSv] = useState({ proveedor: 'Zoho', dominio: '', pais: '' });
+  const [cuentaFiltro, setCuentaFiltro] = useState('todas');
   const paises = [...new Set([...datos.oficinas.map(o => o.pais), ...datos.servicios.map(s => s.pais)].filter(Boolean))].sort();
+  // Cuántos dominios tiene cada cuenta Zoho, para que el selector muestre de
+  // un vistazo dónde está cargado cada cosa antes de entrar a verla.
+  const porCuenta = new Map();
+  let sinCuenta = 0;
+  for (const s of datos.servicios) {
+    if (s.zoho_cuenta_id) porCuenta.set(s.zoho_cuenta_id, (porCuenta.get(s.zoho_cuenta_id) || 0) + 1);
+    else sinCuenta++;
+  }
+  const serviciosFiltrados = datos.servicios.filter(s => {
+    if (cuentaFiltro === 'todas') return true;
+    if (cuentaFiltro === 'sin') return !s.zoho_cuenta_id;
+    return String(s.zoho_cuenta_id) === cuentaFiltro;
+  });
   return (
     <Modal titulo="Edificios, equipos y dominios" onClose={onClose} ancho={980}>
       <datalist id="correos-paises">{paises.map(p => <option key={p} value={p} />)}</datalist>
@@ -1240,18 +1351,28 @@ function PanelCatalogos({ datos, ctx, onClose }) {
 
         <section className="correos-cat-ancha">
           <h3><AtSign size={15} /> Dominios</h3>
-          <p className="correos-ayuda">Cada dominio con su proveedor, su país, la cuenta Zoho donde vive y qué equipos lo usan.</p>
+          <p className="correos-ayuda">Elige una cuenta Zoho para ver solo sus dominios y agregar nuevos directamente ahí.</p>
+          <select className="form-input correos-cat-filtro" value={cuentaFiltro} onChange={e => setCuentaFiltro(e.target.value)} aria-label="Filtrar dominios por cuenta Zoho">
+            <option value="todas">Todas las cuentas ({datos.servicios.length})</option>
+            {datos.zoho.cuentas.map(z => <option key={z.id} value={String(z.id)}>{z.nombre} ({porCuenta.get(z.id) || 0})</option>)}
+            <option value="sin">Sin cuenta Zoho ({sinCuenta})</option>
+          </select>
           <ul className="correos-cat-lista">
-            {datos.servicios.map(sv => <DominioCatalogo key={sv.id} sv={sv} datos={datos} ctx={ctx} />)}
-            {datos.servicios.length === 0 && <li className="correos-ayuda">Todavía no hay dominios.</li>}
+            {serviciosFiltrados.map(sv => <DominioCatalogo key={sv.id} sv={sv} datos={datos} ctx={ctx} />)}
+            {serviciosFiltrados.length === 0 && <li className="correos-ayuda">{datos.servicios.length === 0 ? 'Todavía no hay dominios.' : 'Esta cuenta todavía no tiene dominios.'}</li>}
           </ul>
-          <form className="correos-cat-form" onSubmit={async e => { e.preventDefault(); await ctx.guardar(crearCatalogoCorreo('servicios', sv), 'Dominio agregado'); setSv({ ...sv, dominio: '' }); }}>
+          <form className="correos-cat-form" onSubmit={async e => {
+            e.preventDefault();
+            const zoho_cuenta_id = cuentaFiltro !== 'todas' && cuentaFiltro !== 'sin' ? cuentaFiltro : '';
+            await ctx.guardar(crearCatalogoCorreo('servicios', { ...sv, zoho_cuenta_id }), 'Dominio agregado');
+            setSv({ ...sv, dominio: '' });
+          }}>
             <select className="form-input" value={sv.proveedor} onChange={e => setSv({ ...sv, proveedor: e.target.value })} aria-label="Proveedor">
               {datos.proveedores.map(p => <option key={p}>{p}</option>)}
             </select>
             <input className="form-input mono" placeholder="empresa.com" value={sv.dominio} onChange={e => setSv({ ...sv, dominio: e.target.value })} aria-label="Dominio" required spellCheck="false" />
             <input className="form-input" placeholder="País" list="correos-paises" value={sv.pais} onChange={e => setSv({ ...sv, pais: e.target.value })} aria-label="País del dominio" />
-            <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar dominio</button>
+            <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar dominio{cuentaFiltro !== 'todas' && cuentaFiltro !== 'sin' ? ` a ${datos.zoho.cuentas.find(z => String(z.id) === cuentaFiltro)?.nombre || ''}` : ''}</button>
           </form>
         </section>
 
