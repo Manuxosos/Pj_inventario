@@ -986,6 +986,23 @@ async function initSchema() {
     }
   }
 
+  // ── ID de activo estándar (SIGLA-TIPO-NNNN, ver activos.js) ────────────
+  await pool.query(`ALTER TABLE edificios ADD COLUMN IF NOT EXISTS sigla TEXT`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS edificios_sigla_uq ON edificios (sigla) WHERE sigla IS NOT NULL`);
+  await pool.query(`ALTER TABLE equipos ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE equipos ADD COLUMN IF NOT EXISTS id_activo_anterior TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS activo_secuencias (prefijo TEXT PRIMARY KEY, ultimo INTEGER NOT NULL)`);
+  // Un ID estándar no se repite entre equipos activos
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS equipos_id_activo_std_uq ON equipos (id_activo)
+    WHERE eliminado_en IS NULL AND id_activo ~ '^[A-Z]{3}-[A-Z]{2,3}-[0-9]{4}$'`);
+  {
+    const activos = require('./activos');
+    await activos.asegurarSiglas(pool);
+    // El tipo de cada equipo se deduce de su modelo (se puede corregir después)
+    const { rows } = await pool.query(`SELECT id, marca_modelo FROM equipos WHERE tipo = ''`);
+    for (const r of rows) await pool.query('UPDATE equipos SET tipo = $1 WHERE id = $2', [activos.inferirTipo(r.marca_modelo), r.id]);
+  }
+
   console.log('Schema listo.');
 }
 

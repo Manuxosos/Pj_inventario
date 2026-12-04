@@ -11,6 +11,7 @@ const { pool, initPromise } = require('./database');
 const { login, verificarToken, esSuperAdmin } = require('./auth');
 const { construirWorkbookInventario } = require('./excelInventario');
 const personasReg = require('./personas');
+const activos = require('./activos');
 const { construirWorkbookGastos } = require('./excelGastos');
 const { construirWorkbookBajas } = require('./excelBajas');
 
@@ -124,7 +125,7 @@ function buildEquiposQuery(query, edificioId) {
   }
   if (search) {
     const s = `%${search}%`;
-    q += ` AND (id_activo ILIKE ${add(s)} OR numero_serie ILIKE ${add(s)} OR marca_modelo ILIKE ${add(s)} OR team ILIKE ${add(s)} OR responsable ILIKE ${add(s)})`;
+    q += ` AND (id_activo ILIKE ${add(s)} OR id_activo_anterior ILIKE ${add(s)} OR numero_serie ILIKE ${add(s)} OR marca_modelo ILIKE ${add(s)} OR team ILIKE ${add(s)} OR responsable ILIKE ${add(s)})`;
   }
   q += ' ORDER BY piso, id_activo';
   return { q, params };
@@ -206,6 +207,52 @@ app.post('/api/agentes-registro', requireRol('admin', 'it'), async (req, res) =>
   } finally { client.release(); }
 });
 
+// ── Estandarizar IDs de activo (solo admin) ─────────────────────────────
+// GET: vista previa — siglas por edificio, modelos con su tipo deducido y
+// cuántos equipos cambian de ID. POST: aplica (tipos corregidos por modelo
+// + renumeración), todo en una transacción y con historial.
+app.get('/api/activos/estandarizar', requireRol('admin'), async (req, res) => {
+  try {
+    const { rows: edificios } = await pool.query('SELECT id, nombre, sigla FROM edificios ORDER BY nombre');
+    const pend = await activos.pendientes(pool);
+    const modelos = new Map();
+    for (const eq of pend) {
+      const k = activos.normModelo(eq.marca_modelo) || '(sin modelo)';
+      if (!modelos.has(k)) modelos.set(k, { modelo: k, tipo: activos.TIPOS_EQUIPO[eq.tipo] ? eq.tipo : activos.inferirTipo(eq.marca_modelo), equipos: 0 });
+      modelos.get(k).equipos++;
+    }
+    const { rows: [{ total }] } = await pool.query('SELECT COUNT(*)::int AS total FROM equipos WHERE eliminado_en IS NULL');
+    res.json({
+      total, pendientes: pend.length, tipos: activos.TIPOS_EQUIPO, edificios,
+      modelos: [...modelos.values()].sort((a, b) => b.equipos - a.equipos),
+      ejemplos: pend.slice(0, 8).map(e => ({ actual: e.id_activo, edificio: e.edificio, sigla: e.sigla })),
+    });
+  } catch (err) { error500(res, err); }
+});
+
+app.post('/api/activos/estandarizar', requireRol('admin'), async (req, res) => {
+  const tiposPorModelo = req.body?.tipos || {};
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const pend = await activos.pendientes(client);
+    for (const eq of pend) {
+      const t = tiposPorModelo[activos.normModelo(eq.marca_modelo) || '(sin modelo)'];
+      const tipo = activos.TIPOS_EQUIPO[t] ? t : (activos.TIPOS_EQUIPO[eq.tipo] ? eq.tipo : activos.inferirTipo(eq.marca_modelo));
+      if (tipo !== eq.tipo) await client.query('UPDATE equipos SET tipo = $1 WHERE id = $2', [tipo, eq.id]);
+    }
+    let n = 0;
+    for (const eq of pend) {
+      if (await activos.asignarIdActivo(client, eq.id, req.user, 'Estandarización de IDs de activo')) n++;
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, renumerados: n });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    error500(res, err);
+  } finally { client.release(); }
+});
+
 // GET /api/equipos/papelera — equipos eliminados (solo admin)
 // IMPORTANTE: debe ir antes de /api/equipos/:id para que Express no
 // interprete "papelera" como un id
@@ -262,6 +309,10 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
       [...vals, edificioId]
     );
     const newId = rows[0].id;
+    // Tipo de dispositivo e ID de activo estándar los pone el sistema
+    await pool.query('UPDATE equipos SET tipo = $1 WHERE id = $2',
+      [activos.TIPOS_EQUIPO[req.body.tipo] ? req.body.tipo : activos.inferirTipo(req.body.marca_modelo), newId]);
+    await activos.asignarIdActivo(pool, newId, req.user, 'ID asignado al registrar el equipo');
     await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2',
       [agente !== undefined ? (agente?.persona.id ?? null) : await personasReg.personaDeResponsable(pool, req.body.responsable), newId]);
     const label = req.body.id_activo || req.body.numero_serie || String(newId);
@@ -288,6 +339,8 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     }
     const agente = await personasReg.agenteElegido(pool, req.body.persona_id, req.body.responsable);
     if (agente !== undefined) req.body.responsable = agente?.responsable ?? '';
+    // El ID de activo no se escribe a mano: lo asigna el sistema
+    req.body.id_activo = old.id_activo;
 
     const vals = EQUIPO_FIELDS.map(f => {
       const v = req.body[f] ?? '';
@@ -303,6 +356,17 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     } else if (personasReg.claveResponsable(old.responsable) !== personasReg.claveResponsable(req.body.responsable)) {
       await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [await personasReg.personaDeResponsable(pool, req.body.responsable), req.params.id]);
     }
+
+    // Cambio de tipo de dispositivo → el ID se corrige solo
+    if (req.body.tipo !== undefined && activos.TIPOS_EQUIPO[req.body.tipo] && req.body.tipo !== old.tipo) {
+      await pool.query('UPDATE equipos SET tipo = $1 WHERE id = $2', [req.body.tipo, req.params.id]);
+      await pool.query(
+        `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
+         VALUES ($1,$2,$3,$4,'tipo',$5,$6,$7)`,
+        [req.params.id, old.id_activo || old.numero_serie || req.params.id, req.user.id, req.user.nombre || req.user.usuario,
+         activos.TIPOS_EQUIPO[old.tipo] || old.tipo, activos.TIPOS_EQUIPO[req.body.tipo], old.edificio_id]);
+    }
+    await activos.asignarIdActivo(pool, req.params.id, req.user, 'Por cambio de tipo de dispositivo');
 
     // Registrar cambios en historial
     const label = old.id_activo || old.numero_serie || req.params.id;
@@ -356,6 +420,7 @@ app.put('/api/equipos/:id/restaurar', requireRol('admin'), async (req, res) => {
       return res.status(404).json({ error: 'No encontrado' });
     }
     await pool.query('UPDATE equipos SET eliminado_en = NULL WHERE id = $1', [req.params.id]);
+    await activos.asignarIdActivo(pool, req.params.id, req.user, 'Al restaurar desde la papelera');
     const label = eq.id_activo || eq.numero_serie || String(eq.id);
     await pool.query(
       `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
@@ -956,6 +1021,7 @@ app.delete('/api/bajas/:id', requireRol('admin'), async (req, res) => {
     await client.query('DELETE FROM bajas WHERE id = $1', [req.params.id]);
     if (baja.equipo_id) {
       await client.query('UPDATE equipos SET eliminado_en = NULL WHERE id = $1', [baja.equipo_id]);
+      await activos.asignarIdActivo(client, baja.equipo_id, req.user, 'Al deshacer la baja');
     }
     await client.query('COMMIT');
     res.json({ ok: true, equipoRestaurado: !!baja.equipo_id });
@@ -1253,6 +1319,8 @@ app.put('/api/agentes/trasladar', requireRol('admin', 'it'), async (req, res) =>
         );
         await registrar('edificio', nombreEd.get(desde), nombreEd.get(hacia));
         if (eq.piso !== pisoNuevo) await registrar('piso', eq.piso || '', pisoNuevo);
+        // Otro edificio → otra sigla: el equipo recibe su ID del edificio nuevo
+        await activos.asignarIdActivo(client, eq.id, req.user, `Traslado a ${nombreEd.get(hacia)}`);
       }
       await client.query('DELETE FROM asientos_agentes WHERE agente_key = $1 AND edificio_id = $2', [key, desde]);
       if (mesaNueva != null) {
@@ -1325,6 +1393,7 @@ app.post('/api/edificios', requireRol('admin'), async (req, res) => {
       'INSERT INTO edificios (nombre) VALUES ($1) RETURNING id, nombre',
       [nombre.trim()]
     );
+    await activos.asegurarSiglas(pool);
     res.status(201).json(rows[0]);
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un edificio con ese nombre' });

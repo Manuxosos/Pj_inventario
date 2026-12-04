@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { getEquipos, getOpciones, deleteEquipo, updateEquipo, exportarExcel } from '../api';
-import { Eye, Pencil, Trash2, Ban, ChevronUp, ChevronDown, ChevronsUpDown, X, Download, Trash, PlusCircle, Rows3, Rows4, Headphones, Monitor, Smartphone, Laptop } from 'lucide-react';
+import { Eye, Pencil, Trash2, Ban, ChevronUp, ChevronDown, ChevronsUpDown, X, Download, Trash, PlusCircle, Rows3, Rows4, Headphones, Monitor, Smartphone, Laptop, Hash } from 'lucide-react';
 import { metaEstado } from '../semantica';
 import { EstadoBadge, GrupoChip } from './Etiquetas';
 import ConfirmModal from './ConfirmModal';
@@ -10,6 +10,7 @@ import AccesorioCard from './AccesorioCard';
 import { AUDIFONO_TIPOS } from '../accesorioConfig';
 import './EquiposList.css';
 import { codigoAgente } from '../agente';
+import EstandarizarIds from './EstandarizarIds';
 
 const VISTAS_ACCESORIO = {
   audifonos: { titulo: 'Audífonos disponibles', Icono: Headphones, atributoOptions: AUDIFONO_TIPOS },
@@ -72,6 +73,7 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
   const [nuevoPisoLote, setNuevoPisoLote] = useState('');
   const [aplicandoLote, setAplicandoLote] = useState(false);
   const [papeleraAbierta, setPapeleraAbierta] = useState(false);
+  const [estandarAbierto, setEstandarAbierto] = useState(false);
   const [exportando, setExportando] = useState(false);
 
   const handleSort = (key) => {
@@ -344,6 +346,11 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
             <Trash size={14} /> Papelera
           </button>
         )}
+        {esAdmin && (
+          <button className="btn btn-ghost" onClick={() => setEstandarAbierto(true)} title="IDs de activo: SIGLA-TIPO-NNNN">
+            <Hash size={14} /> IDs estándar
+          </button>
+        )}
       </div>
 
       {/* Chip de filtro activo desde dashboard */}
@@ -423,7 +430,7 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
                       <input type="checkbox" checked={seleccion.has(eq.id)} onChange={() => toggleSeleccion(eq.id)} />
                     </td>
                   )}
-                  <td><span className="id-badge">{eq.id_activo || '—'}</span></td>
+                  <td><span className="id-badge">{eq.id_activo || '—'}</span>{eq.id_activo_anterior && <small className="eq-id-ant" title="ID anterior">antes {eq.id_activo_anterior}</small>}</td>
                   <td>{eq.piso ? <GrupoChip piso={eq.piso} /> : <span className="text-muted">—</span>}</td>
                   <td className="model-cell">{eq.marca_modelo || '—'}</td>
                   <td className="text-muted small">{eq.procesador || '—'}</td>
@@ -493,6 +500,10 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
         />
       )}
 
+      {estandarAbierto && (
+        <EstandarizarIds onClose={() => setEstandarAbierto(false)}
+          onHecho={(n) => { setEstandarAbierto(false); showToast?.(`${n} equipos con su ID estándar`); cargarTodos(); getEquipos(buildParams()).then(setEquipos); }} />
+      )}
       {papeleraAbierta && (
         <PapeleraModal
           onClose={() => setPapeleraAbierta(false)}

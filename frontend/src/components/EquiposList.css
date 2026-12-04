@@ -136,3 +136,5 @@
 
 /* Persona enlazada (registro de Correos) bajo el nombre interno */
 .eq-persona { display: block; font-size: 11px; color: var(--neon-cyan, var(--text-muted)); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+
+.eq-id-ant { display: block; font-size: 10.5px; color: var(--text-muted); white-space: nowrap; }

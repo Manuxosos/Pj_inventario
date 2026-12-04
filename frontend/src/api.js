@@ -75,6 +75,9 @@ export const getTickets    = ()     => api.get('/tickets').then(r => r.data);
 export const createTicket  = (data) => api.post('/tickets', { ...data, edificio_id: data.edificio_id ?? edificioActivo }).then(r => r.data);
 export const deleteTicket  = (id)   => api.delete(`/tickets/${id}`).then(r => r.data);
 // Registro único de agentes (ID AG-0000) y alta desde un responsable del inventario
+// IDs de activo estándar (SIGLA-TIPO-NNNN)
+export const getEstandarizarIds    = ()      => api.get('/activos/estandarizar').then(r => r.data);
+export const aplicarEstandarizarIds = (tipos) => api.post('/activos/estandarizar', { tipos }).then(r => r.data);
 export const getAgentesRegistro = () => api.get('/agentes-registro').then(r => r.data);
 export const registrarAgente    = (responsable, nombre) => api.post('/agentes-registro', { responsable, nombre }).then(r => r.data);
 export const getCatalogoTickets = () => api.get('/tickets/catalogo').then(r => r.data);

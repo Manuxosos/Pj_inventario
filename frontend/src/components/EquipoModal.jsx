@@ -8,6 +8,8 @@ import { CAMPO_LABEL } from '../campoLabel';
 import './EquipoModal.css';
 
 const OTRO_PISO = '__otro__';
+// Mismo catálogo que activos.js en el servidor
+const TIPOS_EQUIPO = { LAP: 'Laptop', PC: 'PC de escritorio', AIO: 'Todo en uno', MIN: 'Mini PC', SRV: 'Servidor', TAB: 'Tablet', OTR: 'Otro' };
 
 function fmtDate(iso) {
   return new Date(iso).toLocaleString('es-CL', {
@@ -16,7 +18,8 @@ function fmtDate(iso) {
 }
 
 const FIELDS = [
-  { key: 'id_activo', label: 'ID Activo', group: 'general' },
+  { key: 'id_activo', label: 'ID Activo', group: 'general', type: 'idActivo' },
+  { key: 'tipo', label: 'Tipo de dispositivo', group: 'general', type: 'select', labels: TIPOS_EQUIPO, options: Object.keys(TIPOS_EQUIPO) },
   { key: 'id_ex', label: 'ID EX', group: 'general' },
   { key: 'piso', label: 'Piso', group: 'general', type: 'piso' },
   { key: 'team', label: 'Responsable IT', group: 'general' },
@@ -183,8 +186,13 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
                           {form.persona_id ? <><span className="sa-codigo">{codigoAgente(form.persona_id)}</span> {form.persona_nombre || form.responsable}</> : (form.responsable || <span className="text-muted">—</span>)}
                           {!form.persona_id && form.responsable && <small className="text-muted"> · sin ID de agente</small>}
                         </div>
+                      ) : field.type === 'idActivo' ? (
+                        <div className="view-value">
+                          {form.id_activo ? <span className="id-badge">{form.id_activo}</span> : <span className="text-muted">Se asigna solo al guardar</span>}
+                          {form.id_activo_anterior && <small className="text-muted"> · antes {form.id_activo_anterior}</small>}
+                        </div>
                       ) : isView ? (
-                        <div className="view-value">{form[field.key] || <span className="text-muted">—</span>}</div>
+                        <div className="view-value">{field.labels ? (field.labels[form[field.key]] || form[field.key]) : form[field.key] || <span className="text-muted">—</span>}</div>
                       ) : field.type === 'agente' ? (
                         !registro ? <div className="view-value text-muted">Cargando agentes…</div> : (
                           <div className="ea-agente">
@@ -247,7 +255,7 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
                           onChange={e => setForm(f => ({ ...f, [field.key]: e.target.value }))}
                         >
                           <option value="">—</option>
-                          {field.options.map(o => <option key={o} value={o}>{o}</option>)}
+                          {field.options.map(o => <option key={o} value={o}>{field.labels ? field.labels[o] : o}</option>)}
                         </select>
                       ) : (
                         <input
