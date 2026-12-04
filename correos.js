@@ -388,6 +388,38 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     } catch (err) { error500(res, err); }
   });
 
+  // Unir duplicados: la persona :id se queda; `otra_id` le pasa sus correos y
+  // su historial, completa los datos que :id no tenga y después se elimina.
+  r.post('/personas/:id/unir', async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const id = parseInt(req.params.id), otra = parseInt(req.body.otra_id);
+      if (!Number.isInteger(otra) || otra === id) return res.status(400).json({ error: 'Elige otra persona para unir' });
+      await client.query('BEGIN');
+      const { rows } = await client.query('SELECT * FROM correo_personas WHERE id = ANY($1) FOR UPDATE', [[id, otra]]);
+      const queda = rows.find(x => x.id === id), sale = rows.find(x => x.id === otra);
+      if (!queda || !sale) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
+      const { rowCount: correos } = await client.query('UPDATE correo_cuentas SET persona_id = $1, updated_at = NOW() WHERE persona_id = $2', [id, otra]);
+      await client.query('UPDATE correo_historial SET persona_id = $1 WHERE persona_id = $2', [id, otra]);
+      const completar = {};
+      for (const campo of ['area', 'equipo', 'piso']) if (!queda[campo] && sale[campo]) completar[campo] = sale[campo];
+      if (queda.oficina_id == null && sale.oficina_id != null) completar.oficina_id = sale.oficina_id;
+      if (sale.nota && !queda.nota.includes(sale.nota)) completar.nota = [queda.nota, sale.nota].filter(Boolean).join(' · ');
+      const campos = Object.keys(completar);
+      if (campos.length) await client.query(
+        `UPDATE correo_personas SET ${campos.map((c, i) => `${c} = $${i + 1}`).join(', ')}, updated_at = NOW() WHERE id = $${campos.length + 1}`,
+        [...campos.map(c => completar[c]), id]);
+      await client.query('DELETE FROM correo_personas WHERE id = $1', [otra]);
+      await registrar(client, req, { persona_id: id, persona_nombre: queda.nombre, campo: 'union',
+        ant: `${sale.nombre} (id ${sale.id})`, nuevo: `Unida: ${correos} ${correos === 1 ? 'correo pasó' : 'correos pasaron'} a esta persona` });
+      await client.query('COMMIT');
+      res.json({ ok: true, correos });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
+  });
+
   // ── Cuentas de correo (buzones) ──────────────────────────────────────────
   // Un buzón puede estar libre (sin persona): en el historial se identifica
   // por su dirección.

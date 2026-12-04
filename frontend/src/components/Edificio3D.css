@@ -1,0 +1,22 @@
+.e3d { width: 100%; height: auto; display: block; overflow: visible; }
+.e3d-suelo { fill: color-mix(in srgb, var(--neon-cyan) 4%, transparent); stroke: color-mix(in srgb, var(--neon-cyan) 18%, transparent); stroke-width: 0.8; stroke-dasharray: 4 4; }
+
+.e3d-piso { --c: var(--neon-cyan); cursor: pointer; outline: none; }
+.e3d-piso polygon { stroke: color-mix(in srgb, var(--c) 55%, transparent); stroke-width: 0.9; transition: fill var(--dur-media), opacity var(--dur-media); }
+.e3d-sup { fill: color-mix(in srgb, var(--c) 16%, var(--surface)); }
+.e3d-izq { fill: color-mix(in srgb, var(--c) 9%, var(--surface)); }
+.e3d-der { fill: color-mix(in srgb, var(--c) 5%, var(--surface)); }
+.e3d-piso:not(.activo) polygon { opacity: 0.72; }
+.e3d-piso:hover polygon { opacity: 1; }
+.e3d-piso:hover .e3d-sup { fill: color-mix(in srgb, var(--c) 26%, var(--surface)); }
+.e3d-piso.activo .e3d-sup { fill: color-mix(in srgb, var(--c) 40%, var(--surface)); }
+.e3d-piso.activo .e3d-izq { fill: color-mix(in srgb, var(--c) 22%, var(--surface)); }
+.e3d-piso.activo polygon { stroke: var(--c); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--c) 70%, transparent)); }
+.e3d-piso:focus-visible .e3d-sup { stroke: #fff; stroke-width: 1.6; }
+
+.e3d-txt { fill: var(--text); font-size: 10.5px; font-weight: 600; text-anchor: middle; font-family: var(--font-body); pointer-events: none; }
+.e3d-piso:not(.activo) .e3d-txt { fill: var(--text-muted); }
+
+.e3d-al-sin { fill: color-mix(in srgb, var(--estado-baja) 22%, var(--surface)); stroke: var(--estado-baja); }
+.e3d-al-falta { fill: color-mix(in srgb, var(--estado-revision) 22%, var(--surface)); stroke: var(--estado-revision); }
+.e3d-al-n { fill: var(--text); font-size: 9.5px; font-weight: 700; text-anchor: middle; font-family: var(--font-mono); pointer-events: none; }

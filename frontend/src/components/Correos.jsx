@@ -6,16 +6,17 @@ import {
   Sparkles, Trash2, KeyRound, Eye, X, Network, Table2, Crown, UserCog, User, Link2, Globe, ShieldCheck,
   CircleDashed, Send, MailCheck, CheckCircle2, PauseCircle, Ban, Inbox,
   PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, LayoutGrid,
-  SlidersHorizontal, Route, ChevronRight,
+  SlidersHorizontal, Route, ChevronRight, ChevronDown, ListChecks,
 } from 'lucide-react';
 import {
   getCorreos, crearPersonaCorreo, editarPersonaCorreo, borrarPersonaCorreo, crearCuentaCorreo,
   editarCuentaCorreo, borrarCuentaCorreo, guardarClaveCorreo, verClaveCorreo, crearCatalogoCorreo,
   editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
   guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
-  crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, dominiosZohoCuenta, agruparDominiosSueltos, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
+  unirPersonasCorreo, crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, dominiosZohoCuenta, agruparDominiosSueltos, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
 } from '../api';
 import EdificioIso from './EdificioIso';
+import Edificio3D from './Edificio3D';
 import './Agentes.css';
 import './EdificioPopup.css';
 import './Correos.css';
@@ -97,6 +98,8 @@ export default function Correos({ showToast }) {
   const [vista, setVista] = useState('mapa'); // 'mapa' | 'clasificacion' | 'tabla' | 'jerarquia'
   const [atencion, setAtencion] = useState(''); // '' | 'sin' | 'falta' | 'revisar'
   const [masFiltros, setMasFiltros] = useState(false);
+  const [revAbierta, setRevAbierta] = useState(null);
+  const [distintas, setDistintas] = useState(leerDistintas);
   const [procesos, setProcesos] = useState([]);
   const navigate = useNavigate();
   const [panel, setPanel] = useState(null);    // 'catalogos' | 'persona' | 'importar' | {historial: persona|null}
@@ -220,11 +223,21 @@ export default function Correos({ showToast }) {
 
   // Tres tarjetas de atención en vez de doce números: tocar una muestra solo eso
   const nEstado = (e) => personas.filter(p => estadoPersona(p, { fueraDeRegla }) === e).length;
+  const revision = calcularRevision(datos, distintas);
+  const totalRevision = SECCIONES_REVISOR.reduce((n, sec) => n + revision[sec.key].length, 0);
   const tarjetas = [
-    { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'rojo' },
-    { key: 'falta', n: nEstado('falta'), label: 'Les falta algo', detalle: 'Clave, dirección, servicio o pedido abierto', tono: 'ambar' },
-    { key: 'revisar', n: compartidos.length + sinEquipoInventario.length, label: 'Para revisar', detalle: 'Dominios compartidos y nombres que no cruzan', tono: 'neutro' },
+    { key: 'sinClave', n: revision.sinClave.length, label: 'Sin contraseña', detalle: 'Buzones sin clave guardada', tono: 'ambar', revisor: true },
+    { key: 'duplicados', n: revision.duplicados.length, label: 'Posibles duplicados', detalle: 'Mismo nombre o mismo usuario', tono: 'rojo', revisor: true },
+    { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true },
+    { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'neutro' },
   ];
+  const abrirRevisor = (key) => { setAtencion(''); setVista('revisor'); setRevAbierta(key); };
+  const marcarDistintas = (clave) => {
+    const nuevo = new Set(distintas); nuevo.add(clave);
+    localStorage.setItem(DISTINTAS_KEY, JSON.stringify([...nuevo]));
+    setDistintas(nuevo);
+    toast('Marcadas como personas distintas');
+  };
   const elegirAtencion = (k) => {
     const nuevo = atencion === k ? '' : k;
     setAtencion(nuevo);
@@ -269,8 +282,10 @@ export default function Correos({ showToast }) {
 
       <section className="correos-atencion" aria-label="Necesita atención">
         {tarjetas.map(t => (
-          <button key={t.key} type="button" className={`card correos-at correos-at-${t.tono} ${atencion === t.key ? 'activo' : ''} ${t.n === 0 ? 'cero' : ''}`}
-            aria-pressed={atencion === t.key} onClick={() => elegirAtencion(t.key)}>
+          <button key={t.key} type="button"
+            className={`card correos-at correos-at-${t.tono} ${(t.revisor ? vista === 'revisor' && revAbierta === t.key : atencion === t.key) ? 'activo' : ''} ${t.n === 0 ? 'cero' : ''}`}
+            aria-pressed={t.revisor ? vista === 'revisor' && revAbierta === t.key : atencion === t.key}
+            onClick={() => (t.revisor ? abrirRevisor(t.key) : elegirAtencion(t.key))}>
             <b>{t.n}</b>
             <span>{t.label}</span>
             <small>{t.n === 0 ? 'Todo en orden' : t.detalle}</small>
@@ -336,7 +351,8 @@ export default function Correos({ showToast }) {
 
       <div className="correos-barra">
         <div className="correos-vistas" role="tablist" aria-label="Vista">
-          <button role="tab" aria-selected={vista === 'mapa'} className={vista === 'mapa' ? 'activo' : ''} onClick={() => setVista('mapa')}><Building2 size={14} /> Mapa</button>
+          <button role="tab" aria-selected={vista === 'mapa'} className={vista === 'mapa' ? 'activo' : ''} onClick={() => setVista('mapa')}><Building2 size={14} /> Mapa 3D</button>
+          <button role="tab" aria-selected={vista === 'revisor'} className={vista === 'revisor' ? 'activo' : ''} onClick={() => setVista('revisor')}><ListChecks size={14} /> Revisor{totalRevision > 0 && <span className="correos-tab-n">{totalRevision}</span>}</button>
           <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => setVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
           <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => setVista('tabla')}><Table2 size={14} /> Tabla</button>
           <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => setVista('jerarquia')}><Network size={14} /> Jerarquía</button>
@@ -396,7 +412,9 @@ export default function Correos({ showToast }) {
         </div>
       )}
 
-      {personas.length === 0 ? (
+      {vista === 'revisor' ? (
+        <VistaRevisor revision={revision} ctx={ctx} abierta={revAbierta} setAbierta={setRevAbierta} onDistintas={marcarDistintas} />
+      ) : personas.length === 0 ? (
         <div className="table-empty card"><p>Todavía no hay personas. Crea el primer pedido o importa un Excel o el CSV de usuarios de Zoho Mail.</p></div>
       ) : oficinas.length === 0 && libres.length === 0 ? (
         <div className="table-empty card"><p>Ningún resultado. Cambia los filtros para ver más personas.</p></div>
@@ -610,41 +628,32 @@ function VistaMapa({ oficinas, ctx }) {
     <div className="cm">
       <aside className="cm-edificio card">
         <div className="cm-ed-cabecera">
-          <EdificioIso nombre={ed.oficina.nombre} pisos={pisos.length || 1} size={84} activo />
           <div>
             <h3>{ed.oficina.nombre}</h3>
-            <small>{ed.grupos.reduce((n, g) => n + g.personas.length, 0)} personas{ed.oficina.pais && ` · ${ed.oficina.pais}`}</small>
+            <small>{ed.grupos.reduce((n, g) => n + g.personas.length, 0)} personas · {pisos.length} {pisos.length === 1 ? 'piso' : 'pisos'}{ed.oficina.pais && ` · ${ed.oficina.pais}`}</small>
           </div>
         </div>
-        <ol className="cm-pisos" aria-label="Pisos">
-          {pisos.map(pi => {
+        <Edificio3D
+          pisos={pisos.map(pi => {
             const ps = ed.grupos.filter(g => g.piso === pi).flatMap(g => g.personas);
             const n = conteo(ps);
-            return (
-              <li key={pi || 'sin'}>
-                <button className={`cm-piso ${pi === piso ? 'activo' : ''}`} aria-current={pi === piso ? 'true' : undefined}
-                  onClick={() => { setPisoSel(pi); setPerId(null); }}>
-                  <Layers size={14} />
-                  <span className="cm-piso-nombre">{pi || 'Sin piso'}</span>
-                  <span className="cm-piso-n">{ps.length}</span>
-                  <span className="cm-piso-alertas">
-                    {n.sin > 0 && <span style={{ '--c': 'var(--estado-baja)' }}>{n.sin}</span>}
-                    {n.falta > 0 && <span style={{ '--c': 'var(--estado-revision)' }}>{n.falta}</span>}
-                  </span>
-                </button>
-              </li>
-            );
+            return { key: pi, nombre: pi || 'Sin piso', n: ps.length, sin: n.sin, falta: n.falta };
           })}
-        </ol>
+          activo={piso}
+          onElegir={(pi) => { setPisoSel(pi); setPerId(null); }}
+        />
+        <p className="cm-ayuda-3d">Toca un piso para ver quién está ahí.</p>
         {oficinas.length > 1 && (
           <>
             <p className="cm-etq">Otros edificios</p>
             <div className="cm-otros">
               {oficinas.filter(o => o !== ed).map(o => {
                 const n = conteo(o.grupos.flatMap(g => g.personas));
+                const np = new Set(o.grupos.map(g => g.piso)).size;
                 return (
                   <button key={claveEd(o)} className="cm-otro" onClick={() => { setEdId(claveEd(o)); setPisoSel(null); setPerId(null); }}>
-                    <Building2 size={13} /> {o.oficina.nombre}
+                    <EdificioIso nombre={o.oficina.nombre} pisos={np || 1} size={44} />
+                    <span>{o.oficina.nombre}</span>
                     {n.sin + n.falta > 0 && <span className="cm-otro-n">{n.sin + n.falta}</span>}
                   </button>
                 );
@@ -661,14 +670,16 @@ function VistaMapa({ oficinas, ctx }) {
             {['ok', 'falta', 'sin'].map(k => <li key={k}><Punto estado={k} /> {ESTADO_PERSONA[k].label}</li>)}
           </ul>
         </header>
+        <div className="cm-mesas">
         {grupos.map(g => {
           const eq = equipoDe(g);
           const sinTL = g.equipo && g.personas.some(p => p.jerarquia === 'Agente') && !g.personas.some(p => p.jerarquia === 'Team Leader');
           const dominios = [...new Set(g.personas.flatMap(p => p.cuentas.map(c => ctx.servicioPorId.get(c.servicio_id)?.dominio)).filter(Boolean))];
           return (
-            <div key={`${g.area}|${g.equipo}`} className="cm-area">
+            <div key={`${g.area}|${g.equipo}`} className="cm-area" data-alerta={g.personas.some(p => estadoPersona(p, ctx) === 'sin') ? 'sin' : g.personas.some(p => estadoPersona(p, ctx) === 'falta') ? 'falta' : undefined}>
               <div className="cm-area-cab">
                 <b>{eq?.proyecto ? `${eq.proyecto} · ` : ''}{g.area}{g.equipo && ` · ${g.equipo}`}</b>
+                <span className="cm-area-n">{g.personas.length}</span>
                 {dominios.length > 0 && <span className="cm-area-dom mono">{dominios.join(', ')}</span>}
                 {sinTL && <span className="correos-sin-tl"><AlertTriangle size={12} /> Sin TL</span>}
               </div>
@@ -688,6 +699,7 @@ function VistaMapa({ oficinas, ctx }) {
             </div>
           );
         })}
+        </div>
       </section>
 
       <aside className="cm-ficha-col">
@@ -761,6 +773,199 @@ function FichaPersona({ p, ctx, onClose }) {
         )) : <p className="cm-sin-guia">Todavía no hay un proceso escrito para correos. Lo agregamos con las políticas.</p>}
       </div>
     </article>
+  );
+}
+
+// ── Revisor: incongruencias con su arreglo a un clic ─────────────────────
+// Reglas fijas (sin IA). Nada se cambia sin que se apriete el botón, y todo
+// queda en el historial.
+const DOMINIOS_PERSONALES = ['gmail.com', 'yopmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'live.com'];
+const DISTINTAS_KEY = 'correos-distintas';
+const leerDistintas = () => { try { return new Set(JSON.parse(localStorage.getItem(DISTINTAS_KEY) || '[]')); } catch { return new Set(); } };
+
+// Correos que conviene revisar: tildes, espacios o dominios personales
+function problemaCorreo(dir) {
+  if (!dir) return null;
+  if (/[^\x21-\x7e]/.test(dir)) return 'Tiene tildes o caracteres raros';
+  const dom = dir.split('@')[1] || '';
+  if (DOMINIOS_PERSONALES.includes(dom)) return 'Es un correo personal, no corporativo';
+  return null;
+}
+
+// Personas que probablemente son la misma: mismo nombre (sin tildes ni
+// mayúsculas) o el mismo usuario de correo (lo de antes de la @).
+function gruposDuplicados(personas) {
+  const padre = new Map(personas.map(p => [p.id, p.id]));
+  const raiz = (x) => { while (padre.get(x) !== x) x = padre.get(x); return x; };
+  const unir = (a, b) => padre.set(raiz(a), raiz(b));
+  const porClave = new Map();
+  const ver = (clave, id) => { if (!clave) return; if (porClave.has(clave)) unir(id, porClave.get(clave)); else porClave.set(clave, id); };
+  for (const p of personas) {
+    ver(`n:${slug(p.nombre).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim()}`, p.id);
+    for (const c of p.cuentas) if (c.direccion) ver(`u:${c.direccion.split('@')[0].replace(/[^a-z]/g, '')}`, p.id);
+  }
+  const grupos = new Map();
+  for (const p of personas) {
+    const r = raiz(p.id);
+    if (!grupos.has(r)) grupos.set(r, []);
+    grupos.get(r).push(p);
+  }
+  return [...grupos.values()].filter(g => g.length > 1).map(g => ({ clave: g.map(p => p.id).sort((a, b) => a - b).join('-'), personas: g }));
+}
+
+function calcularRevision(datos, distintas) {
+  const personas = datos.personas;
+  const sinClave = personas.flatMap(p => p.cuentas
+    .filter(c => c.direccion && !c.tiene_clave && c.estado !== 'Dado de baja')
+    .map(c => ({ c, p })));
+  const duplicados = gruposDuplicados(personas).filter(g => !distintas.has(g.clave));
+  const dominiosSinAdmin = datos.servicios.filter(s => (s.proveedor === 'Zoho' || s.proveedor === 'Google Workspace') && !s.zoho_cuenta_id);
+  const correosRaros = personas.flatMap(p => p.cuentas.map(c => ({ c, p, motivo: problemaCorreo(c.direccion) }))).filter(x => x.motivo);
+  const sinUbicacion = personas.filter(p => !p.agente && (!p.oficina_id || !p.piso));
+  return { sinClave, duplicados, dominiosSinAdmin, correosRaros, sinUbicacion };
+}
+
+const SECCIONES_REVISOR = [
+  { key: 'sinClave',         titulo: 'Correos sin contraseña',       ayuda: 'Escribe la contraseña real de cada buzón. Queda cifrada y solo se ve con "Ver".', Icono: KeyRound },
+  { key: 'duplicados',       titulo: 'Posibles personas duplicadas', ayuda: 'Mismo nombre o mismo usuario de correo. Elige con cuál quedarte y los correos de las otras pasan a ella.', Icono: Users },
+  { key: 'dominiosSinAdmin', titulo: 'Dominios sin cuenta admin',    ayuda: 'Asígnalos a su cuenta admin de Zoho o Google, o agrúpalos en una temporal.', Icono: AtSign },
+  { key: 'correosRaros',     titulo: 'Correos para revisar',         ayuda: 'Tildes, espacios o correos personales (gmail, yopmail…). Corrige la dirección aquí mismo.', Icono: AlertTriangle },
+  { key: 'sinUbicacion',     titulo: 'Personas sin edificio o piso', ayuda: 'Solo las que no vienen de Agentes (esas se ubican solas).', Icono: Building2 },
+];
+
+function VistaRevisor({ revision, ctx, abierta, setAbierta, onDistintas }) {
+  return (
+    <div className="rv">
+      {SECCIONES_REVISOR.map(sec => {
+        const items = revision[sec.key];
+        const n = items.length;
+        const open = abierta === sec.key;
+        return (
+          <section key={sec.key} id={`rv-${sec.key}`} className={`card rv-sec ${n === 0 ? 'ok' : ''} ${open ? 'abierta' : ''}`}>
+            <button className="rv-cab" aria-expanded={open} onClick={() => setAbierta(open ? null : sec.key)}>
+              <span className="rv-icono"><sec.Icono size={18} /></span>
+              <span className="rv-titulo"><b>{sec.titulo}</b><small>{n === 0 ? 'Todo en orden' : sec.ayuda}</small></span>
+              <span className="rv-n">{n === 0 ? <CheckCircle2 size={18} /> : n}</span>
+              <ChevronDown size={16} className="rv-chev" />
+            </button>
+            {open && n > 0 && (
+              <div className="rv-cuerpo">
+                {sec.key === 'sinClave' && <ListaSinClave items={items} ctx={ctx} />}
+                {sec.key === 'duplicados' && items.map(g => <GrupoDuplicado key={g.clave} g={g} ctx={ctx} onDistintas={() => onDistintas(g.clave)} />)}
+                {sec.key === 'dominiosSinAdmin' && <ListaDominiosSinAdmin items={items} ctx={ctx} />}
+                {sec.key === 'correosRaros' && items.map(({ c, p, motivo }) => <CorreoRaro key={c.id} c={c} p={p} motivo={motivo} ctx={ctx} />)}
+                {sec.key === 'sinUbicacion' && items.slice(0, 60).map(p => (
+                  <div key={p.id} className="rv-fila">
+                    <span className="rv-persona"><b>{p.nombre}</b><small>{p.area || 'Sin área'}{p.cuentas[0]?.direccion && ` · ${p.cuentas[0].direccion}`}</small></span>
+                    <UbicacionPersona p={p} ctx={ctx} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function ListaSinClave({ items, ctx }) {
+  const [verTodos, setVerTodos] = useState(false);
+  const lista = verTodos ? items : items.slice(0, 25);
+  return (
+    <>
+      {lista.map(({ c, p }) => <FilaClave key={c.id} c={c} p={p} ctx={ctx} />)}
+      {items.length > lista.length && <button className="btn btn-ghost btn-sm" onClick={() => setVerTodos(true)}>Ver los {items.length - lista.length} que faltan</button>}
+    </>
+  );
+}
+
+function FilaClave({ c, p, ctx }) {
+  const [clave, setClave] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  return (
+    <form className="rv-fila" onSubmit={async e => {
+      e.preventDefault();
+      if (!clave) return;
+      setGuardando(true);
+      await ctx.guardar(guardarClaveCorreo(c.id, clave), `Contraseña guardada para ${c.direccion}`);
+      setGuardando(false);
+    }}>
+      <span className="rv-persona"><b>{p.nombre}</b><small className="mono">{c.direccion}</small></span>
+      <input className="form-input mono" type="password" autoComplete="new-password" placeholder="Contraseña" value={clave}
+        onChange={e => setClave(e.target.value)} aria-label={`Contraseña de ${c.direccion}`} />
+      <button className="btn btn-primary btn-sm" type="submit" disabled={!clave || guardando}><KeyRound size={12} /> Guardar</button>
+    </form>
+  );
+}
+
+function GrupoDuplicado({ g, ctx, onDistintas }) {
+  const [uniendo, setUniendo] = useState(false);
+  const quedarseCon = async (p) => {
+    setUniendo(true);
+    for (const otra of g.personas.filter(x => x.id !== p.id)) {
+      await ctx.guardar(unirPersonasCorreo(p.id, otra.id), `${otra.nombre} unida a ${p.nombre}`);
+    }
+    setUniendo(false);
+  };
+  return (
+    <div className="rv-dup">
+      <div className="rv-dup-personas">
+        {g.personas.map(p => {
+          const of = ctx.oficinaPorId.get(p.oficina_id);
+          return (
+            <div key={p.id} className="rv-dup-p">
+              <b>{p.nombre}</b>
+              <small>{of?.nombre || 'Sin edificio'}{p.piso && ` · ${p.piso}`} · {p.area || 'Sin área'} · {p.jerarquia}</small>
+              <ul>{p.cuentas.map(c => <li key={c.id} className="mono">{c.direccion || 'sin dirección'}</li>)}{!p.cuentas.length && <li>sin correos</li>}</ul>
+              <button className="btn btn-secondary btn-sm" disabled={uniendo} onClick={() => quedarseCon(p)}><CheckCircle2 size={12} /> Quedarse con esta</button>
+            </div>
+          );
+        })}
+      </div>
+      <button className="btn btn-ghost btn-sm" onClick={onDistintas}>Son personas distintas</button>
+    </div>
+  );
+}
+
+function ListaDominiosSinAdmin({ items, ctx }) {
+  const { datos } = ctx;
+  const porProveedor = (prov) => items.filter(s => s.proveedor === prov);
+  return ['Zoho', 'Google Workspace'].filter(prov => porProveedor(prov).length).map(prov => (
+    <div key={prov} className="rv-dom">
+      <div className="rv-dom-cab">
+        <b>{prov}</b>
+        <button className="btn btn-primary btn-sm" onClick={async () => {
+          try { const r = await agruparDominiosSueltos(prov); await ctx.guardar(Promise.resolve(), `${r.nombre}: ${r.dominios} dominios agrupados`); }
+          catch (e) { ctx.toast(errorDe(e, 'No se pudo agrupar'), 'error'); }
+        }}><Layers size={12} /> Agrupar todos en un admin temporal</button>
+      </div>
+      {porProveedor(prov).map(s => (
+        <div key={s.id} className="rv-fila">
+          <span className="rv-persona"><b className="mono">{s.dominio}</b><small>{s.uso} correos</small></span>
+          <select className="form-input" value="" aria-label={`Cuenta admin de ${s.dominio}`}
+            onChange={e => e.target.value && ctx.guardar(dominiosZohoCuenta(Number(e.target.value), { agregar: [s.id] }), `${s.dominio} asignado`)}>
+            <option value="">Asignar a…</option>
+            {datos.zoho.cuentas.filter(z => z.proveedor === prov).map(z => <option key={z.id} value={z.id}>{z.nombre}</option>)}
+          </select>
+        </div>
+      ))}
+    </div>
+  ));
+}
+
+function CorreoRaro({ c, p, motivo, ctx }) {
+  const [dir, setDir] = useState(c.direccion || '');
+  return (
+    <form className="rv-fila" onSubmit={e => {
+      e.preventDefault();
+      const v = dir.trim().toLowerCase();
+      if (v && v !== c.direccion) ctx.guardar(editarCuentaCorreo(c.id, { direccion: v }), 'Correo corregido');
+    }}>
+      <span className="rv-persona"><b>{p.nombre}</b><small className="rv-motivo">{motivo}</small></span>
+      <input className="form-input mono" value={dir} onChange={e => setDir(e.target.value)} spellCheck="false" aria-label={`Correo de ${p.nombre}`} />
+      <button className="btn btn-secondary btn-sm" type="submit" disabled={dir.trim().toLowerCase() === c.direccion}>Corregir</button>
+    </form>
   );
 }
 
