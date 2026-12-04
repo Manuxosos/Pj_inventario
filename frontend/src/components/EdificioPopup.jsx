@@ -21,18 +21,18 @@ function splitFilas(agentes) {
 // abajo como en un corte del edificio.
 const ordenPisos = (lista) => [...lista].sort((a, b) => b.localeCompare(a, 'es', { numeric: true }));
 
-function Asiento({ nombre, estado, draggable, dragging, onDragStart, onDragEnd, onClick }) {
+function Asiento({ nombre, estado, sinEquipo, draggable, dragging, onDragStart, onDragEnd, onClick }) {
   // El color del asiento es el del estado del equipo asignado al agente
   // (el mismo de las etiquetas del inventario), con su icono en la esquina.
   const { color, Icon, desc } = metaEstado(estado);
   return (
     <div
-      className={`asiento ${draggable ? 'asiento-draggable' : 'asiento-clickable'} ${dragging ? 'asiento-dragging' : ''}`}
+      className={`asiento ${draggable ? 'asiento-draggable' : 'asiento-clickable'} ${dragging ? 'asiento-dragging' : ''} ${sinEquipo ? 'asiento-sin-equipo' : ''}`}
       draggable={draggable}
       onDragStart={draggable ? onDragStart : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
       onClick={onClick}
-      title={`${nombre} · ${estado || 'Sin estado'} (${desc})`}
+      title={sinEquipo ? `${nombre} · sin equipo asignado todavía (está en el registro de agentes)` : `${nombre} · ${estado || 'Sin estado'} (${desc})`}
       style={{ '--agente-color': color }}
     >
       <span className="asiento-anillo">
@@ -244,7 +244,7 @@ export default function EdificioPopup({ edificio, origen, edificios, rol, esGlob
                           const agentes = tablero[piso]?.[mesa] || [];
                           const { arriba, abajo } = splitFilas(agentes);
                           const fila = (lista) => lista.map(a => (
-                            <Asiento key={a.nombre} nombre={a.nombre} estado={a.estado} draggable={puedeMover}
+                            <Asiento key={a.nombre} nombre={a.nombre} estado={a.estado} sinEquipo={a.sinEquipo} draggable={puedeMover && !a.sinEquipo}
                               dragging={dragging?.agente === a.nombre}
                               onDragStart={(e) => handleDragStart(e, a.nombre, piso, mesa)}
                               onDragEnd={handleDragEnd}

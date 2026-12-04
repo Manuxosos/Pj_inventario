@@ -579,3 +579,9 @@
 .cm-inv-equipos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
 .cm-inv-equipos li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cm-inv-equipos small { color: var(--text-muted); }
+
+/* Reparto en bloque (oficinas sueltas → edificio real) */
+.rv-bloque { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--neon-cyan) 40%, transparent); margin-bottom: 8px; }
+.rv-bloque-ayuda { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-muted); margin: 0 0 4px; }
+.rv-bloque-fila { display: grid; grid-template-columns: minmax(180px, 1.3fr) minmax(170px, 1fr) 130px auto; gap: 8px; align-items: center; }
+@media (max-width: 760px) { .rv-bloque-fila { grid-template-columns: 1fr; } }

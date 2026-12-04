@@ -15,7 +15,7 @@ import {
   editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
   guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
   unirPersonasCorreo, crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, dominiosZohoCuenta, agruparDominiosSueltos, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
-  enlazarResponsable, crearDesdeResponsable, ignorarResponsable, desenlazarResponsable,
+  enlazarResponsable, crearDesdeResponsable, ignorarResponsable, desenlazarResponsable, ubicarPersonasLote,
 } from '../api';
 import EdificioIso from './EdificioIso';
 import Edificio3D from './Edificio3D';
@@ -917,6 +917,7 @@ function VistaRevisor({ revision, ctx, abierta, setAbierta, onDistintas }) {
                 {sec.key === 'duplicados' && items.map(g => <GrupoDuplicado key={g.clave} g={g} ctx={ctx} onDistintas={() => onDistintas(g.clave)} />)}
                 {sec.key === 'dominiosSinAdmin' && <ListaDominiosSinAdmin items={items} ctx={ctx} />}
                 {sec.key === 'correosRaros' && items.map(({ c, p, motivo }) => <CorreoRaro key={c.id} c={c} p={p} motivo={motivo} ctx={ctx} />)}
+                {sec.key === 'sinUbicacion' && <RepartirEnBloque items={items} ctx={ctx} />}
                 {sec.key === 'sinUbicacion' && items.slice(0, 60).map(p => (
                   <div key={p.id} className="rv-fila">
                     <span className="rv-persona"><b>{p.nombre}</b><small>{p.area || 'Sin área'}{p.cuentas[0]?.direccion && ` · ${p.cuentas[0].direccion}`}</small></span>
@@ -992,6 +993,51 @@ function FilaSinEnlazar({ x, ctx }) {
         <button className="btn btn-ghost btn-sm" title="No es una persona (SERVER, un área, un puesto compartido…)"
           onClick={() => guardar(ignorarResponsable(x.texto, 'No es una persona'), `${x.texto} marcado como "no es una persona"`)}><Ban size={13} /></button>
       </span>
+    </div>
+  );
+}
+
+// Reparto en bloque: la gente de una oficina suelta (ej. "PY") agrupada por
+// área y mesa/equipo, para mandar cada grupo a su edificio real de una vez.
+function RepartirEnBloque({ items, ctx }) {
+  const { datos, guardar, oficinaPorId } = ctx;
+  const edificios = datos.oficinas.filter(o => o.edificio_id);
+  const grupos = useMemo(() => {
+    const m = new Map();
+    for (const p of items) {
+      const of = oficinaPorId.get(p.oficina_id);
+      const k = `${of?.nombre || 'Sin edificio'}|${p.area || 'Sin área'}|${p.equipo || '—'}`;
+      if (!m.has(k)) m.set(k, { k, oficina: of?.nombre || 'Sin edificio', area: p.area || 'Sin área', equipo: p.equipo || '', personas: [] });
+      m.get(k).personas.push(p);
+    }
+    return [...m.values()].sort((a, b) => b.personas.length - a.personas.length);
+  }, [items, oficinaPorId]);
+  const [eleccion, setEleccion] = useState({});
+  const set = (k, campo, v) => setEleccion(e => ({ ...e, [k]: { ...e[k], [campo]: v } }));
+  if (grupos.length < 2 && items.length < 5) return null;
+  return (
+    <div className="rv-bloque">
+      <p className="rv-bloque-ayuda"><Layers size={14} /> Repartir por grupo: elige el edificio (y el piso si lo sabes) de cada grupo y muévelo entero.</p>
+      {grupos.map(g => {
+        const e = eleccion[g.k] || {};
+        return (
+          <div key={g.k} className="rv-bloque-fila">
+            <span className="rv-persona">
+              <b>{g.area}{g.equipo && ` · ${g.equipo}`}</b>
+              <small>{g.personas.length} {g.personas.length === 1 ? 'persona' : 'personas'} · hoy en {g.oficina}</small>
+            </span>
+            <select className="form-input" value={e.of || ''} onChange={ev => set(g.k, 'of', ev.target.value)} aria-label={`Edificio para ${g.area} ${g.equipo}`}>
+              <option value="">— edificio —</option>
+              {edificios.map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
+            </select>
+            <input className="form-input" placeholder="Piso (opcional)" value={e.piso || ''} onChange={ev => set(g.k, 'piso', ev.target.value)} />
+            <button className="btn btn-primary btn-sm" disabled={!e.of}
+              onClick={() => guardar(ubicarPersonasLote(g.personas.map(p => p.id), Number(e.of), e.piso || ''), `${g.personas.length} personas movidas`)}>
+              Mover {g.personas.length}
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

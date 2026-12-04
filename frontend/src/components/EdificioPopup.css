@@ -174,3 +174,6 @@
   .edp-overlay { padding: 8px; }
   .edp-header, .edp-barra, .edp-cuerpo { padding-left: 14px; padding-right: 14px; }
 }
+
+/* Agente del registro que todavía no tiene equipo */
+.asiento-sin-equipo .asiento-anillo { border-style: dashed; opacity: .75; }

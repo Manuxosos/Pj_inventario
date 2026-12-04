@@ -500,6 +500,34 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     } catch (err) { error500(res, err); }
   });
 
+  // POST /personas/ubicar-lote { ids, oficina_id, piso } — reparte de una vez
+  // a varias personas en un edificio del sistema (ej. la gente de la oficina
+  // suelta "PY" a Recoleta o Fotriem). Las que tienen equipos no se tocan:
+  // su ubicación sale de sus equipos.
+  r.post('/personas/ubicar-lote', async (req, res) => {
+    const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger);
+    const of = parseInt(req.body.oficina_id);
+    const piso = String(req.body.piso || '').trim().toUpperCase();
+    if (!ids.length) return res.status(400).json({ error: 'No hay personas para mover' });
+    const client = await pool.connect();
+    try {
+      const { rows: [oficina] } = await client.query('SELECT id, nombre FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [of]);
+      if (!oficina) return res.status(400).json({ error: 'Elige un edificio del sistema' });
+      await client.query('BEGIN');
+      const { rows: personas } = await client.query(
+        `SELECT p.* FROM correo_personas p WHERE p.id = ANY($1::int[])
+           AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)`, [ids]);
+      for (const p of personas) {
+        const ant = `${await etiqueta(client, 'oficina_id', p.oficina_id)}${p.piso ? ` · ${p.piso}` : ''}`;
+        await client.query('UPDATE correo_personas SET oficina_id = $1, piso = $2, updated_at = NOW() WHERE id = $3', [oficina.id, piso || p.piso, p.id]);
+        await registrar(client, req, { persona_id: p.id, persona_nombre: p.nombre, campo: 'oficina_id', ant, nuevo: `${oficina.nombre}${(piso || p.piso) ? ` · ${piso || p.piso}` : ''}` });
+      }
+      await client.query('COMMIT');
+      res.json({ ok: true, movidas: personas.length });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); error500(res, err); }
+    finally { client.release(); }
+  });
+
   r.delete('/personas/:id', async (req, res) => {
     try {
       const { rows: [p] } = await pool.query('DELETE FROM correo_personas WHERE id = $1 RETURNING *', [req.params.id]);

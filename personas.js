@@ -81,5 +81,17 @@ async function agenteElegido(db, personaId, textoResponsable) {
   return { persona: p, responsable };
 }
 
-module.exports = { normNombre, claveResponsable, internos, clavesPersona, mapaPersonas, personaDeResponsable, enlazarPendientes,
+// Agentes del registro ubicados en un edificio (por su oficina) que todavía
+// no tienen ningún equipo activo: también son agentes de ese edificio aunque
+// el inventario aún no los conozca. Devuelve [{ id, nombre, key, piso }].
+async function agentesSinEquipo(db, edificioId) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.nombre, p.nombre_interno, COALESCE(NULLIF(TRIM(p.piso), ''), 'SIN PISO') AS piso
+       FROM correo_personas p JOIN correo_oficinas o ON o.id = p.oficina_id
+      WHERE o.edificio_id = $1
+        AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)`, [edificioId]);
+  return rows.map(p => ({ id: p.id, nombre: etiquetaInventario(p), key: etiquetaInventario(p).trim().toUpperCase(), piso: p.piso }));
+}
+
+module.exports = { agentesSinEquipo, normNombre, claveResponsable, internos, clavesPersona, mapaPersonas, personaDeResponsable, enlazarPendientes,
   codigoAgente, etiquetaInventario, agenteElegido };

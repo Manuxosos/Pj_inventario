@@ -1133,6 +1133,10 @@ app.get('/api/agentes/tablero', async (req, res) => {
       }
       derivados.set(key, { nombre: info.nombre, piso: mejorPiso, estado: estadoPrincipal(info.estados) });
     }
+    // Agentes del registro en este edificio que todavía no tienen equipo
+    for (const a of await personasReg.agentesSinEquipo(pool, scope)) {
+      if (!derivados.has(a.key)) derivados.set(a.key, { nombre: a.nombre, piso: a.piso, estado: null, sinEquipo: true });
+    }
 
     const { rows: edifRows } = await pool.query('SELECT capacidad_mesa FROM edificios WHERE id = $1', [scope]);
     const capacidadMesa = edifRows[0]?.capacidad_mesa || 7;
@@ -1169,7 +1173,7 @@ app.get('/api/agentes/tablero', async (req, res) => {
       if (!tablero[info.piso]) tablero[info.piso] = {};
       const mesa = asientosMap.get(key)?.mesa || 1;
       if (!tablero[info.piso][mesa]) tablero[info.piso][mesa] = [];
-      tablero[info.piso][mesa].push({ nombre: info.nombre, estado: info.estado });
+      tablero[info.piso][mesa].push({ nombre: info.nombre, estado: info.estado, sinEquipo: !!info.sinEquipo });
     }
     for (const piso of Object.keys(tablero)) {
       for (const mesa of Object.keys(tablero[piso])) {
@@ -1252,6 +1256,14 @@ app.get('/api/agentes/edificios', async (req, res) => {
       if (!porAgente.has(e.agente)) porAgente.set(e.agente, new Map());
       const pisos = porAgente.get(e.agente);
       pisos.set(e.piso, (pisos.get(e.piso) || 0) + 1);
+    }
+    // Más los agentes del registro ubicados en el edificio que aún no tienen equipo
+    for (const ed of edificios) {
+      if (!conteo.has(ed.id)) conteo.set(ed.id, new Map());
+      const porAgente = conteo.get(ed.id);
+      for (const a of await personasReg.agentesSinEquipo(pool, ed.id)) {
+        if (!porAgente.has(a.key)) porAgente.set(a.key, new Map([[a.piso, 1]]));
+      }
     }
     const resultado = edificios.map(ed => {
       const porPiso = new Map();

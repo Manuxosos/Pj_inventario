@@ -124,6 +124,7 @@ export const createEdificio = (data) => api.post('/edificios', data).then(r => r
 export const getCorreos          = ()            => api.get('/correos').then(r => r.data);
 export const crearPersonaCorreo  = (data)        => api.post('/correos/personas', data).then(r => r.data);
 export const editarPersonaCorreo = (id, data)    => api.put(`/correos/personas/${id}`, data).then(r => r.data);
+export const ubicarPersonasLote  = (ids, oficina_id, piso) => api.post('/correos/personas/ubicar-lote', { ids, oficina_id, piso }).then(r => r.data);
 export const borrarPersonaCorreo = (id)          => api.delete(`/correos/personas/${id}`).then(r => r.data);
 export const unirPersonasCorreo   = (id, otra_id) => api.post(`/correos/personas/${id}/unir`, { otra_id }).then(r => r.data);
 export const crearCuentaCorreo   = (data)        => api.post('/correos/cuentas', data).then(r => r.data);
