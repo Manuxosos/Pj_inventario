@@ -354,9 +354,106 @@ module.exports = function seguridadRouter({ pool, error500 }) {
   // ── Procedimientos (referencia, solo lectura) ───────────────────────────
   r.get('/procedimientos', async (req, res) => {
     try {
-      const { rows } = await pool.query('SELECT * FROM seguridad_procedimientos ORDER BY orden');
+      const { rows } = await pool.query('SELECT * FROM seguridad_procedimientos ORDER BY orden, id');
       res.json(rows);
     } catch (err) { error500(res, err); }
+  });
+
+  // ── SGSI: documentos (políticas, procesos, procedimientos) ───────────────
+  const TIPOS_DOC   = ['politica', 'proceso', 'procedimiento'];
+  const ESTADOS_DOC = ['borrador', 'revision', 'aprobado'];
+  const datosDoc = (b) => {
+    const titulo = String(b.titulo || '').trim();
+    if (!titulo) return { error: 'El título es obligatorio' };
+    if (!TIPOS_DOC.includes(b.tipo)) return { error: 'Tipo inválido' };
+    if (!ESTADOS_DOC.includes(b.estado)) return { error: 'Estado inválido' };
+    return { v: [titulo, String(b.contenido || ''), b.tipo, String(b.codigo || '').trim(), b.estado,
+      String(b.version || '1.0').trim(), String(b.objetivo || '').trim(),
+      b.responsable_rol_id ? Number(b.responsable_rol_id) : null, b.padre_id ? Number(b.padre_id) : null] };
+  };
+  r.post('/procedimientos', async (req, res) => {
+    const d = datosDoc(req.body);
+    if (d.error) return res.status(400).json({ error: d.error });
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO seguridad_procedimientos (titulo, contenido, tipo, codigo, estado, version, objetivo, responsable_rol_id, padre_id, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, (SELECT COALESCE(MAX(orden),0)+1 FROM seguridad_procedimientos)) RETURNING *`, d.v);
+      res.status(201).json(rows[0]);
+    } catch (err) { error500(res, err); }
+  });
+  r.put('/procedimientos/:id', async (req, res) => {
+    const d = datosDoc(req.body);
+    if (d.error) return res.status(400).json({ error: d.error });
+    if (Number(req.body.padre_id) === Number(req.params.id)) return res.status(400).json({ error: 'Un documento no puede depender de sí mismo' });
+    try {
+      const { rows } = await pool.query(
+        `UPDATE seguridad_procedimientos SET titulo=$1, contenido=$2, tipo=$3, codigo=$4, estado=$5, version=$6, objetivo=$7,
+           responsable_rol_id=$8, padre_id=$9, updated_at=NOW() WHERE id=$10 RETURNING *`, [...d.v, req.params.id]);
+      if (!rows.length) return res.status(404).json({ error: 'No existe' });
+      res.json(rows[0]);
+    } catch (err) { error500(res, err); }
+  });
+  r.delete('/procedimientos/:id', async (req, res) => {
+    try {
+      await pool.query('DELETE FROM seguridad_procedimientos WHERE id = $1', [req.params.id]);
+      res.json({ ok: true });
+    } catch (err) { error500(res, err); }
+  });
+
+  // ── SGSI: estructura funcional (roles) ───────────────────────────────────
+  const SENSIB = ['', 'critica', 'alta', 'media', 'baja'];
+  const datosRol = (b) => {
+    const nombre = String(b.nombre || '').trim();
+    if (!nombre) return { error: 'El nombre del rol es obligatorio' };
+    if (!SENSIB.includes(b.sensibilidad || '')) return { error: 'Sensibilidad inválida' };
+    const reporta = Array.isArray(b.reporta_a) ? b.reporta_a.map(Number).filter(Number.isInteger) : [];
+    const t = (k) => String(b[k] || '').trim();
+    return { v: [nombre, t('mision'), t('funciones'), reporta, t('informacion'), t('accesos'), b.sensibilidad || '', t('nota'), !!b.nuevo] };
+  };
+  r.get('/sgsi/roles', async (req, res) => {
+    try {
+      const { rows } = await pool.query('SELECT * FROM sgsi_roles ORDER BY orden, id');
+      res.json(rows);
+    } catch (err) { error500(res, err); }
+  });
+  r.post('/sgsi/roles', async (req, res) => {
+    const d = datosRol(req.body);
+    if (d.error) return res.status(400).json({ error: d.error });
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO sgsi_roles (nombre, mision, funciones, reporta_a, informacion, accesos, sensibilidad, nota, nuevo, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, (SELECT COALESCE(MAX(orden),0)+1 FROM sgsi_roles)) RETURNING *`, d.v);
+      res.status(201).json(rows[0]);
+    } catch (err) {
+      if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un rol con ese nombre' });
+      error500(res, err);
+    }
+  });
+  r.put('/sgsi/roles/:id', async (req, res) => {
+    const d = datosRol(req.body);
+    if (d.error) return res.status(400).json({ error: d.error });
+    if (d.v[3].includes(Number(req.params.id))) return res.status(400).json({ error: 'Un rol no puede reportarse a sí mismo' });
+    try {
+      const { rows } = await pool.query(
+        `UPDATE sgsi_roles SET nombre=$1, mision=$2, funciones=$3, reporta_a=$4, informacion=$5, accesos=$6, sensibilidad=$7,
+           nota=$8, nuevo=$9, updated_at=NOW() WHERE id=$10 RETURNING *`, [...d.v, req.params.id]);
+      if (!rows.length) return res.status(404).json({ error: 'No existe' });
+      res.json(rows[0]);
+    } catch (err) {
+      if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un rol con ese nombre' });
+      error500(res, err);
+    }
+  });
+  r.delete('/sgsi/roles/:id', async (req, res) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE sgsi_roles SET reporta_a = array_remove(reporta_a, $1::int)', [req.params.id]);
+      await client.query('DELETE FROM sgsi_roles WHERE id = $1', [req.params.id]);
+      await client.query('COMMIT');
+      res.json({ ok: true });
+    } catch (err) { await client.query('ROLLBACK'); error500(res, err); }
+    finally { client.release(); }
   });
 
   return r;

@@ -2,6 +2,7 @@ const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 require('dotenv').config();
 const seedSeguridad = require('./seed_seguridad_v2.json');
+const seedSgsiRoles = require('./seed_sgsi_roles.json');
 
 const pool = new Pool({
   host:     process.env.DB_HOST     || 'localhost',
@@ -832,6 +833,53 @@ async function initSchema() {
       );
     }
     console.log('Semilla de Seguridad cargada.');
+  }
+
+  // ── SGSI: estructura funcional (roles) y documentos ──────────────────────
+  // Los documentos son los mismos procedimientos de Seguridad, con un tipo
+  // (política / proceso / procedimiento), estado de aprobación, versión y
+  // responsable. Los que ya existían quedan como procedimientos aprobados.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sgsi_roles (
+      id           SERIAL PRIMARY KEY,
+      nombre       TEXT NOT NULL UNIQUE,
+      mision       TEXT NOT NULL DEFAULT '',
+      funciones    TEXT NOT NULL DEFAULT '',
+      reporta_a    INTEGER[] NOT NULL DEFAULT '{}',
+      informacion  TEXT NOT NULL DEFAULT '',
+      accesos      TEXT NOT NULL DEFAULT '',
+      sensibilidad TEXT NOT NULL DEFAULT '' CHECK (sensibilidad IN ('','critica','alta','media','baja')),
+      nota         TEXT NOT NULL DEFAULT '',
+      nuevo        BOOLEAN NOT NULL DEFAULT false,
+      orden        INTEGER NOT NULL DEFAULT 0,
+      updated_at   TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'procedimiento'`);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS codigo TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS estado TEXT NOT NULL DEFAULT 'aprobado'`);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS version TEXT NOT NULL DEFAULT '1.0'`);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS objetivo TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS responsable_rol_id INTEGER REFERENCES sgsi_roles(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS padre_id INTEGER REFERENCES seguridad_procedimientos(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()`);
+
+  const { rows: rolesCheck } = await pool.query('SELECT COUNT(*) n FROM sgsi_roles');
+  if (parseInt(rolesCheck[0].n) === 0) {
+    const ids = {};
+    for (const r of seedSgsiRoles) {
+      const { rows } = await pool.query(
+        `INSERT INTO sgsi_roles (nombre, mision, funciones, informacion, accesos, sensibilidad, nota, nuevo, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+        [r.nombre, r.mision, r.funciones, r.informacion, r.accesos, r.sensibilidad, r.nota, r.nuevo, r.orden]
+      );
+      ids[r.nombre] = rows[0].id;
+    }
+    for (const r of seedSgsiRoles) {
+      const sup = r.reporta_a.map(n => ids[n]).filter(Boolean);
+      if (sup.length) await pool.query('UPDATE sgsi_roles SET reporta_a = $2 WHERE id = $1', [ids[r.nombre], sup]);
+    }
+    console.log('Estructura funcional del SGSI cargada.');
   }
 
   // Crear admin por defecto si no hay usuarios

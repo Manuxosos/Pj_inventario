@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2, ArrowRight, Clock, Mail, ShieldCheck, CheckSquare, Route as RouteIcon,
   SkipForward, PartyPopper, ChevronDown, MapPin, Users,
-  Ticket, Armchair, ClipboardList, Ban, LayoutDashboard, Wallet, Building2, RefreshCw,
+  Ticket, Armchair, ClipboardList, Ban, LayoutDashboard, Wallet, Building2, RefreshCw, Layers,
 } from 'lucide-react';
 import EdificioIso from './EdificioIso';
 import {
@@ -83,6 +83,7 @@ const GRUPOS_MODULOS = [
     { to: '/usuarios', Icono: Users, nombre: 'Usuarios', desc: 'Accesos al sistema', solo: 'admin' },
   ] },
   { titulo: 'Cómo se hace', tono: 'morado', modulos: [
+    { to: '/sgsi', Icono: Layers, nombre: 'SGSI', desc: 'Roles, políticas y procesos', solo: 'admin' },
     { to: '/procesos', Icono: RouteIcon, nombre: 'Procesos', desc: 'Guías paso a paso', solo: 'admin' },
   ] },
 ];

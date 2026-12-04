@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home } from 'lucide-react';
+import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home, Layers } from 'lucide-react';
 import Login from './components/Login';
 import { getEquipo, getEdificios, getTareas, setEdificioActivo } from './api';
 import Toast from './components/Toast';
@@ -16,6 +16,7 @@ const EquipoModal  = lazy(() => import('./components/EquipoModal'));
 const Hoy          = lazy(() => import('./components/Hoy'));
 const Procesos     = lazy(() => import('./components/Procesos'));
 const Entrada      = lazy(() => import('./components/Entrada'));
+const SGSI         = lazy(() => import('./components/SGSI'));
 const Dashboard    = lazy(() => import('./components/Dashboard'));
 const Usuarios     = lazy(() => import('./components/Usuarios'));
 const Tareas       = lazy(() => import('./components/Tareas'));
@@ -307,6 +308,9 @@ export default function App() {
           {esAdmin && (
             <div className="sidebar-grupo">
               <span className="sidebar-grupo-label">Cómo se hace</span>
+              <NavLink to="/sgsi" className={navClass} title="SGSI" onClick={navegar3D}>
+                <Layers size={16} /> <span className="nav-txt">SGSI</span>
+              </NavLink>
               <NavLink to="/procesos" className={navClass} title="Procesos" onClick={navegar3D}>
                 <RouteIcon size={16} /> <span className="nav-txt">Procesos</span>
               </NavLink>
@@ -322,7 +326,7 @@ export default function App() {
     '/inicio': [Sun, 'Hoy'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
     '/agentes': [Armchair, 'Agentes y edificios'], '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
     '/bajas': [Ban, 'Bajas'], '/dashboard': [LayoutDashboard, 'Dashboard'], '/gastos': [Wallet, 'Gastos'],
-    '/seguridad': [ShieldCheck, 'Seguridad'], '/usuarios': [Users, 'Usuarios'], '/procesos': [RouteIcon, 'Procesos'],
+    '/seguridad': [ShieldCheck, 'Seguridad'], '/usuarios': [Users, 'Usuarios'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'SGSI'],
   };
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname] || [Sun, ''];
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
@@ -446,6 +450,9 @@ export default function App() {
         } />
         <Route path="/seguridad" element={
           esAdmin ? seccion(<Seguridad showToast={showToast} />) : <Navigate to="/inicio" replace />
+        } />
+        <Route path="/sgsi" element={
+          esAdmin ? seccion(<SGSI showToast={showToast} />) : <Navigate to="/inicio" replace />
         } />
         <Route path="/procesos" element={
           esAdmin ? seccion(<Procesos />) : <Navigate to="/inicio" replace />

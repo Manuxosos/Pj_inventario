@@ -169,3 +169,10 @@ export const actualizarSeguridadAccion = (id, d)  => api.put(`/seguridad/accione
 export const borrarSeguridadAccion   = (id)       => api.delete(`/seguridad/acciones/${id}`).then(r => r.data);
 
 export const getSeguridadProcedimientos = ()      => api.get('/seguridad/procedimientos').then(r => r.data);
+export const crearDocumentoSgsi      = (data)     => api.post('/seguridad/procedimientos', data).then(r => r.data);
+export const actualizarDocumentoSgsi = (id, d)    => api.put(`/seguridad/procedimientos/${id}`, d).then(r => r.data);
+export const borrarDocumentoSgsi     = (id)       => api.delete(`/seguridad/procedimientos/${id}`).then(r => r.data);
+export const getRolesSgsi            = ()         => api.get('/seguridad/sgsi/roles').then(r => r.data);
+export const crearRolSgsi            = (data)     => api.post('/seguridad/sgsi/roles', data).then(r => r.data);
+export const actualizarRolSgsi       = (id, d)    => api.put(`/seguridad/sgsi/roles/${id}`, d).then(r => r.data);
+export const borrarRolSgsi           = (id)       => api.delete(`/seguridad/sgsi/roles/${id}`).then(r => r.data);
