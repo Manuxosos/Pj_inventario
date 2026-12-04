@@ -149,6 +149,63 @@ app.get('/api/equipos', async (req, res) => {
   }
 });
 
+// ── Agentes (registro único) ─────────────────────────────────────────────
+// GET /api/agentes-registro — todos los agentes con su ID y sus equipos (del
+// edificio activo). Lo usan el formulario de equipo y Tickets para elegir al
+// agente; el equipo es algo que el agente tiene, no una identidad aparte.
+app.get('/api/agentes-registro', async (req, res) => {
+  try {
+    const scope = scopeEdificio(req);
+    const { rows: personas } = await pool.query(
+      'SELECT id, nombre, area, jerarquia, nombre_interno FROM correo_personas ORDER BY nombre');
+    const params = [];
+    let qe = `SELECT id, id_activo, marca_modelo, numero_serie, responsable, persona_id, piso, edificio_id, estado
+                FROM equipos WHERE eliminado_en IS NULL`;
+    if (scope != null) { params.push(scope); qe += ' AND edificio_id = $1'; }
+    const { rows: equipos } = await pool.query(qe + ' ORDER BY id_activo', params);
+    res.json({
+      agentes: personas.map(p => ({ ...p, codigo: personasReg.codigoAgente(p.id) })),
+      equipos,
+    });
+  } catch (err) { error500(res, err); }
+});
+
+// POST /api/agentes-registro { responsable, nombre } — registra como agente a
+// un responsable del inventario que no estaba en el registro y le asigna
+// todos sus equipos. Queda en el historial de Correos.
+app.post('/api/agentes-registro', requireRol('admin', 'it'), async (req, res) => {
+  const texto = String(req.body.responsable || '').trim();
+  const nombre = String(req.body.nombre || texto).trim().toLowerCase().replace(/(^|[\s'.-])\p{L}/gu, m => m.toUpperCase());
+  if (!nombre) return res.status(400).json({ error: 'Falta el nombre del agente' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const clave = personasReg.claveResponsable(texto);
+    const interno = texto && personasReg.claveResponsable(nombre) !== clave ? texto : '';
+    const { rows: [p] } = await client.query(
+      `INSERT INTO correo_personas (nombre, jerarquia, nombre_interno, orden)
+       VALUES ($1,'Agente',$2,(SELECT COALESCE(MAX(orden),0)+1 FROM correo_personas)) RETURNING id, nombre, area, jerarquia, nombre_interno`,
+      [nombre, interno]);
+    let ids = [];
+    if (clave) {
+      const { rows: eqs } = await client.query(
+        `SELECT id, responsable FROM equipos WHERE eliminado_en IS NULL AND persona_id IS NULL AND TRIM(COALESCE(responsable,'')) <> ''`);
+      ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = $1 WHERE id = ANY($2::int[])', [p.id, ids]);
+    }
+    await client.query(
+      `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo)
+       VALUES ($1,$2,$3,$4,'creacion','',$5)`,
+      [p.id, p.nombre, req.user.id, req.user.nombre || req.user.usuario,
+       `Agente ${personasReg.codigoAgente(p.id)} registrado${texto ? ` desde el inventario (${texto}, ${ids.length} equipos)` : ''}`]);
+    await client.query('COMMIT');
+    res.status(201).json({ ...p, codigo: personasReg.codigoAgente(p.id), equipos: ids.length });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    error500(res, err);
+  } finally { client.release(); }
+});
+
 // GET /api/equipos/papelera — equipos eliminados (solo admin)
 // IMPORTANTE: debe ir antes de /api/equipos/:id para que Express no
 // interprete "papelera" como un id
@@ -192,6 +249,9 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
     if (!Number.isInteger(edificioId)) {
       return res.status(400).json({ error: 'Debe especificar el edificio' });
     }
+    // El agente se elige por su ID (persona_id); el texto del responsable sale de él
+    const agente = await personasReg.agenteElegido(pool, req.body.persona_id, req.body.responsable);
+    if (agente !== undefined) req.body.responsable = agente?.responsable ?? '';
     const vals = EQUIPO_FIELDS.map(f => {
       const v = req.body[f] ?? '';
       return (f === 'numero_serie' && v === '') ? null : v;
@@ -202,7 +262,8 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
       [...vals, edificioId]
     );
     const newId = rows[0].id;
-    await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [await personasReg.personaDeResponsable(pool, req.body.responsable), newId]);
+    await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2',
+      [agente !== undefined ? (agente?.persona.id ?? null) : await personasReg.personaDeResponsable(pool, req.body.responsable), newId]);
     const label = req.body.id_activo || req.body.numero_serie || String(newId);
     await pool.query(
       `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
@@ -212,6 +273,7 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
     res.status(201).json({ id: newId });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un equipo con ese número de serie' });
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -224,6 +286,8 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     if (!old || (scope != null && old.edificio_id !== scope)) {
       return res.status(404).json({ error: 'No encontrado' });
     }
+    const agente = await personasReg.agenteElegido(pool, req.body.persona_id, req.body.responsable);
+    if (agente !== undefined) req.body.responsable = agente?.responsable ?? '';
 
     const vals = EQUIPO_FIELDS.map(f => {
       const v = req.body[f] ?? '';
@@ -232,8 +296,11 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     vals.push(req.params.id);
     const sets = EQUIPO_FIELDS.map((f, i) => `${f} = $${i + 1}`).join(', ');
     await pool.query(`UPDATE equipos SET ${sets} WHERE id = $${EQUIPO_FIELDS.length + 1}`, vals);
-    // Si cambió el responsable, el equipo se vuelve a enlazar a su persona
-    if (personasReg.claveResponsable(old.responsable) !== personasReg.claveResponsable(req.body.responsable)) {
+    // El equipo queda asignado al agente elegido; si solo vino texto, se
+    // vuelve a enlazar por nombre cuando cambió
+    if (agente !== undefined) {
+      await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [agente?.persona.id ?? null, req.params.id]);
+    } else if (personasReg.claveResponsable(old.responsable) !== personasReg.claveResponsable(req.body.responsable)) {
       await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [await personasReg.personaDeResponsable(pool, req.body.responsable), req.params.id]);
     }
 
@@ -254,6 +321,7 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un equipo con ese número de serie' });
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -507,8 +575,9 @@ app.get('/api/tickets/catalogo', async (req, res) => {
                 FROM equipos WHERE eliminado_en IS NULL`;
     if (scope != null) { params.push(scope); qe += ` AND edificio_id = $1`; }
     const { rows: equipos } = await pool.query(qe + ' ORDER BY id_activo', params);
-    const { rows: personas } = await pool.query(
+    const { rows: personasDb } = await pool.query(
       'SELECT id, nombre, area, jerarquia, nombre_interno FROM correo_personas ORDER BY nombre');
+    const personas = personasDb.map(p => ({ ...p, codigo: personasReg.codigoAgente(p.id) }));
     const { rows: procedimientos } = req.user.rol === 'admin'
       ? await pool.query('SELECT id, titulo, codigo FROM seguridad_procedimientos ORDER BY orden, id')
       : { rows: [] };
@@ -575,17 +644,19 @@ app.post('/api/tickets', requireRol('admin', 'it'), async (req, res) => {
       if (!equipo || (scope != null && equipo.edificio_id !== scope)) return res.status(400).json({ error: 'El equipo no existe en este edificio' });
     }
     if (tipo.pide_equipo && !equipo) return res.status(400).json({ error: 'Elige el equipo' });
-    let personaId = req.body.persona_id ? parseInt(req.body.persona_id) : (equipo?.persona_id ?? null);
-    let persona = null;
-    if (personaId) {
-      ({ rows: [persona] } = await client.query('SELECT id, nombre FROM correo_personas WHERE id = $1', [personaId]));
-      if (!persona) personaId = null;
+    // Todo ticket es de un agente (su ID); el equipo tiene que ser suyo
+    const personaId = parseInt(req.body.persona_id);
+    const { rows: [persona] } = Number.isInteger(personaId)
+      ? await client.query('SELECT id, nombre FROM correo_personas WHERE id = $1', [personaId]) : { rows: [] };
+    if (!persona) return res.status(400).json({ error: 'Elige el agente' });
+    if (equipo && equipo.persona_id !== persona.id) {
+      return res.status(400).json({ error: 'Ese equipo no está asignado a este agente. Asígnalo primero en Inventario.' });
     }
     const edificioId = equipo?.edificio_id ?? (req.user.edificio_id != null ? req.user.edificio_id : parseInt(req.body.edificio_id));
     if (!Number.isInteger(edificioId)) return res.status(400).json({ error: 'Debe especificar el edificio' });
 
     // Descripción armada sola: acción · persona · equipo · piso
-    const quien = persona?.nombre || equipo?.responsable || '';
+    const quien = `${personasReg.codigoAgente(persona.id)} ${persona.nombre}`;
     const descripcion = [tipo.nombre, quien, equipo && (equipo.id_activo || equipo.numero_serie), equipo?.piso, nota]
       .filter(Boolean).join(' · ');
 
@@ -594,7 +665,7 @@ app.post('/api/tickets', requireRol('admin', 'it'), async (req, res) => {
       `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id, equipo_id, resultado, pasos, nota)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [tipo.categoria, descripcion, req.user.id, req.user.nombre || req.user.usuario, edificioId,
-       tipo.id, personaId, equipo?.id ?? null, resultado, JSON.stringify(pasos), nota]);
+       tipo.id, persona.id, equipo?.id ?? null, resultado, JSON.stringify(pasos), nota]);
     // Una entrega de accesorio queda registrada en el equipo (con historial)
     let actualizado = null;
     if (equipo && tipo.accesorio && tipo.accion === 'entrega' && resultado === 'resuelto'

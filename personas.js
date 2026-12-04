@@ -60,4 +60,26 @@ async function enlazarPendientes(db) {
   return n;
 }
 
-module.exports = { normNombre, claveResponsable, internos, clavesPersona, mapaPersonas, personaDeResponsable, enlazarPendientes };
+// ID único del agente: sale de su registro (correo_personas.id) y es el que
+// se muestra en Inventario, Agentes, Correos y Tickets.
+const codigoAgente = (id) => (id == null ? '' : `AG-${String(id).padStart(4, '0')}`);
+
+// Texto que se guarda en equipos.responsable para un agente: su primer
+// nombre interno (el que usa el inventario) o su nombre real.
+const etiquetaInventario = (p) => internos(p.nombre_interno)[0] || p.nombre;
+
+// Resuelve el agente que viene de un formulario (persona_id). Devuelve
+// { persona, responsable } o null si no se eligió ninguno.
+async function agenteElegido(db, personaId, textoResponsable) {
+  if (personaId === undefined) return undefined;          // el formulario no lo manda: no se toca
+  if (personaId === null || personaId === '') return null; // se quitó el agente
+  const { rows: [p] } = await db.query('SELECT id, nombre, nombre_interno FROM correo_personas WHERE id = $1', [Number(personaId)]);
+  if (!p) throw Object.assign(new Error('El agente no existe'), { status: 400 });
+  // Si el texto que vino ya es uno de sus nombres, se respeta; si no, se usa el suyo
+  const responsable = textoResponsable && clavesPersona(p).includes(claveResponsable(textoResponsable))
+    ? String(textoResponsable).trim() : etiquetaInventario(p);
+  return { persona: p, responsable };
+}
+
+module.exports = { normNombre, claveResponsable, internos, clavesPersona, mapaPersonas, personaDeResponsable, enlazarPendientes,
+  codigoAgente, etiquetaInventario, agenteElegido };

@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { createEquipo, updateEquipo, getHistorialEquipo, updateNota, getOpciones } from '../api';
+import { createEquipo, updateEquipo, getHistorialEquipo, updateNota, getOpciones, getAgentesRegistro, registrarAgente } from '../api';
+import SelectorAgente from './SelectorAgente';
+import { codigoAgente } from '../agente';
 import { MessageSquare, MessageSquarePlus } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { CAMPO_LABEL } from '../campoLabel';
@@ -18,7 +20,7 @@ const FIELDS = [
   { key: 'id_ex', label: 'ID EX', group: 'general' },
   { key: 'piso', label: 'Piso', group: 'general', type: 'piso' },
   { key: 'team', label: 'Responsable IT', group: 'general' },
-  { key: 'responsable', label: 'Agente', group: 'general' },
+  { key: 'responsable', label: 'Agente', group: 'general', type: 'agente' },
   { key: 'estado', label: 'Estado', group: 'general', type: 'select',
     // "De baja" se maneja aparte desde el botón "Dar de baja" (pestaña
     // Bajas), no como un estado más: un equipo dado de baja se retira del
@@ -57,6 +59,10 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
   const [pisos,      setPisos]      = useState([]);
   const [pisoManual, setPisoManual] = useState(false);
   const [confirmDescartar, setConfirmDescartar] = useState(false);
+  // El agente se elige por su ID único (registro de personas); el texto del
+  // responsable lo pone el servidor. persona_id solo viaja si se cambió.
+  const [registro, setRegistro] = useState(null);
+  const [agenteCambiado, setAgenteCambiado] = useState(false);
   const isView = mode === 'view';
   const puedeNota = rol === 'admin' || rol === 'it';
   const snapshotInicial = useRef(JSON.stringify(form));
@@ -76,7 +82,18 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
 
   useEffect(() => {
     if (!isView) getOpciones().then(o => setPisos(o.pisos || []));
+    if (!isView) getAgentesRegistro().then(setRegistro).catch(() => setRegistro({ agentes: [], equipos: [] }));
   }, [isView]);
+
+  const elegirAgente = (a) => {
+    setAgenteCambiado(true);
+    setForm(f => ({ ...f, persona_id: a ? a.id : null, persona_nombre: a?.nombre || '', responsable: a ? (a.nombre_interno?.split(',')[0]?.trim() || a.nombre) : '' }));
+  };
+  const darIdAlActual = async () => {
+    const nuevo = await registrarAgente(form.responsable);
+    const r = await getAgentesRegistro(); setRegistro(r);
+    elegirAgente(r.agentes.find(a => a.id === nuevo.id) || nuevo);
+  };
 
   useEffect(() => {
     if (form.piso && pisos.length && !pisos.includes(form.piso)) {
@@ -102,8 +119,10 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
     setSaving(true);
     setError('');
     try {
-      if (mode === 'edit') await updateEquipo(equipo.id, form);
-      else await createEquipo(form);
+      const datos = { ...form };
+      if (!agenteCambiado) delete datos.persona_id;
+      if (mode === 'edit') await updateEquipo(equipo.id, datos);
+      else await createEquipo(datos);
       onSaved(mode === 'edit' ? 'Equipo actualizado correctamente' : 'Equipo creado correctamente');
     } catch (err) {
       setError(err.response?.data?.error || 'Error al guardar.');
@@ -159,8 +178,27 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
                   {groupFields.map(field => (
                     <div key={field.key} className={`form-group ${field.type === 'textarea' ? 'full-width' : ''}`}>
                       <label className="form-label">{field.label}</label>
-                      {isView ? (
+                      {isView && field.type === 'agente' ? (
+                        <div className="view-value">
+                          {form.persona_id ? <><span className="sa-codigo">{codigoAgente(form.persona_id)}</span> {form.persona_nombre || form.responsable}</> : (form.responsable || <span className="text-muted">—</span>)}
+                          {!form.persona_id && form.responsable && <small className="text-muted"> · sin ID de agente</small>}
+                        </div>
+                      ) : isView ? (
                         <div className="view-value">{form[field.key] || <span className="text-muted">—</span>}</div>
+                      ) : field.type === 'agente' ? (
+                        !registro ? <div className="view-value text-muted">Cargando agentes…</div> : (
+                          <div className="ea-agente">
+                            <SelectorAgente agentes={registro.agentes} equipos={registro.equipos}
+                              agente={form.persona_id ? (registro.agentes.find(a => a.id === form.persona_id) || { id: form.persona_id, nombre: form.persona_nombre || form.responsable }) : null}
+                              onElegir={elegirAgente}
+                              onRegistrado={async (nuevo) => { const r = await getAgentesRegistro(); setRegistro(r); elegirAgente(r.agentes.find(a => a.id === nuevo.id) || nuevo); }} />
+                            {!form.persona_id && form.responsable && !agenteCambiado && (
+                              <p className="ea-actual">Ahora dice <b>{form.responsable}</b>, sin ID de agente.{' '}
+                                <button type="button" className="btn-link-small" onClick={darIdAlActual}>Darle ID de agente</button>
+                              </p>
+                            )}
+                          </div>
+                        )
                       ) : field.type === 'piso' ? (
                         pisoManual ? (
                           <div className="piso-manual-group">

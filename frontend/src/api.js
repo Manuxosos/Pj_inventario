@@ -74,6 +74,9 @@ export const deleteTarea = (id)       => api.delete(`/tareas/${id}`).then(r => r
 export const getTickets    = ()     => api.get('/tickets').then(r => r.data);
 export const createTicket  = (data) => api.post('/tickets', { ...data, edificio_id: data.edificio_id ?? edificioActivo }).then(r => r.data);
 export const deleteTicket  = (id)   => api.delete(`/tickets/${id}`).then(r => r.data);
+// Registro único de agentes (ID AG-0000) y alta desde un responsable del inventario
+export const getAgentesRegistro = () => api.get('/agentes-registro').then(r => r.data);
+export const registrarAgente    = (responsable, nombre) => api.post('/agentes-registro', { responsable, nombre }).then(r => r.data);
 export const getCatalogoTickets = () => api.get('/tickets/catalogo').then(r => r.data);
 export const crearTipoTicket    = (data) => api.post('/tickets/tipos', data).then(r => r.data);
 export const editarTipoTicket   = (id, data) => api.put(`/tickets/tipos/${id}`, data).then(r => r.data);

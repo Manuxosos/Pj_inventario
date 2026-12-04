@@ -92,3 +92,7 @@ textarea.form-input { resize: vertical; }
 
 .historial-usuario { font-size: 11px; color: var(--text-muted); }
 .historial-nota    { font-size: 12px; color: var(--text-muted); font-style: italic; }
+
+/* Agente del equipo: se elige por su ID único */
+.ea-agente { display: flex; flex-direction: column; gap: 6px; }
+.ea-actual { font-size: 12px; color: var(--text-muted); margin: 0; }

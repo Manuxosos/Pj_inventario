@@ -22,6 +22,8 @@ import Edificio3D from './Edificio3D';
 import './Agentes.css';
 import './EdificioPopup.css';
 import './Correos.css';
+import './SelectorAgente.css';
+import { codigoAgente } from '../agente';
 
 // Estado de una cuenta de correo. Usa los colores de estado de la marca con
 // su icono y su palabra, igual que los estados de equipo.
@@ -753,7 +755,7 @@ function FichaPersona({ p, ctx, onClose }) {
       <header className="cm-ficha-cab">
         <span className="cm-avatar cm-avatar-g" data-jer={p.jerarquia}><JIcon size={18} /></span>
         <div>
-          <h3>{p.nombre}</h3>
+          <h3>{p.nombre} <span className="sa-codigo" title="ID único del agente">{codigoAgente(p.id)}</span></h3>
           <span className="cm-ficha-estado"><Punto estado={estado} /> {ESTADO_PERSONA[estado].label}</span>
         </div>
         <button className="modal-close" onClick={onClose} aria-label="Cerrar ficha"><X size={16} /></button>

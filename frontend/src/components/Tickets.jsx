@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, createElement } from 'react';
+import { useState, useEffect, createElement } from 'react';
 import { createPortal } from 'react-dom';
 import {
   getTickets, createTicket, deleteTicket, getCatalogoTickets, crearTipoTicket, editarTipoTicket,
@@ -8,6 +8,8 @@ import {
   CheckCircle2, ArrowUpRight, Clock, Laptop, User, Route, Settings2, ChevronLeft, Check, Pencil,
 } from 'lucide-react';
 import { parseProcedimiento, slug } from './procedimiento';
+import SelectorAgente from './SelectorAgente';
+import { codigoAgente } from '../agente';
 import './Tickets.css';
 
 // Tickets estandarizados: el IT elige qué hizo (catálogo de acciones), a
@@ -148,7 +150,7 @@ export default function Tickets({ rol, refresh, showToast }) {
       )}
 
       {registrando && cat && (
-        <Registro cat={cat} onClose={() => setRegistrando(false)}
+        <Registro cat={cat} onRecargar={() => getCatalogoTickets().then(c => { setCat(c); return c; })} onClose={() => setRegistrando(false)}
           onHecho={(t) => {
             setRegistrando(false);
             toast(t.equipo_actualizado ? `Ticket registrado. ${ACCESORIOS[t.equipo_actualizado]} quedó marcado en el equipo.` : 'Ticket registrado');
@@ -181,7 +183,9 @@ function TicketCard({ t, cat, esAdmin, borrando, onDelete }) {
         </div>
         {t.tipo_id ? (
           <p className="tk-quien">
-            {(t.persona_nombre || t.equipo_responsable) && <span><User size={12} /> {t.persona_nombre || t.equipo_responsable}{t.persona_area && <small> · {t.persona_area}</small>}</span>}
+            {t.persona_id
+              ? <span><span className="sa-codigo">{codigoAgente(t.persona_id)}</span> {t.persona_nombre}{t.persona_area && <small> · {t.persona_area}</small>}</span>
+              : t.equipo_responsable && <span><User size={12} /> {t.equipo_responsable}</span>}
             {t.equipo_activo && <span><Laptop size={12} /> <span className="mono">{t.equipo_activo}</span>{t.equipo_piso && <small> · {t.equipo_piso}</small>}</span>}
             {t.edificio_nombre && <small>{t.edificio_nombre}</small>}
           </p>
@@ -216,9 +220,8 @@ function Modal({ titulo, onClose, children, pie, ancho = 760 }) {
 }
 
 // ── Registrar: qué → a quién → pasos → resultado ─────────────────────────
-function Registro({ cat, onClose, onHecho }) {
+function Registro({ cat, onClose, onHecho, onRecargar }) {
   const [tipo, setTipo] = useState(null);
-  const [q, setQ] = useState('');
   const [persona, setPersona] = useState(null);
   const [equipo, setEquipo] = useState(null);
   const [pasos, setPasos] = useState([]);
@@ -229,41 +232,24 @@ function Registro({ cat, onClose, onHecho }) {
   const [error, setError] = useState('');
 
   const activos = cat.tipos.filter(t => t.activo);
-  const personaPorId = useMemo(() => new Map(cat.personas.map(p => [p.id, p])), [cat]);
-
   const elegirTipo = (t) => {
     const ps = pasosDe(t);
     setTipo(t); setPasos(ps); setHechos(new Set(ps)); setError('');
   };
 
-  // Buscador único: personas (nombre real o interno) y equipos (activo, serie, responsable)
-  const resultados = useMemo(() => {
-    const s = slug(q.trim());
-    if (s.length < 2) return [];
-    const ps = cat.personas.filter(p => slug(`${p.nombre} ${p.nombre_interno}`).includes(s)).slice(0, 6)
-      .map(p => ({ k: `p${p.id}`, persona: p }));
-    const es = cat.equipos.filter(e => slug(`${e.id_activo} ${e.numero_serie} ${e.responsable}`).includes(s)).slice(0, 6)
-      .map(e => ({ k: `e${e.id}`, equipo: e }));
-    return [...ps, ...es];
-  }, [q, cat]);
-
   const equiposDePersona = persona ? cat.equipos.filter(e => e.persona_id === persona.id) : [];
 
-  const elegir = (r) => {
-    if (r.persona) {
-      setPersona(r.persona);
-      const suyos = cat.equipos.filter(e => e.persona_id === r.persona.id);
-      setEquipo(suyos.length === 1 ? suyos[0] : null);
-    } else {
-      setEquipo(r.equipo);
-      setPersona(r.equipo.persona_id ? personaPorId.get(r.equipo.persona_id) || null : null);
-    }
-    setQ('');
+  // Se elige siempre al AGENTE; si se lo encontró por un equipo suyo, ese
+  // equipo queda preseleccionado.
+  const elegirAgente = (a, equipoEncontrado, equipos = cat.equipos) => {
+    setPersona(a);
+    const suyos = a ? equipos.filter(e => e.persona_id === a.id) : [];
+    setEquipo(equipoEncontrado || (suyos.length === 1 ? suyos[0] : null));
   };
 
   const falta = !tipo ? 'Elige qué hiciste'
-    : tipo.pide_equipo && !equipo ? 'Elige el equipo'
-    : !tipo.pide_equipo && !persona && !equipo ? 'Elige a quién atendiste'
+    : !persona ? 'Elige el agente'
+    : tipo.pide_equipo && !equipo ? 'Elige el equipo del agente'
     : tipo.pide_nota && !nota.trim() ? 'Agrega un detalle corto'
     : '';
 
@@ -283,9 +269,8 @@ function Registro({ cat, onClose, onHecho }) {
     }
   };
 
-  const quien = persona?.nombre || equipo?.responsable;
+  const quien = persona && `${codigoAgente(persona.id)} ${persona.nombre}`;
   const resumen = tipo && [tipo.nombre, quien, equipo?.id_activo, equipo?.piso].filter(Boolean).join(' · ');
-  const persEquipo = persona || equipo;
 
   return (
     <Modal titulo="Registrar ticket" onClose={onClose}
@@ -329,47 +314,24 @@ function Registro({ cat, onClose, onHecho }) {
       {tipo && (
         <>
           <section className="tk-paso">
-            <h3><span>2</span> ¿A quién? {!tipo.pide_equipo && <small>(persona o equipo)</small>}</h3>
-            {persEquipo && (
-              <div className="tk-elegido">
-                <User size={15} />
-                {persona ? <><b>{persona.nombre}</b>{persona.area && <small>{persona.area}</small>}</>
-                  : <><b>{equipo.responsable || 'Sin responsable'}</b><small>sin persona enlazada</small></>}
-                <button className="btn btn-ghost btn-sm" onClick={() => { setPersona(null); setEquipo(null); }}><X size={13} /> Quitar</button>
-              </div>
-            )}
-            {!persEquipo && (
-              <div className="tk-buscador">
-                <label className="tk-buscar"><Search size={14} />
-                  <input autoFocus className="form-input" placeholder="Nombre, nombre interno, ID de activo o serie…" value={q} onChange={e => setQ(e.target.value)} />
-                </label>
-                {resultados.length > 0 && (
-                  <ul className="tk-sug">
-                    {resultados.map(r => (
-                      <li key={r.k}><button onClick={() => elegir(r)}>
-                        {r.persona ? <><User size={13} /> <b>{r.persona.nombre}</b><small>{r.persona.area}{r.persona.nombre_interno && ` · ${r.persona.nombre_interno}`}</small></>
-                          : <><Laptop size={13} /> <b className="mono">{r.equipo.id_activo || r.equipo.numero_serie}</b><small>{r.equipo.responsable} · {r.equipo.piso}</small></>}
-                      </button></li>
-                    ))}
-                  </ul>
-                )}
-                {q.trim().length >= 2 && resultados.length === 0 && <p className="tk-vacio">Nadie coincide en este edificio.</p>}
-              </div>
-            )}
-            {persona && (equiposDePersona.length > 0 || tipo.pide_equipo) && (
+            <h3><span>2</span> ¿A qué agente?</h3>
+            <SelectorAgente agentes={cat.personas} equipos={cat.equipos} agente={persona} autoFocus
+              onElegir={elegirAgente}
+              onRegistrado={async (nuevo) => { const c = await onRecargar(); elegirAgente(nuevo, null, c.equipos); }} />
+            {persona && (
               <div className="tk-equipos">
-                <span className="tk-grupo-tit"><Laptop size={13} /> Equipo {tipo.pide_equipo ? '' : '(opcional)'}</span>
-                {equiposDePersona.length === 0 && <p className="tk-vacio">Esta persona no tiene equipos enlazados en este edificio.</p>}
-                <div className="tk-tiles">
-                  {equiposDePersona.map(e => (
-                    <button key={e.id} className={`tk-tile ${equipo?.id === e.id ? 'activo' : ''}`} onClick={() => setEquipo(equipo?.id === e.id ? null : e)}>
-                      <b className="mono">{e.id_activo || e.numero_serie}</b><small>{e.marca_modelo} · {e.piso}</small>
-                    </button>
-                  ))}
-                </div>
-                {equiposDePersona.length === 0 && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => setPersona(null)}>Buscar por equipo</button>
-                )}
+                <span className="tk-grupo-tit"><Laptop size={13} /> Equipo del agente {tipo.pide_equipo ? '' : '(opcional)'}</span>
+                {equiposDePersona.length === 0
+                  ? <p className="tk-vacio">Este agente no tiene equipos asignados en este edificio. Se asignan desde Inventario (campo Agente).</p>
+                  : (
+                    <div className="tk-tiles">
+                      {equiposDePersona.map(e => (
+                        <button key={e.id} className={`tk-tile ${equipo?.id === e.id ? 'activo' : ''}`} onClick={() => setEquipo(equipo?.id === e.id ? null : e)}>
+                          <b className="mono">{e.id_activo || e.numero_serie}</b><small>{e.marca_modelo} · {e.piso}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
               </div>
             )}
             {tipo.accesorio && tipo.accion === 'entrega' && equipo && (

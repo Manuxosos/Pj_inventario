@@ -9,6 +9,7 @@ import BajaModal from './BajaModal';
 import AccesorioCard from './AccesorioCard';
 import { AUDIFONO_TIPOS } from '../accesorioConfig';
 import './EquiposList.css';
+import { codigoAgente } from '../agente';
 
 const VISTAS_ACCESORIO = {
   audifonos: { titulo: 'Audífonos disponibles', Icono: Headphones, atributoOptions: AUDIFONO_TIPOS },
@@ -439,7 +440,7 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
                     {eq.responsable || '—'}
                     {eq.persona_nombre && (
                       <small className="eq-persona" title={eq.persona_correo || 'Persona enlazada en Correos'}>
-                        {eq.persona_nombre}{eq.persona_area ? ` · ${eq.persona_area}` : ''}
+                        {codigoAgente(eq.persona_id)} · {eq.persona_nombre}{eq.persona_area ? ` · ${eq.persona_area}` : ''}
                       </small>
                     )}
                   </td>
