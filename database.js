@@ -432,6 +432,21 @@ async function initSchema() {
     )
   `);
   await pool.query(`ALTER TABLE correo_oficinas ADD COLUMN IF NOT EXISTS ubicacion TEXT NOT NULL DEFAULT ''`);
+
+  // Fase 5 de Correos: OfficeTech presta servicio a varias empresas, así que
+  // una cuenta Zoho (y los dominios que vive en ella) pertenece a un cliente.
+  // Un cliente puede tener más de una cuenta Zoho; una cuenta sin cliente es
+  // de uso interno propio, no de un cliente.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS correo_clientes (
+      id         SERIAL PRIMARY KEY,
+      nombre     TEXT NOT NULL UNIQUE,
+      notas      TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD COLUMN IF NOT EXISTS cliente_id INTEGER REFERENCES correo_clientes(id) ON DELETE SET NULL`);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS correo_equipos (
       id         SERIAL PRIMARY KEY,

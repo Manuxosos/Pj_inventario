@@ -4,14 +4,14 @@ import {
   Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
   Sparkles, Trash2, KeyRound, Eye, X, Network, Table2, Crown, UserCog, User, Link2, Globe, ShieldCheck,
   CircleDashed, Send, MailCheck, CheckCircle2, PauseCircle, Ban, Inbox,
-  PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, ChevronDown, LayoutGrid,
+  PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, ChevronDown, LayoutGrid, Briefcase,
 } from 'lucide-react';
 import {
   getCorreos, crearPersonaCorreo, editarPersonaCorreo, borrarPersonaCorreo, crearCuentaCorreo,
   editarCuentaCorreo, borrarCuentaCorreo, guardarClaveCorreo, verClaveCorreo, crearCatalogoCorreo,
   editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
   guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
-  crearZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho,
+  crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho,
 } from '../api';
 import EdificioIso from './EdificioIso';
 import './Agentes.css';
@@ -1168,7 +1168,9 @@ function DominioCatalogo({ sv, datos, ctx }) {
 // Self Client, prueba de conexión y sincronización con vista previa.
 function PanelZoho({ datos, ctx, onClose }) {
   const { cuentas } = datos.zoho;
-  const [nueva, setNueva] = useState({ nombre: '', dc: 'com', client_id: '', client_secret: '' });
+  const clientes = datos.clientes || [];
+  const [nueva, setNueva] = useState({ nombre: '', dc: 'com', client_id: '', client_secret: '', cliente_id: '' });
+  const [nuevoCliente, setNuevoCliente] = useState('');
   const [codigos, setCodigos] = useState({});
   const [previa, setPrevia] = useState(null);   // { id, r }
   const [trabajando, setTrabajando] = useState(null);
@@ -1178,6 +1180,15 @@ function PanelZoho({ datos, ctx, onClose }) {
     catch (e) { ctx.toast(errorDe(e, 'Zoho no respondió'), 'error'); }
     finally { setTrabajando(null); }
   };
+  // Cambiar el cliente de una cuenta ya existente, sin tocar sus otros campos
+  // (sobre todo el zoid y el client_id, que no vienen en este formulario).
+  const cambiarCliente = (z, cliente_id) => ctx.guardar(
+    editarZohoCuenta(z.id, { nombre: z.nombre, dc: z.dc, zoid: z.zoid, client_id: z.client_id, notas: z.notas, cliente_id }),
+    'Cliente actualizado');
+  const gruposClientes = [
+    ...clientes.map(c => ({ cliente: c, cuentas: cuentas.filter(z => z.cliente_id === c.id) })),
+    { cliente: null, cuentas: cuentas.filter(z => z.cliente_id == null) },
+  ].filter(g => g.cliente || g.cuentas.length);
   return (
     <Modal titulo="Conexión con Zoho Mail" onClose={onClose} ancho={860}>
       <div className="correos-zoho-panel">
@@ -1193,14 +1204,44 @@ function PanelZoho({ datos, ctx, onClose }) {
           <p className="correos-ayuda">Los secretos quedan cifrados en el servidor y nunca se muestran de vuelta.</p>
         </details>
 
-        <ul className="correos-cat-lista">
-          {cuentas.map(z => (
+        <details className="correos-zoho-pasos">
+          <summary><Briefcase size={14} /> Clientes ({clientes.length})</summary>
+          <p className="correos-ayuda">OfficeTech presta servicio a varias empresas: cada cuenta Zoho (y sus dominios) pertenece, o no, a un cliente. Agrúpalas abajo asignando el cliente de cada cuenta.</p>
+          <ul className="correos-cat-lista">
+            {clientes.map(c => (
+              <li key={c.id} className="correos-cat-fila">
+                <span><b>{c.nombre}</b><small> · {c.cuentas} {c.cuentas === 1 ? 'cuenta Zoho' : 'cuentas Zoho'}</small></span>
+                <BotonBorrar titulo={`Quitar cliente ${c.nombre}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('clientes', c.id), 'Cliente quitado')} />
+              </li>
+            ))}
+            {clientes.length === 0 && <li className="correos-ayuda">Todavía no hay clientes.</li>}
+          </ul>
+          <form className="correos-cat-form" onSubmit={async e => {
+            e.preventDefault();
+            await ctx.guardar(crearCatalogoCorreo('clientes', { nombre: nuevoCliente }), 'Cliente agregado');
+            setNuevoCliente('');
+          }}>
+            <input className="form-input" placeholder="Nombre del cliente" value={nuevoCliente} onChange={e => setNuevoCliente(e.target.value)} aria-label="Nombre del cliente" required />
+            <button className="btn btn-secondary btn-sm" type="submit"><Plus size={13} /> Agregar cliente</button>
+          </form>
+        </details>
+
+        {gruposClientes.map(({ cliente, cuentas: cuentasGrupo }) => (
+        <div key={cliente?.id ?? 'sin'} className="correos-zoho-grupo">
+          <h4 className="correos-zoho-grupo-titulo"><Briefcase size={13} /> {cliente?.nombre || 'Sin cliente (uso interno)'}</h4>
+          <ul className="correos-cat-lista">
+          {cuentasGrupo.map(z => (
             <li key={z.id} className="correos-cat-oficina">
               <div className="correos-cat-fila">
                 <span>
                   <b>{z.nombre}</b><small> · {datos.zoho.dcs[z.dc] || z.dc}{z.zoid && ` · ZOID ${z.zoid}`}</small>
                   <span className={`correos-zoho-chip ${z.conectada ? '' : 'correos-zoho-no'}`}>{z.conectada ? <><PlugZap size={11} /> Conectada</> : 'Sin conectar'}</span>
                 </span>
+                <select className="form-input" value={z.cliente_id ?? ''} aria-label={`Cliente de ${z.nombre}`}
+                  onChange={e => cambiarCliente(z, e.target.value === '' ? null : e.target.value)}>
+                  <option value="">Sin cliente</option>
+                  {clientes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
                 <small>{z.ultimo_sync ? `Última sincronización: ${new Date(z.ultimo_sync).toLocaleString('es-CL')}` : 'Nunca sincronizada'}</small>
                 <BotonBorrar titulo={`Quitar ${z.nombre}`} onConfirm={() => ctx.guardar(borrarZohoCuenta(z.id), 'Cuenta Zoho quitada')} />
               </div>
@@ -1245,17 +1286,23 @@ function PanelZoho({ datos, ctx, onClose }) {
               )}
             </li>
           ))}
-          {cuentas.length === 0 && <li className="correos-ayuda">Todavía no hay cuentas Zoho.</li>}
-        </ul>
+          </ul>
+        </div>
+        ))}
+        {cuentas.length === 0 && <p className="correos-ayuda">Todavía no hay cuentas Zoho.</p>}
 
         <form className="correos-cat-form" onSubmit={async e => {
           e.preventDefault();
           await correr('nueva', () => crearZohoCuenta(nueva), 'Cuenta Zoho agregada. Ahora pega el código en "Conectar".');
-          setNueva({ nombre: '', dc: nueva.dc, client_id: '', client_secret: '' });
+          setNueva({ nombre: '', dc: nueva.dc, client_id: '', client_secret: '', cliente_id: nueva.cliente_id });
         }}>
           <input className="form-input" placeholder="Nombre (ej: Zoho Ecuador)" value={nueva.nombre} onChange={e => setNueva({ ...nueva, nombre: e.target.value })} aria-label="Nombre de la cuenta Zoho" required />
           <select className="form-input" value={nueva.dc} onChange={e => setNueva({ ...nueva, dc: e.target.value })} aria-label="Data center">
             {Object.entries(datos.zoho.dcs).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <select className="form-input" value={nueva.cliente_id} onChange={e => setNueva({ ...nueva, cliente_id: e.target.value })} aria-label="Cliente de la nueva cuenta">
+            <option value="">Sin cliente</option>
+            {clientes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
           </select>
           <input className="form-input mono" placeholder="Client ID" value={nueva.client_id} onChange={e => setNueva({ ...nueva, client_id: e.target.value })} aria-label="Client ID" required spellCheck="false" autoComplete="off" />
           <input className="form-input mono" type="password" placeholder="Client Secret" value={nueva.client_secret} onChange={e => setNueva({ ...nueva, client_secret: e.target.value })} aria-label="Client Secret" required autoComplete="new-password" />
