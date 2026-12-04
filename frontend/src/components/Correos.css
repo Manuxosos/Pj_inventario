@@ -131,6 +131,7 @@
 .correos-cat-lista li select { grid-column: 1; padding: 4px 8px; font-size: 12px; }
 .correos-cat-form { display: flex; flex-wrap: wrap; gap: 6px; }
 .correos-cat-form .form-input { flex: 1 1 140px; min-width: 0; }
+.correos-cat-filtro { width: 100%; margin: 6px 0 4px; }
 
 .correos-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .correos-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
