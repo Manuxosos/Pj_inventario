@@ -15,6 +15,7 @@ const EquiposList  = lazy(() => import('./components/EquiposList'));
 const EquipoModal  = lazy(() => import('./components/EquipoModal'));
 const Hoy          = lazy(() => import('./components/Hoy'));
 const Procesos     = lazy(() => import('./components/Procesos'));
+const Entrada      = lazy(() => import('./components/Entrada'));
 const Dashboard    = lazy(() => import('./components/Dashboard'));
 const Usuarios     = lazy(() => import('./components/Usuarios'));
 const Tareas       = lazy(() => import('./components/Tareas'));
@@ -30,6 +31,7 @@ const INACTIVIDAD_MS = 15 * 60 * 1000;
 // El edificio elegido se recuerda en la pestaña del navegador para que
 // recargar una sección (F5) no vuelva a "Todos los edificios".
 const EDIFICIO_KEY = 'edificioSel';
+const ENTRO_KEY = 'entroEdificio'; // ya pasó por la pantalla de edificios en esta pestaña
 
 function iniciales(nombre) {
   return nombre.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
@@ -163,7 +165,7 @@ export default function App() {
 
   // Al iniciar sesión siempre se entra por la página de Inicio.
   if (!autenticado) {
-    return <Login onLogin={() => { setAutenticado(true); navigate('/inicio', { replace: true }); }} />;
+    return <Login onLogin={() => { setAutenticado(true); navigate(getUserInfo()?.edificio_id == null ? '/entrada' : '/inicio', { replace: true }); }} />;
   }
 
   const handleEdificioChange = (valor) => {
@@ -178,6 +180,7 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     sessionStorage.removeItem(EDIFICIO_KEY);
+    sessionStorage.removeItem(ENTRO_KEY);
     setEdificioActivo(null);
     setEdificioSel(null);
     setAutenticado(false);
@@ -310,7 +313,9 @@ export default function App() {
       <div className="app-topbar-right">
         {esGlobal && (
           <div className="edificio-selector" title="Edificio">
-            <Building2 size={15} />
+            <button className="btn-icon-neon edificio-elegir" onClick={() => navigate('/entrada')} title="Elegir edificio en 3D" aria-label="Elegir edificio">
+              <Building2 size={15} />
+            </button>
             <select
               className="form-input"
               value={edificioSel ?? ''}
@@ -363,8 +368,15 @@ export default function App() {
   return (
     <div className="app">
       <Routes>
+        <Route path="/entrada" element={esGlobal ? (
+          <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
+            <Entrada nombre={userInfo?.nombre || userInfo?.usuario} onElegir={(id) => { sessionStorage.setItem(ENTRO_KEY, '1'); handleEdificioChange(id == null ? '' : String(id)); navigate('/inicio'); }} />
+          </Suspense>
+        ) : <Navigate to="/inicio" replace />} />
         <Route path="/inicio" element={seccion(
-          <Hoy userInfo={userInfo} rol={rol} esAdmin={esAdmin} esSuperAdmin={esSuperAdmin} refresh={refresh} showToast={showToast} />
+          <Hoy userInfo={userInfo} rol={rol} esAdmin={esAdmin} esSuperAdmin={esSuperAdmin} refresh={refresh} showToast={showToast}
+            edificioNombre={edificios.find(e => e.id === edificioSel)?.nombre}
+            onCambiarEdificio={esGlobal ? () => navigate('/entrada') : undefined} />
         )} />
         <Route path="/dashboard" element={seccion(
           <Dashboard
@@ -420,7 +432,8 @@ export default function App() {
         <Route path="/procesos" element={
           esAdmin ? seccion(<Procesos />) : <Navigate to="/inicio" replace />
         } />
-        <Route path="*" element={<Navigate to="/inicio" replace />} />
+        {/* Al abrir el sistema, quien ve todos los edificios elige primero a cuál entrar */}
+        <Route path="*" element={<Navigate to={esGlobal && !sessionStorage.getItem(ENTRO_KEY) ? '/entrada' : '/inicio'} replace />} />
       </Routes>
 
       {modal && (

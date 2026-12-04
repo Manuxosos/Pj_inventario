@@ -710,3 +710,7 @@
   transform: translateY(-100%); animation: hud-scan .7s cubic-bezier(.4,0,.2,1) forwards; will-change: transform; }
 @keyframes hud-scan { 85% { opacity: 1; } to { transform: translateY(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hud-scan { display: none; } }
+
+/* Botón para volver a la pantalla de edificios */
+.edificio-elegir { color: var(--neon-cyan); border-color: rgba(0,245,255,.3); }
+.edificio-elegir:hover { color: var(--neon-cyan); border-color: var(--neon-cyan); box-shadow: 0 0 12px rgba(0,245,255,.3); }

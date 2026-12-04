@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2, ArrowRight, Clock, Mail, ShieldCheck, CheckSquare, Route as RouteIcon,
   SkipForward, PartyPopper, ChevronDown, MapPin, Users,
+  Ticket, Armchair, ClipboardList, Ban, LayoutDashboard, Wallet, Building2, RefreshCw,
 } from 'lucide-react';
 import EdificioIso from './EdificioIso';
 import {
@@ -63,7 +64,30 @@ function puntajeTarea(t, miId) {
   return p;
 }
 
-export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, showToast }) {
+// Todos los módulos, ordenados por para qué sirven. Es el mismo orden del menú.
+const GRUPOS_MODULOS = [
+  { titulo: 'Atender', tono: 'ambar', modulos: [
+    { to: '/tareas', Icono: CheckSquare, nombre: 'Tareas', desc: 'Lo que hay que hacer' },
+    { to: '/tickets', Icono: Ticket, nombre: 'Tickets', desc: 'Pedidos y problemas' },
+  ] },
+  { titulo: 'Lo que cuidamos', tono: 'cian', modulos: [
+    { to: '/agentes', Icono: Armchair, nombre: 'Agentes y edificios', desc: 'Quién se sienta dónde' },
+    { to: '/inventario', Icono: ClipboardList, nombre: 'Inventario', desc: 'Equipos y su estado' },
+    { to: '/correos', Icono: Mail, nombre: 'Correos', desc: 'Cuentas y dominios', solo: 'super' },
+    { to: '/bajas', Icono: Ban, nombre: 'Bajas', desc: 'Equipos dados de baja' },
+  ] },
+  { titulo: 'Controlar', tono: 'verde', modulos: [
+    { to: '/dashboard', Icono: LayoutDashboard, nombre: 'Dashboard', desc: 'Números del parque' },
+    { to: '/gastos', Icono: Wallet, nombre: 'Gastos', desc: 'Compras y costos' },
+    { to: '/seguridad', Icono: ShieldCheck, nombre: 'Seguridad', desc: 'Controles y políticas', solo: 'admin' },
+    { to: '/usuarios', Icono: Users, nombre: 'Usuarios', desc: 'Accesos al sistema', solo: 'admin' },
+  ] },
+  { titulo: 'Cómo se hace', tono: 'morado', modulos: [
+    { to: '/procesos', Icono: RouteIcon, nombre: 'Procesos', desc: 'Guías paso a paso', solo: 'admin' },
+  ] },
+];
+
+export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, showToast, edificioNombre, onCambiarEdificio }) {
   const navigate = useNavigate();
   const puedeEditar = rol === 'admin' || rol === 'it';
   const [tareas, setTareas] = useState(null);
@@ -178,6 +202,11 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
         <div>
           <p className="hoy-fecha">{fecha}</p>
           <h2>{saludo()}{nombre ? `, ${nombre}` : ''}</h2>
+          {onCambiarEdificio && (
+            <button className="hoy-edificio-actual" onClick={onCambiarEdificio} title="Cambiar de edificio">
+              <Building2 size={14} /> {edificioNombre || 'Todos los edificios'} <RefreshCw size={12} />
+            </button>
+          )}
         </div>
         <div className="hoy-resumen" aria-live="polite">
           <span><b>{pendientes.length}</b> pendientes</span>
@@ -251,6 +280,30 @@ export default function Hoy({ userInfo, rol, esAdmin, esSuperAdmin, refresh, sho
             </ol>
           </details>
         )}
+      </section>
+
+      <section aria-labelledby="hoy-modulos-t">
+        <h3 id="hoy-modulos-t" className="hoy-titulo">Módulos</h3>
+        <div className="hoy-modulos">
+          {GRUPOS_MODULOS.map(g => {
+            const visibles = g.modulos.filter(m => !m.solo || (m.solo === 'admin' ? esAdmin : esSuperAdmin));
+            if (!visibles.length) return null;
+            return (
+              <div key={g.titulo} className={`hoy-grupo hoy-grupo-${g.tono}`}>
+                <p className="hoy-grupo-t">{g.titulo}</p>
+                <div className="hoy-grupo-mods">
+                  {visibles.map(m => (
+                    <button key={m.to} className="card hoy-mod" onClick={() => navigate(m.to, m.to === '/inventario' ? { state: { filtros: null } } : undefined)}>
+                      <span className="hoy-mod-icono"><m.Icono size={22} /></span>
+                      <b>{m.nombre}</b>
+                      <small>{m.desc}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {edificios.length > 0 && (
