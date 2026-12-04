@@ -74,6 +74,9 @@ export const deleteTarea = (id)       => api.delete(`/tareas/${id}`).then(r => r
 export const getTickets    = ()     => api.get('/tickets').then(r => r.data);
 export const createTicket  = (data) => api.post('/tickets', { ...data, edificio_id: data.edificio_id ?? edificioActivo }).then(r => r.data);
 export const deleteTicket  = (id)   => api.delete(`/tickets/${id}`).then(r => r.data);
+export const getCatalogoTickets = () => api.get('/tickets/catalogo').then(r => r.data);
+export const crearTipoTicket    = (data) => api.post('/tickets/tipos', data).then(r => r.data);
+export const editarTipoTicket   = (id, data) => api.put(`/tickets/tipos/${id}`, data).then(r => r.data);
 
 // Gastos mensuales de IT
 export const getGastos      = (params)     => api.get('/gastos', { params }).then(r => r.data);

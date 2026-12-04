@@ -466,15 +466,26 @@ app.delete('/api/tareas/:id', requireRol('admin'), async (req, res) => {
 
 // ── Tickets: bitácora de servicios ya realizados por IT (no es una cola de
 // pendientes como Tareas: se crea ya resuelto, con quién y cuándo). ────────────
+// Estandarizados: el IT elige la acción del catálogo (ticket_tipos), la
+// persona y su equipo, y marca los pasos del procedimiento que siguió. La
+// descripción se arma sola. Los tickets viejos (texto libre) se siguen viendo.
 const TICKET_CATEGORIAS = ['accesorio', 'instalacion', 'reparacion', 'soporte', 'otro'];
+const TICKET_RESULTADOS = { resuelto: 'Resuelto', escalado: 'Escalado', seguimiento: 'Requiere seguimiento' };
 
 app.get('/api/tickets', async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const params = [];
-    let q = 'SELECT * FROM tickets';
-    if (scope != null) { params.push(scope); q += ` WHERE edificio_id = $${params.length}`; }
-    q += ' ORDER BY created_at DESC';
+    let q = `SELECT t.*, tt.nombre AS tipo_nombre, p.nombre AS persona_nombre, p.area AS persona_area,
+                    e.id_activo AS equipo_activo, e.marca_modelo AS equipo_modelo, e.piso AS equipo_piso, e.responsable AS equipo_responsable,
+                    ed.nombre AS edificio_nombre
+               FROM tickets t
+               LEFT JOIN ticket_tipos tt ON tt.id = t.tipo_id
+               LEFT JOIN correo_personas p ON p.id = t.persona_id
+               LEFT JOIN equipos e ON e.id = t.equipo_id
+               LEFT JOIN edificios ed ON ed.id = t.edificio_id`;
+    if (scope != null) { params.push(scope); q += ` WHERE t.edificio_id = $${params.length}`; }
+    q += ' ORDER BY t.created_at DESC';
     const { rows } = await pool.query(q, params);
     res.json(rows);
   } catch (err) {
@@ -482,23 +493,127 @@ app.get('/api/tickets', async (req, res) => {
   }
 });
 
-app.post('/api/tickets', requireRol('admin', 'it'), async (req, res) => {
+// GET /api/tickets/catalogo — acciones con su procedimiento (para los pasos),
+// las personas y los equipos del edificio para elegir a quién se atendió.
+app.get('/api/tickets/catalogo', async (req, res) => {
   try {
-    const edificioId = req.user.edificio_id != null ? req.user.edificio_id : parseInt(req.body.edificio_id);
-    if (!Number.isInteger(edificioId)) {
-      return res.status(400).json({ error: 'Debe especificar el edificio' });
-    }
-    const { categoria, descripcion } = req.body;
-    if (!TICKET_CATEGORIAS.includes(categoria)) return res.status(400).json({ error: 'Categoría inválida' });
-    if (!descripcion?.trim()) return res.status(400).json({ error: 'La descripción es obligatoria' });
-    const { rows } = await pool.query(
-      `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [categoria, descripcion.trim(), req.user.id, req.user.nombre || req.user.usuario, edificioId]
-    );
-    res.status(201).json(rows[0]);
+    const scope = scopeEdificio(req);
+    const { rows: tipos } = await pool.query(
+      `SELECT tt.*, sp.titulo AS proc_titulo, sp.codigo AS proc_codigo, sp.contenido AS proc_contenido
+         FROM ticket_tipos tt LEFT JOIN seguridad_procedimientos sp ON sp.id = tt.procedimiento_id
+        ORDER BY tt.orden, tt.id`);
+    const params = [];
+    let qe = `SELECT id, id_activo, marca_modelo, numero_serie, responsable, persona_id, piso, edificio_id, estado
+                FROM equipos WHERE eliminado_en IS NULL`;
+    if (scope != null) { params.push(scope); qe += ` AND edificio_id = $1`; }
+    const { rows: equipos } = await pool.query(qe + ' ORDER BY id_activo', params);
+    const { rows: personas } = await pool.query(
+      'SELECT id, nombre, area, jerarquia, nombre_interno FROM correo_personas ORDER BY nombre');
+    const { rows: procedimientos } = req.user.rol === 'admin'
+      ? await pool.query('SELECT id, titulo, codigo FROM seguridad_procedimientos ORDER BY orden, id')
+      : { rows: [] };
+    res.json({ tipos, equipos, personas, procedimientos, resultados: TICKET_RESULTADOS });
   } catch (err) {
     error500(res, err);
+  }
+});
+
+const ACCIONES_TIPO = ['', 'entrega', 'cambio'];
+function datosTipo(b) {
+  const nombre = String(b.nombre || '').trim();
+  if (!nombre) return { error: 'El nombre es obligatorio' };
+  if (!TICKET_CATEGORIAS.includes(b.categoria)) return { error: 'Categoría inválida' };
+  const accesorio = ACCESORIO_COLS.includes(b.accesorio) ? b.accesorio : null;
+  const accion = ACCIONES_TIPO.includes(b.accion) ? b.accion : '';
+  return { v: [b.categoria, nombre, b.procedimiento_id ? Number(b.procedimiento_id) : null, accesorio, accion,
+    !!b.pide_equipo || !!accesorio, !!b.pide_nota, b.activo !== false] };
+}
+
+app.post('/api/tickets/tipos', requireRol('admin'), async (req, res) => {
+  const d = datosTipo(req.body);
+  if (d.error) return res.status(400).json({ error: d.error });
+  try {
+    const { rows: [t] } = await pool.query(
+      `INSERT INTO ticket_tipos (categoria, nombre, procedimiento_id, accesorio, accion, pide_equipo, pide_nota, activo, orden)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT COALESCE(MAX(orden),0)+1 FROM ticket_tipos)) RETURNING *`, d.v);
+    res.status(201).json(t);
+  } catch (err) {
+    if (err.code === '23505') return res.status(400).json({ error: 'Ya existe una acción con ese nombre' });
+    error500(res, err);
+  }
+});
+
+app.put('/api/tickets/tipos/:id', requireRol('admin'), async (req, res) => {
+  const d = datosTipo(req.body);
+  if (d.error) return res.status(400).json({ error: d.error });
+  try {
+    const { rows: [t] } = await pool.query(
+      `UPDATE ticket_tipos SET categoria=$1, nombre=$2, procedimiento_id=$3, accesorio=$4, accion=$5, pide_equipo=$6, pide_nota=$7, activo=$8
+        WHERE id=$9 RETURNING *`, [...d.v, req.params.id]);
+    if (!t) return res.status(404).json({ error: 'No encontrado' });
+    res.json(t);
+  } catch (err) {
+    if (err.code === '23505') return res.status(400).json({ error: 'Ya existe una acción con ese nombre' });
+    error500(res, err);
+  }
+});
+
+app.post('/api/tickets', requireRol('admin', 'it'), async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const { rows: [tipo] } = await client.query('SELECT * FROM ticket_tipos WHERE id = $1 AND activo', [parseInt(req.body.tipo_id)]);
+    if (!tipo) return res.status(400).json({ error: 'Elige qué hiciste' });
+    const resultado = TICKET_RESULTADOS[req.body.resultado] ? req.body.resultado : 'resuelto';
+    const nota = String(req.body.nota || '').trim().slice(0, 500);
+    const pasos = Array.isArray(req.body.pasos) ? req.body.pasos.map(x => String(x).slice(0, 200)).slice(0, 40) : [];
+    if (tipo.pide_nota && !nota) return res.status(400).json({ error: 'Esta acción necesita un detalle corto' });
+
+    const scope = scopeEdificio(req);
+    let equipo = null;
+    if (req.body.equipo_id) {
+      ({ rows: [equipo] } = await client.query('SELECT * FROM equipos WHERE id = $1 AND eliminado_en IS NULL', [parseInt(req.body.equipo_id)]));
+      if (!equipo || (scope != null && equipo.edificio_id !== scope)) return res.status(400).json({ error: 'El equipo no existe en este edificio' });
+    }
+    if (tipo.pide_equipo && !equipo) return res.status(400).json({ error: 'Elige el equipo' });
+    let personaId = req.body.persona_id ? parseInt(req.body.persona_id) : (equipo?.persona_id ?? null);
+    let persona = null;
+    if (personaId) {
+      ({ rows: [persona] } = await client.query('SELECT id, nombre FROM correo_personas WHERE id = $1', [personaId]));
+      if (!persona) personaId = null;
+    }
+    const edificioId = equipo?.edificio_id ?? (req.user.edificio_id != null ? req.user.edificio_id : parseInt(req.body.edificio_id));
+    if (!Number.isInteger(edificioId)) return res.status(400).json({ error: 'Debe especificar el edificio' });
+
+    // Descripción armada sola: acción · persona · equipo · piso
+    const quien = persona?.nombre || equipo?.responsable || '';
+    const descripcion = [tipo.nombre, quien, equipo && (equipo.id_activo || equipo.numero_serie), equipo?.piso, nota]
+      .filter(Boolean).join(' · ');
+
+    await client.query('BEGIN');
+    const { rows: [t] } = await client.query(
+      `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id, equipo_id, resultado, pasos, nota)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [tipo.categoria, descripcion, req.user.id, req.user.nombre || req.user.usuario, edificioId,
+       tipo.id, personaId, equipo?.id ?? null, resultado, JSON.stringify(pasos), nota]);
+    // Una entrega de accesorio queda registrada en el equipo (con historial)
+    let actualizado = null;
+    if (equipo && tipo.accesorio && tipo.accion === 'entrega' && resultado === 'resuelto'
+        && ACCESORIO_COLS.includes(tipo.accesorio) && !/^si/i.test(String(equipo[tipo.accesorio] || ''))) {
+      await client.query(`UPDATE equipos SET ${tipo.accesorio} = 'Si' WHERE id = $1`, [equipo.id]);
+      await client.query(
+        `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
+         VALUES ($1,$2,$3,$4,$5,$6,'Si',$7)`,
+        [equipo.id, equipo.id_activo || equipo.numero_serie || String(equipo.id), req.user.id, req.user.nombre || req.user.usuario,
+         tipo.accesorio, String(equipo[tipo.accesorio] ?? ''), equipo.edificio_id]);
+      actualizado = tipo.accesorio;
+    }
+    await client.query('COMMIT');
+    res.status(201).json({ ...t, equipo_actualizado: actualizado });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    error500(res, err);
+  } finally {
+    client.release();
   }
 });
 

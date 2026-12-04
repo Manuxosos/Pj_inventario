@@ -442,7 +442,7 @@ export default function App() {
           />
         )} />
         <Route path="/tareas" element={seccion(<Tareas rol={rol} miId={userInfo?.id} refresh={refresh} />)} />
-        <Route path="/tickets" element={seccion(<Tickets rol={rol} refresh={refresh} />)} />
+        <Route path="/tickets" element={seccion(<Tickets rol={rol} refresh={refresh} showToast={showToast} />)} />
         <Route path="/gastos" element={seccion(
           <Gastos rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />

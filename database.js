@@ -924,6 +924,68 @@ async function initSchema() {
     console.log('Usuario admin creado por defecto.');
   }
 
+  // ── Tickets estandarizados ─────────────────────────────────────────────
+  // Catálogo de acciones de IT: el IT ya no escribe qué hizo, lo elige. Cada
+  // acción puede estar enlazada a su procedimiento (sus pasos se marcan como
+  // checklist) y, si es una entrega de accesorio, actualiza el equipo.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ticket_tipos (
+      id               SERIAL PRIMARY KEY,
+      categoria        TEXT NOT NULL,
+      nombre           TEXT NOT NULL UNIQUE,
+      procedimiento_id INTEGER REFERENCES seguridad_procedimientos(id) ON DELETE SET NULL,
+      accesorio        TEXT,
+      accion           TEXT NOT NULL DEFAULT '',
+      pide_equipo      BOOLEAN NOT NULL DEFAULT FALSE,
+      pide_nota        BOOLEAN NOT NULL DEFAULT FALSE,
+      activo           BOOLEAN NOT NULL DEFAULT TRUE,
+      orden            INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await pool.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS tipo_id INTEGER REFERENCES ticket_tipos(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS persona_id INTEGER REFERENCES correo_personas(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS equipo_id INTEGER REFERENCES equipos(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS resultado TEXT NOT NULL DEFAULT 'resuelto'`);
+  await pool.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS pasos JSONB NOT NULL DEFAULT '[]'`);
+  await pool.query(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS nota TEXT NOT NULL DEFAULT ''`);
+  {
+    const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM ticket_tipos');
+    if (n === 0) {
+      const { rows: procs } = await pool.query('SELECT id, titulo FROM seguridad_procedimientos');
+      const proc = (txt) => procs.find(p => p.titulo.toLowerCase().includes(txt))?.id ?? null;
+      const tipos = [
+        // categoria, nombre, procedimiento, accesorio, accion, pide_equipo, pide_nota
+        ['accesorio', 'Entrega de audífonos', 'aprovisionamiento', 'audifonos', 'entrega', true, false],
+        ['accesorio', 'Cambio de audífonos', 'incidencia de audio', 'audifonos', 'cambio', true, false],
+        ['accesorio', 'Entrega de mouse', 'aprovisionamiento', 'mouse', 'entrega', true, false],
+        ['accesorio', 'Cambio de mouse', null, 'mouse', 'cambio', true, false],
+        ['accesorio', 'Entrega de cargador', 'aprovisionamiento', 'cargador', 'entrega', true, false],
+        ['accesorio', 'Cambio de cargador', null, 'cargador', 'cambio', true, false],
+        ['accesorio', 'Entrega de monitor', 'aprovisionamiento', 'monitor', 'entrega', true, false],
+        ['accesorio', 'Entrega de adaptador TP-Link', 'aprovisionamiento', 'adaptador_tplink', 'entrega', true, false],
+        ['instalacion', 'Entrega de laptop', 'aprovisionamiento', null, 'entrega', true, false],
+        ['instalacion', 'Alta de nuevo agente', 'ingreso de nuevos agentes', null, '', true, false],
+        ['instalacion', 'Instalación de aplicativos', 'despliegue', null, '', true, false],
+        ['instalacion', 'Configuración de CRM', 'gestión crm', null, '', false, false],
+        ['reparacion', 'Reparación de laptop', null, null, '', true, true],
+        ['reparacion', 'Formateo y reinstalación', 'despliegue', null, '', true, false],
+        ['soporte', 'Incidencia de audio', 'incidencia de audio', null, '', true, false],
+        ['soporte', 'Incidencia de conectividad', 'conectividad', null, '', true, false],
+        ['soporte', 'Soporte de CRM', 'gestión crm', null, '', false, false],
+        ['soporte', 'Restablecer contraseña', null, null, '', false, false],
+        ['soporte', 'Incidente de seguridad', 'incidentes de seguridad', null, '', false, true],
+        ['otro', 'Otro', null, null, '', false, true],
+      ];
+      for (const [i, [cat, nombre, p, acc, accion, eq, nota]] of tipos.entries()) {
+        await pool.query(
+          `INSERT INTO ticket_tipos (categoria, nombre, procedimiento_id, accesorio, accion, pide_equipo, pide_nota, orden)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (nombre) DO NOTHING`,
+          [cat, nombre, p ? proc(p) : null, acc, accion, eq, nota, i + 1]);
+      }
+      console.log('Catálogo de tickets cargado.');
+    }
+  }
+
   console.log('Schema listo.');
 }
 
