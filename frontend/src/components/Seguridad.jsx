@@ -13,6 +13,8 @@ import {
 } from '../api';
 import ConfirmModal from './ConfirmModal';
 import EdificioIso from './EdificioIso';
+import ProcedimientoVisor from './ProcedimientoVisor';
+import { parseProcedimiento } from './procedimiento';
 import './Seguridad.css';
 
 // ── Catálogos de presentación (color + icono + texto, nunca solo color) ────
@@ -491,27 +493,26 @@ function PlanTab({ cat, riesgos, controles, acciones, recargar, showToast }) {
 }
 
 function ProcedimientosTab({ procedimientos }) {
-  const [abierto, setAbierto] = useState(null);
+  const [elegido, setElegido] = useState(null);
+  const actual = procedimientos.find(p => p.id === elegido) || procedimientos[0];
+  if (!actual) return <p className="pv-vacio">Todavía no hay procedimientos.</p>;
   return (
-    <div className="seguridad-proc-lista">
-      {procedimientos.map(p => (
-        <button key={p.id} className="card seguridad-proc-item" onClick={() => setAbierto(p)}>
-          <FileText size={16} /> {p.titulo}
-        </button>
-      ))}
-      {abierto && (
-        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setAbierto(null)}>
-          <div className="modal-box seguridad-proc-modal">
-            <div className="modal-header">
-              <h2>{abierto.titulo}</h2>
-              <button className="modal-close" onClick={() => setAbierto(null)} aria-label="Cerrar"><X size={18} /></button>
-            </div>
-            <div className="modal-body">
-              <pre className="seguridad-proc-contenido">{abierto.contenido}</pre>
-            </div>
-          </div>
-        </div>
-      )}
+    <div className="seguridad-proc">
+      <nav className="seguridad-proc-menu" aria-label="Procedimientos">
+        {procedimientos.map(p => {
+          const { nodos } = parseProcedimiento(p.contenido);
+          const decisiones = nodos.filter(n => n.tipo === 'decision').length;
+          return (
+            <button key={p.id} className={`card seguridad-proc-op ${p.id === actual.id ? 'activo' : ''}`}
+              aria-current={p.id === actual.id ? 'true' : undefined} onClick={() => setElegido(p.id)}>
+              <FileText size={16} />
+              <b>{p.titulo.replace(/^Procedimiento:\s*/i, '')}</b>
+              <small>{nodos.length} pasos{decisiones ? ` · ${decisiones} decisión${decisiones > 1 ? 'es' : ''}` : ''}</small>
+            </button>
+          );
+        })}
+      </nav>
+      <ProcedimientoVisor key={actual.id} procedimiento={actual} />
     </div>
   );
 }
