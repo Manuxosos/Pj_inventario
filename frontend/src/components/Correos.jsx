@@ -1,17 +1,19 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
   Sparkles, Trash2, KeyRound, Eye, X, Network, Table2, Crown, UserCog, User, Link2, Globe, ShieldCheck,
   CircleDashed, Send, MailCheck, CheckCircle2, PauseCircle, Ban, Inbox,
-  PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, ChevronDown, LayoutGrid,
+  PlugZap, RefreshCw, Power, PowerOff, Copy, MessageCircle, Hash, CloudUpload, Cloud, WandSparkles, UserPlus, Layers, LayoutGrid,
+  MoreHorizontal, SlidersHorizontal, Route, ChevronRight,
 } from 'lucide-react';
 import {
   getCorreos, crearPersonaCorreo, editarPersonaCorreo, borrarPersonaCorreo, crearCuentaCorreo,
   editarCuentaCorreo, borrarCuentaCorreo, guardarClaveCorreo, verClaveCorreo, crearCatalogoCorreo,
   editarCatalogoCorreo, borrarCatalogoCorreo, getHistorialCorreos, exportarCorreos, importarCorreos,
   guardarReglaCorreo, generarClaveCorreo, crearEnZohoCorreo, estadoZohoCorreo, guardarEquiposServicio,
-  crearZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho,
+  crearZohoCuenta, borrarZohoCuenta, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
 } from '../api';
 import EdificioIso from './EdificioIso';
 import './Agentes.css';
@@ -92,7 +94,11 @@ const etiquetaOficina = (o) => `${o.pais ? `${o.pais} · ` : ''}${o.nombre}`;
 export default function Correos({ showToast }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
-  const [vista, setVista] = useState('edificios'); // 'edificios' | 'tabla' | 'jerarquia'
+  const [vista, setVista] = useState('mapa'); // 'mapa' | 'clasificacion' | 'tabla' | 'jerarquia'
+  const [atencion, setAtencion] = useState(''); // '' | 'sin' | 'falta' | 'revisar'
+  const [masFiltros, setMasFiltros] = useState(false);
+  const [procesos, setProcesos] = useState([]);
+  const navigate = useNavigate();
   const [panel, setPanel] = useState(null);    // 'catalogos' | 'persona' | 'importar' | {historial: persona|null}
   const [avisoAbierto, setAvisoAbierto] = useState(false);
   const [avisoAgentesAbierto, setAvisoAgentesAbierto] = useState(false);
@@ -105,7 +111,7 @@ export default function Correos({ showToast }) {
     const n = d.alertasAgentes?.realineados?.length || 0;
     if (n > 0) toast(`Se corrigió el edificio/piso de ${n} ${n === 1 ? 'persona' : 'personas'} para que coincida con Agentes`);
   }).catch(e => setError(e?.response?.status === 403 ? 'Esta sección es solo para super administradores.' : 'No se pudieron cargar los correos.'));
-  useEffect(() => { cargar(); }, []);
+  useEffect(() => { cargar(); getSeguridadProcedimientos().then(setProcesos).catch(() => {}); }, []);
 
   const guardar = async (promesa, ok) => {
     try { await promesa; await cargar(); if (ok) toast(ok); }
@@ -134,6 +140,7 @@ export default function Correos({ showToast }) {
     if (f.estado && !p.cuentas.some(c => c.estado === f.estado)) return false;
     if (f.pendientes && !(p.cuentas.length === 0 || !p.oficina_id || p.cuentas.some(c => !c.direccion || !c.servicio_id))) return false;
     if (f.fueraDeRegla && !p.cuentas.some(c => fueraDeRegla(p, c))) return false;
+    if ((atencion === 'sin' || atencion === 'falta') && estadoPersona(p, { fueraDeRegla }) !== atencion) return false;
     return true;
   });
 
@@ -180,7 +187,6 @@ export default function Correos({ showToast }) {
   const agentesSinCorreo = datos.alertasAgentes?.sinCorreo || [];
   const sinEquipoInventario = personas.filter(p => p.jerarquia === 'Agente' && !p.agente);
   const incongruenciasAgentes = agentesSinCorreo.length + sinEquipoInventario.length;
-  const abrirAvisoAgentes = () => { setAvisoAgentesAbierto(true); document.getElementById('correos-agentes')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   const stats = [
     { n: personas.length, label: 'Personas', Icon: Users },
     { n: datos.oficinas.length, label: 'Edificios', Icon: Building2 },
@@ -191,9 +197,9 @@ export default function Correos({ showToast }) {
     { n: cuentas.filter(c => fueraDeRegla(c.p, c)).length, label: 'Fuera de regla', Icon: ShieldCheck, alerta: true, accion: () => setF({ ...f, fueraDeRegla: true }) },
     { n: mesasSinTL.size, label: 'Mesas sin TL', Icon: Users, alerta: true },
     { n: compartidos.length, label: 'Dominios compartidos', Icon: Link2, alerta: true,
-      accion: compartidos.length ? () => { setAvisoAbierto(true); document.getElementById('correos-compartidos')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } : undefined },
+      accion: compartidos.length ? () => elegirAtencion('revisar') : undefined },
     { n: incongruenciasAgentes, label: 'No coincide con Agentes', Icon: AlertTriangle, alerta: true,
-      accion: incongruenciasAgentes ? abrirAvisoAgentes : undefined },
+      accion: incongruenciasAgentes ? () => elegirAtencion('revisar') : undefined },
     { n: datos.libres.length, label: 'Buzones libres', Icon: Mail },
     { n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') },
   ];
@@ -208,47 +214,73 @@ export default function Correos({ showToast }) {
     return !f.oficina && !f.area && !f.jerarquia && !f.pendientes && !f.fueraDeRegla;
   });
 
-  const ctx = { datos, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, abrirHistorial: (p) => setPanel({ historial: p }) };
+  const ctx = { datos, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, procesos,
+    abrirHistorial: (p) => setPanel({ historial: p }),
+    abrirProceso: (pr) => navigate('/procesos', { state: { proc: pr.id } }) };
+
+  // Tres tarjetas de atención en vez de doce números: tocar una muestra solo eso
+  const nEstado = (e) => personas.filter(p => estadoPersona(p, { fueraDeRegla }) === e).length;
+  const tarjetas = [
+    { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'rojo' },
+    { key: 'falta', n: nEstado('falta'), label: 'Les falta algo', detalle: 'Clave, dirección, servicio o pedido abierto', tono: 'ambar' },
+    { key: 'revisar', n: compartidos.length + sinEquipoInventario.length, label: 'Para revisar', detalle: 'Dominios compartidos y nombres que no cruzan', tono: 'neutro' },
+  ];
+  const elegirAtencion = (k) => {
+    const nuevo = atencion === k ? '' : k;
+    setAtencion(nuevo);
+    setAvisoAbierto(nuevo === 'revisar');
+    setAvisoAgentesAbierto(nuevo === 'revisar' || nuevo === 'sin');
+  };
+  const filtrosActivos = Object.entries(f).filter(([k, v]) => k !== 'q' && v).length;
+  const descargarExcel = async () => {
+    try {
+      const blob = await exportarCorreos();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `correos_${new Date().toISOString().slice(0, 10)}.xlsx`; a.click();
+      URL.revokeObjectURL(url);
+      toast('Excel exportado');
+    } catch { toast('No se pudo exportar', 'error'); }
+  };
 
   return (
     <div className="correos">
       <header className="correos-top">
         <div>
           <h2>Correos</h2>
-          <p>Pedidos y cuentas de correo por edificio, piso, área y jerarquía. <span className="correos-exclusivo"><ShieldCheck size={12} /> Solo super administradores</span></p>
+          <p>Edificio → piso → persona. <span className="correos-exclusivo"><ShieldCheck size={12} /> Solo super administradores</span></p>
         </div>
         <div className="correos-acciones">
-          <button className="btn btn-secondary btn-sm" onClick={() => setPanel({ historial: null })}><History size={14} /> Historial</button>
-          <button className="btn btn-secondary btn-sm" onClick={async () => {
-            try {
-              const blob = await exportarCorreos();
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url; a.download = `correos_${new Date().toISOString().slice(0, 10)}.xlsx`; a.click();
-              URL.revokeObjectURL(url);
-              toast('Excel exportado');
-            } catch { toast('No se pudo exportar', 'error'); }
-          }}><Download size={14} /> Exportar</button>
-          <button className="btn btn-secondary btn-sm" onClick={() => setPanel('importar')}><Upload size={14} /> Importar</button>
-          <button className="btn btn-secondary btn-sm" onClick={() => setPanel('zoho')}><Cloud size={14} /> Zoho</button>
-          <button className="btn btn-secondary btn-sm" onClick={() => setPanel('catalogos')}><FolderCog size={14} /> Edificios, equipos y dominios</button>
+          <label className="correos-buscar correos-buscar-top">
+            <Search size={15} />
+            <input className="form-input" type="search" placeholder="Buscar persona o correo" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} aria-label="Buscar" />
+          </label>
           <button className="btn btn-primary btn-sm" onClick={() => setPanel('persona')}><Plus size={14} /> Nuevo pedido</button>
+          <details className="correos-mas">
+            <summary className="btn btn-secondary btn-sm" aria-label="Más acciones"><MoreHorizontal size={16} /></summary>
+            <div className="correos-mas-menu card" role="menu">
+              <button role="menuitem" onClick={() => setPanel({ historial: null })}><History size={14} /> Historial</button>
+              <button role="menuitem" onClick={descargarExcel}><Download size={14} /> Exportar Excel</button>
+              <button role="menuitem" onClick={() => setPanel('importar')}><Upload size={14} /> Importar</button>
+              <button role="menuitem" onClick={() => setPanel('zoho')}><Cloud size={14} /> Zoho</button>
+              <button role="menuitem" onClick={() => setPanel('catalogos')}><FolderCog size={14} /> Edificios, equipos y dominios</button>
+            </div>
+          </details>
         </div>
       </header>
 
-      <section className="correos-stats">
-        {stats.map(s => (
-          <button key={s.label} type="button" disabled={!s.accion}
-            className={`correos-stat card ${s.alerta && s.n > 0 ? 'correos-stat-alerta' : ''}`}
-            onClick={s.accion} title={s.accion ? 'Filtrar' : undefined}>
-            <s.Icon size={16} />
-            <b>{s.n}</b>
-            <span>{s.label}</span>
+      <section className="correos-atencion" aria-label="Necesita atención">
+        {tarjetas.map(t => (
+          <button key={t.key} type="button" className={`card correos-at correos-at-${t.tono} ${atencion === t.key ? 'activo' : ''} ${t.n === 0 ? 'cero' : ''}`}
+            aria-pressed={atencion === t.key} onClick={() => elegirAtencion(t.key)}>
+            <b>{t.n}</b>
+            <span>{t.label}</span>
+            <small>{t.n === 0 ? 'Todo en orden' : t.detalle}</small>
           </button>
         ))}
       </section>
 
-      {compartidos.length > 0 && (
+      {atencion === 'revisar' && compartidos.length > 0 && (
         <details id="correos-compartidos" className="correos-compartidos card" open={avisoAbierto} onToggle={e => setAvisoAbierto(e.currentTarget.open)}>
           <summary>
             <AlertTriangle size={15} />
@@ -267,7 +299,7 @@ export default function Correos({ showToast }) {
         </details>
       )}
 
-      {incongruenciasAgentes > 0 && (
+      {(atencion === 'revisar' || atencion === 'sin') && incongruenciasAgentes > 0 && (
         <details id="correos-agentes" className="correos-compartidos card" open={avisoAgentesAbierto} onToggle={e => setAvisoAgentesAbierto(e.currentTarget.open)}>
           <summary>
             <AlertTriangle size={15} />
@@ -304,43 +336,67 @@ export default function Correos({ showToast }) {
         </details>
       )}
 
-      <div className="correos-filtros card">
-        <label className="correos-buscar">
-          <Search size={15} />
-          <input className="form-input" type="search" placeholder="Buscar nombre o correo" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} aria-label="Buscar" />
-        </label>
-        <select className="form-input" value={f.pais} onChange={e => setF({ ...f, pais: e.target.value, oficina: '' })} aria-label="País">
-          <option value="">Todos los países</option>{paises.map(a => <option key={a}>{a}</option>)}
-        </select>
-        <select className="form-input" value={f.oficina} onChange={e => setF({ ...f, oficina: e.target.value, piso: '' })} aria-label="Edificio">
-          <option value="">Todos los edificios</option>
-          {datos.oficinas.filter(o => !f.pais || o.pais === f.pais).map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
-        </select>
-        <select className="form-input" value={f.piso} onChange={e => setF({ ...f, piso: e.target.value })} aria-label="Piso">
-          <option value="">Todos los pisos</option>
-          {[...new Set((f.oficina ? datos.oficinas.filter(o => String(o.id) === f.oficina) : datos.oficinas).flatMap(o => o.pisos))].sort(ordenPiso).map(x => <option key={x}>{x}</option>)}
-        </select>
-        <select className="form-input" value={f.area} onChange={e => setF({ ...f, area: e.target.value })} aria-label="Área">
-          <option value="">Todas las áreas</option>{areas.map(a => <option key={a}>{a}</option>)}
-        </select>
-        <select className="form-input" value={f.jerarquia} onChange={e => setF({ ...f, jerarquia: e.target.value })} aria-label="Jerarquía">
-          <option value="">Toda jerarquía</option>{datos.jerarquias.map(a => <option key={a}>{a}</option>)}
-        </select>
-        <select className="form-input" value={f.proveedor} onChange={e => setF({ ...f, proveedor: e.target.value })} aria-label="Proveedor">
-          <option value="">Todo proveedor</option>{datos.proveedores.map(a => <option key={a}>{a}</option>)}
-        </select>
-        <select className="form-input" value={f.estado} onChange={e => setF({ ...f, estado: e.target.value })} aria-label="Estado del correo">
-          <option value="">Todo estado</option>{datos.estados.map(a => <option key={a}>{a}</option>)}
-        </select>
-        <label className="correos-check"><input type="checkbox" checked={f.pendientes} onChange={e => setF({ ...f, pendientes: e.target.checked })} /> Con datos pendientes</label>
-        <label className="correos-check"><input type="checkbox" checked={f.fueraDeRegla} onChange={e => setF({ ...f, fueraDeRegla: e.target.checked })} /> Fuera de regla</label>
+      <div className="correos-barra">
         <div className="correos-vistas" role="tablist" aria-label="Vista">
-          <button role="tab" aria-selected={vista === 'edificios'} className={vista === 'edificios' ? 'activo' : ''} onClick={() => setVista('edificios')}><Building2 size={14} /> Edificios</button>
+          <button role="tab" aria-selected={vista === 'mapa'} className={vista === 'mapa' ? 'activo' : ''} onClick={() => setVista('mapa')}><Building2 size={14} /> Mapa</button>
           <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => setVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
           <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => setVista('tabla')}><Table2 size={14} /> Tabla</button>
           <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => setVista('jerarquia')}><Network size={14} /> Jerarquía</button>
         </div>
+        {atencion && (
+          <button className="correos-filtro-activo" onClick={() => elegirAtencion(atencion)}>
+            Mostrando: {tarjetas.find(t => t.key === atencion).label} <X size={12} />
+          </button>
+        )}
+        <button className={`btn btn-ghost btn-sm correos-mas-filtros ${masFiltros ? 'activo' : ''}`} aria-expanded={masFiltros} onClick={() => setMasFiltros(m => !m)}>
+          <SlidersHorizontal size={14} /> Más filtros{filtrosActivos > 0 && ` (${filtrosActivos})`}
+        </button>
       </div>
+
+      {masFiltros && (
+        <div className="correos-filtros card">
+          <select className="form-input" value={f.pais} onChange={e => setF({ ...f, pais: e.target.value, oficina: '' })} aria-label="País">
+            <option value="">Todos los países</option>{paises.map(a => <option key={a}>{a}</option>)}
+          </select>
+          <select className="form-input" value={f.oficina} onChange={e => setF({ ...f, oficina: e.target.value, piso: '' })} aria-label="Edificio">
+            <option value="">Todos los edificios</option>
+            {datos.oficinas.filter(o => !f.pais || o.pais === f.pais).map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
+          </select>
+          <select className="form-input" value={f.piso} onChange={e => setF({ ...f, piso: e.target.value })} aria-label="Piso">
+            <option value="">Todos los pisos</option>
+            {[...new Set((f.oficina ? datos.oficinas.filter(o => String(o.id) === f.oficina) : datos.oficinas).flatMap(o => o.pisos))].sort(ordenPiso).map(x => <option key={x}>{x}</option>)}
+          </select>
+          <select className="form-input" value={f.area} onChange={e => setF({ ...f, area: e.target.value })} aria-label="Área">
+            <option value="">Todas las áreas</option>{areas.map(a => <option key={a}>{a}</option>)}
+          </select>
+          <select className="form-input" value={f.jerarquia} onChange={e => setF({ ...f, jerarquia: e.target.value })} aria-label="Jerarquía">
+            <option value="">Toda jerarquía</option>{datos.jerarquias.map(a => <option key={a}>{a}</option>)}
+          </select>
+          <select className="form-input" value={f.proveedor} onChange={e => setF({ ...f, proveedor: e.target.value })} aria-label="Proveedor">
+            <option value="">Todo proveedor</option>{datos.proveedores.map(a => <option key={a}>{a}</option>)}
+          </select>
+          <select className="form-input" value={f.estado} onChange={e => setF({ ...f, estado: e.target.value })} aria-label="Estado del correo">
+            <option value="">Todo estado</option>{datos.estados.map(a => <option key={a}>{a}</option>)}
+          </select>
+          <label className="correos-check"><input type="checkbox" checked={f.pendientes} onChange={e => setF({ ...f, pendientes: e.target.checked })} /> Con datos pendientes</label>
+          <label className="correos-check"><input type="checkbox" checked={f.fueraDeRegla} onChange={e => setF({ ...f, fueraDeRegla: e.target.checked })} /> Fuera de regla</label>
+          {filtrosActivos > 0 && (
+            <button className="btn btn-ghost btn-sm" onClick={() => setF({ q: f.q, pais: '', oficina: '', piso: '', area: '', jerarquia: '', proveedor: '', estado: '', pendientes: false, fueraDeRegla: false })}>Limpiar filtros</button>
+          )}
+      <section className="correos-stats correos-stats-mini">
+        {stats.map(s => (
+          <button key={s.label} type="button" disabled={!s.accion}
+            className={`correos-stat card ${s.alerta && s.n > 0 ? 'correos-stat-alerta' : ''}`}
+            onClick={s.accion} title={s.accion ? 'Filtrar' : undefined}>
+            <s.Icon size={16} />
+            <b>{s.n}</b>
+            <span>{s.label}</span>
+          </button>
+        ))}
+      </section>
+
+        </div>
+      )}
 
       {personas.length === 0 ? (
         <div className="table-empty card"><p>Todavía no hay personas. Crea el primer pedido o importa un Excel o el CSV de usuarios de Zoho Mail.</p></div>
@@ -348,8 +404,8 @@ export default function Correos({ showToast }) {
         <div className="table-empty card"><p>Ningún resultado. Cambia los filtros para ver más personas.</p></div>
       ) : vista === 'clasificacion' ? (
         <VistaClasificacion datos={datos} personas={personas} ctx={ctx} />
-      ) : vista === 'edificios' ? (
-        <VistaEdificios oficinas={oficinas} todas={datos.oficinas} ctx={ctx} onElegir={(id) => { setF({ ...f, oficina: String(id) }); setVista('tabla'); }} />
+      ) : vista === 'mapa' ? (
+        <VistaMapa oficinas={oficinas} ctx={ctx} />
       ) : vista === 'tabla' ? (
         <VistaTabla oficinas={oficinas} libres={libres} ctx={ctx} />
       ) : (
@@ -494,6 +550,219 @@ function UbicacionPersona({ p, ctx }) {
         onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} aria-label="Piso" />
       <datalist id={idLista}>{(of?.pisos || []).map(x => <option key={x} value={x} />)}</datalist>
     </div>
+  );
+}
+
+// ── Vista Mapa: edificio → piso → persona → ficha ────────────────────────
+// Un camino de tres pasos. Cada persona lleva un punto de color con su
+// estado, así se ve de un vistazo quién está al día y a quién le falta algo.
+const ESTADO_PERSONA = {
+  ok:    { label: 'Al día',        token: 'disponible' },
+  falta: { label: 'Le falta algo', token: 'revision' },
+  sin:   { label: 'Sin correo',    token: 'baja' },
+  baja:  { label: 'Dado de baja',  token: 'sin' },
+};
+
+function queFalta(p, ctx) {
+  const faltas = [];
+  const vivas = p.cuentas.filter(c => c.estado !== 'Dado de baja');
+  if (!p.oficina_id) faltas.push('Edificio');
+  if (!p.cuentas.length) faltas.push('Pedido de correo');
+  vivas.forEach(c => {
+    if (!c.servicio_id) faltas.push('Servicio del correo');
+    if (!c.direccion) faltas.push('Dirección de correo');
+    if (c.direccion && !c.tiene_clave) faltas.push(`Clave de ${c.direccion}`);
+    if (ABIERTOS.includes(c.estado)) faltas.push(`${c.direccion || 'Correo'} sigue ${c.estado.toLowerCase()}`);
+    if (ctx.fueraDeRegla(p, c)) faltas.push(`${c.direccion || 'Correo'} fuera de regla para ${p.jerarquia}`);
+  });
+  return faltas;
+}
+
+function estadoPersona(p, ctx) {
+  if (!p.cuentas.length) return 'sin';
+  if (p.cuentas.every(c => c.estado === 'Dado de baja')) return 'baja';
+  return queFalta(p, ctx).length ? 'falta' : 'ok';
+}
+
+function Punto({ estado }) {
+  const e = ESTADO_PERSONA[estado];
+  return <span className="cm-punto" style={{ '--c': `var(--estado-${e.token})` }} title={e.label} aria-label={e.label} />;
+}
+
+function VistaMapa({ oficinas, ctx }) {
+  const [edId, setEdId] = useState(null);
+  const [pisoSel, setPisoSel] = useState(null);
+  const [perId, setPerId] = useState(null);
+  const claveEd = (o) => o.oficina.id ?? 'sin';
+  const ed = oficinas.find(o => claveEd(o) === edId) || oficinas[0];
+  const pisos = [...new Set(ed.grupos.map(g => g.piso))].sort(ordenPiso).reverse();
+  const conteo = (ps) => {
+    const n = { ok: 0, falta: 0, sin: 0, baja: 0 };
+    ps.forEach(p => { n[estadoPersona(p, ctx)]++; });
+    return n;
+  };
+  // Piso por defecto: el primero que tenga algo pendiente, si no el de abajo
+  const pisoInicial = pisos.find(pi => { const n = conteo(ed.grupos.filter(g => g.piso === pi).flatMap(g => g.personas)); return n.falta + n.sin > 0; }) ?? pisos[pisos.length - 1];
+  const piso = pisos.includes(pisoSel) ? pisoSel : pisoInicial;
+  const grupos = ed.grupos.filter(g => g.piso === piso);
+  const persona = ctx.datos.personas.find(p => p.id === perId);
+  const equipoDe = (g) => (ed.oficina.equipos || []).find(e => (e.piso || '') === (g.piso || '') && normArea(e.area) === normArea(g.area));
+
+  return (
+    <div className="cm">
+      <aside className="cm-edificio card">
+        <div className="cm-ed-cabecera">
+          <EdificioIso nombre={ed.oficina.nombre} pisos={pisos.length || 1} size={84} activo />
+          <div>
+            <h3>{ed.oficina.nombre}</h3>
+            <small>{ed.grupos.reduce((n, g) => n + g.personas.length, 0)} personas{ed.oficina.pais && ` · ${ed.oficina.pais}`}</small>
+          </div>
+        </div>
+        <ol className="cm-pisos" aria-label="Pisos">
+          {pisos.map(pi => {
+            const ps = ed.grupos.filter(g => g.piso === pi).flatMap(g => g.personas);
+            const n = conteo(ps);
+            return (
+              <li key={pi || 'sin'}>
+                <button className={`cm-piso ${pi === piso ? 'activo' : ''}`} aria-current={pi === piso ? 'true' : undefined}
+                  onClick={() => { setPisoSel(pi); setPerId(null); }}>
+                  <Layers size={14} />
+                  <span className="cm-piso-nombre">{pi || 'Sin piso'}</span>
+                  <span className="cm-piso-n">{ps.length}</span>
+                  <span className="cm-piso-alertas">
+                    {n.sin > 0 && <span style={{ '--c': 'var(--estado-baja)' }}>{n.sin}</span>}
+                    {n.falta > 0 && <span style={{ '--c': 'var(--estado-revision)' }}>{n.falta}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        {oficinas.length > 1 && (
+          <>
+            <p className="cm-etq">Otros edificios</p>
+            <div className="cm-otros">
+              {oficinas.filter(o => o !== ed).map(o => {
+                const n = conteo(o.grupos.flatMap(g => g.personas));
+                return (
+                  <button key={claveEd(o)} className="cm-otro" onClick={() => { setEdId(claveEd(o)); setPisoSel(null); setPerId(null); }}>
+                    <Building2 size={13} /> {o.oficina.nombre}
+                    {n.sin + n.falta > 0 && <span className="cm-otro-n">{n.sin + n.falta}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </aside>
+
+      <section className="cm-piso-vista card" aria-label={`Personas en ${piso || 'sin piso'}`}>
+        <header className="cm-piso-cab">
+          <h3>{piso || 'Sin piso'}</h3>
+          <ul className="cm-leyenda">
+            {['ok', 'falta', 'sin'].map(k => <li key={k}><Punto estado={k} /> {ESTADO_PERSONA[k].label}</li>)}
+          </ul>
+        </header>
+        {grupos.map(g => {
+          const eq = equipoDe(g);
+          const sinTL = g.equipo && g.personas.some(p => p.jerarquia === 'Agente') && !g.personas.some(p => p.jerarquia === 'Team Leader');
+          const dominios = [...new Set(g.personas.flatMap(p => p.cuentas.map(c => ctx.servicioPorId.get(c.servicio_id)?.dominio)).filter(Boolean))];
+          return (
+            <div key={`${g.area}|${g.equipo}`} className="cm-area">
+              <div className="cm-area-cab">
+                <b>{eq?.proyecto ? `${eq.proyecto} · ` : ''}{g.area}{g.equipo && ` · ${g.equipo}`}</b>
+                {dominios.length > 0 && <span className="cm-area-dom mono">{dominios.join(', ')}</span>}
+                {sinTL && <span className="correos-sin-tl"><AlertTriangle size={12} /> Sin TL</span>}
+              </div>
+              <div className="cm-personas">
+                {g.personas.map(p => {
+                  const JIcon = JER_ICON[p.jerarquia] || User;
+                  return (
+                    <button key={p.id} className={`cm-persona ${p.id === perId ? 'activo' : ''}`} data-jer={p.jerarquia}
+                      aria-pressed={p.id === perId} onClick={() => setPerId(p.id === perId ? null : p.id)}>
+                      <span className="cm-avatar"><JIcon size={13} /></span>
+                      <span className="cm-persona-nombre">{p.nombre}</span>
+                      <Punto estado={estadoPersona(p, ctx)} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      <aside className="cm-ficha-col">
+        {persona ? <FichaPersona key={persona.id} p={persona} ctx={ctx} onClose={() => setPerId(null)} /> : (
+          <div className="card cm-ficha-vacia">
+            <User size={22} />
+            <p>Toca una persona para ver su ficha: correos, clave, lo que le falta y cómo se hace.</p>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function FichaPersona({ p, ctx, onClose }) {
+  const { datos, guardar, oficinaPorId } = ctx;
+  const JIcon = JER_ICON[p.jerarquia] || User;
+  const faltas = queFalta(p, ctx);
+  const estado = estadoPersona(p, ctx);
+  const agregarCorreo = () => {
+    const s = servicioSugerido(datos, p.jerarquia, oficinaPorId.get(p.oficina_id)?.pais);
+    guardar(crearCuentaCorreo({ persona_id: p.id, servicio_id: s?.id ?? null, estado: 'Pendiente' }), 'Pedido de correo agregado');
+  };
+  const guias = ctx.procesos.filter(pr => /correo|cuenta|acceso|credencial|baja|alta/i.test(pr.titulo));
+  return (
+    <article className="card cm-ficha" aria-label={`Ficha de ${p.nombre}`}>
+      <header className="cm-ficha-cab">
+        <span className="cm-avatar cm-avatar-g" data-jer={p.jerarquia}><JIcon size={18} /></span>
+        <div>
+          <h3>{p.nombre}</h3>
+          <span className="cm-ficha-estado"><Punto estado={estado} /> {ESTADO_PERSONA[estado].label}</span>
+        </div>
+        <button className="modal-close" onClick={onClose} aria-label="Cerrar ficha"><X size={16} /></button>
+      </header>
+
+      {faltas.length > 0 && (
+        <div className="cm-faltas">
+          <b><AlertTriangle size={13} /> Le falta</b>
+          <ul>{faltas.map(x => <li key={x}>{x}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="cf-campo">
+        <span className="cf-etq">Jerarquía</span>
+        <select className="form-input correos-jer" data-jer={p.jerarquia} value={p.jerarquia}
+          onChange={e => guardar(editarPersonaCorreo(p.id, { jerarquia: e.target.value }))} aria-label="Jerarquía">
+          {datos.jerarquias.map(j => <option key={j}>{j}</option>)}
+        </select>
+      </div>
+      <div className="cf-campo"><span className="cf-etq">Edificio y piso</span><UbicacionPersona p={p} ctx={ctx} /></div>
+      {p.nota && <p className="correos-nota">{p.nota}</p>}
+
+      {p.cuentas.map(c => (
+        <div key={`${c.id}-${c.direccion}`} className="cm-cuenta">
+          <CeldasCuenta c={c} p={p} ctx={ctx} enFicha />
+          <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />
+        </div>
+      ))}
+
+      <div className="cm-ficha-acciones">
+        <button className="btn btn-secondary btn-sm" onClick={agregarCorreo}><Plus size={13} /> {p.cuentas.length ? 'Otro correo' : 'Pedir correo'}</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => ctx.abrirHistorial(p)}><History size={13} /> Historial</button>
+      </div>
+
+      <div className="cm-guias">
+        <span className="cf-etq">Cómo se hace</span>
+        {guias.length ? guias.map(g => (
+          <button key={g.id} className="hoy-guia" onClick={() => ctx.abrirProceso(g)}>
+            <Route size={14} /><span>{g.titulo.replace(/^Procedimiento:\s*/i, '')}</span><ChevronRight size={14} />
+          </button>
+        )) : <p className="cm-sin-guia">Todavía no hay un proceso escrito para correos. Lo agregamos con las políticas.</p>}
+      </div>
+    </article>
   );
 }
 
@@ -645,116 +914,6 @@ function VistaClasificacion({ datos, personas, ctx }) {
 }
 
 // ── Vista Edificios: igual que Agentes, un icono 3D por edificio ─────────
-function VistaEdificios({ oficinas, todas, ctx, onElegir }) {
-  const [abierto, setAbierto] = useState(null); // { oficina, origen }
-  const porId = new Map(oficinas.map(o => [o.oficina.id ?? 'sin', o]));
-  const tarjetas = [...todas.map(o => ({ oficina: o, grupos: porId.get(o.id)?.grupos || [] })),
-                    ...(porId.has('sin') ? [porId.get('sin')] : [])];
-  return (
-    <>
-      <div className="edificios-grid">
-        {tarjetas.map((t, i) => {
-          const personas = t.grupos.flatMap(g => g.personas);
-          const correos = personas.reduce((n, p) => n + p.cuentas.filter(c => c.direccion).length, 0);
-          const pisos = [...new Set([...(t.oficina.pisos || []), ...t.grupos.map(g => g.piso).filter(Boolean)])];
-          return (
-            <button key={t.oficina.id ?? 'sin'} className="edificio-card card" style={{ '--i': i }}
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setAbierto({ t, origen: { x: r.left + r.width / 2 - window.innerWidth / 2, y: r.top + r.height / 2 - window.innerHeight / 2 } });
-              }}>
-              <span className="edificio-escena"><EdificioIso nombre={t.oficina.nombre} pisos={pisos.length || 1} size={130} /></span>
-              <span className="edificio-nombre">{t.oficina.nombre}</span>
-              <span className="edificio-datos">
-                {t.oficina.pais && <span><Globe size={13} /> {t.oficina.pais}</span>}
-                <span><Users size={13} /> {personas.length}</span>
-                <span><Mail size={13} /> {correos}</span>
-              </span>
-              <span className={`correos-zoho-chip ${t.oficina.edificio_id ? '' : 'correos-zoho-no'}`}>
-                {t.oficina.edificio_id ? 'También en Inventario' : t.oficina.id ? 'Solo en Correos' : 'Sin asignar'}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {abierto && <VentanaEdificio t={abierto.t} origen={abierto.origen} ctx={ctx} onClose={() => setAbierto(null)} onTabla={() => { setAbierto(null); if (abierto.t.oficina.id) onElegir(abierto.t.oficina.id); }} />}
-    </>
-  );
-}
-
-// Ventana de un edificio: pisos desplegables y, dentro, áreas y mesas con
-// las personas y sus correos. Las ediciones se hacen en la tabla.
-function VentanaEdificio({ t, origen, ctx, onClose, onTabla }) {
-  const [cerrando, setCerrando] = useState(false);
-  const pisos = [...new Set(t.grupos.map(g => g.piso))].sort(ordenPiso).reverse();
-  const [abiertos, setAbiertos] = useState(new Set(pisos.slice(0, 1)));
-  const cerrar = () => { setCerrando(true); setTimeout(onClose, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240); };
-  useEffect(() => {
-    const k = (e) => e.key === 'Escape' && cerrar();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  });
-  const total = t.grupos.reduce((n, g) => n + g.personas.length, 0);
-  return createPortal(
-    <div className={`edp-overlay ${cerrando ? 'edp-cerrando' : ''}`} onClick={e => e.target === e.currentTarget && cerrar()}>
-      <div className="edp-caja" role="dialog" aria-modal="true" aria-label={`Edificio ${t.oficina.nombre}`}
-        style={{ '--ox': `${origen?.x ?? 0}px`, '--oy': `${origen?.y ?? 0}px` }}>
-        <header className="edp-header">
-          <div className="edp-titulo">
-            <EdificioIso nombre={t.oficina.nombre} pisos={pisos.length || 1} size={64} activo />
-            <div>
-              <h2>{t.oficina.nombre}</h2>
-              <p className="edp-sub"><Users size={13} /> {total} personas · {pisos.filter(Boolean).length} pisos{t.oficina.pais && ` · ${t.oficina.pais}`}{t.oficina.ubicacion && ` · ${t.oficina.ubicacion}`}</p>
-            </div>
-          </div>
-          <div className="edp-controles">
-            {t.oficina.id && <button className="btn btn-secondary btn-sm" onClick={onTabla}><Table2 size={13} /> Editar en la tabla</button>}
-            <button className="modal-close" onClick={cerrar} aria-label="Cerrar"><X size={18} /></button>
-          </div>
-        </header>
-        {t.oficina.equipos?.length > 0 && (
-          <div className="edp-barra"><div className="correos-equipos">
-            {t.oficina.equipos.map(e => (
-              <span key={e.id} className="correos-equipo"><b>{e.proyecto ? `${e.proyecto} · ` : ''}{e.piso ? `${e.piso} · ` : ''}{e.area}</b>
-                {e.slack && <span><Hash size={11} /> {e.slack}</span>}{e.telegram && <span><MessageCircle size={11} /> {e.telegram}</span>}</span>
-            ))}
-          </div></div>
-        )}
-        <div className="edp-cuerpo">
-          {pisos.length === 0 && <p className="edp-vacio">Todavía no hay personas en este edificio.</p>}
-          {pisos.map((piso, idx) => {
-            const abierto = abiertos.has(piso);
-            const gs = t.grupos.filter(g => g.piso === piso);
-            const n = gs.reduce((s2, g) => s2 + g.personas.length, 0);
-            return (
-              <section key={piso || 'sin'} className={`edp-piso ${abierto ? 'edp-piso-abierto' : ''}`} style={{ '--i': idx }}>
-                <button className="edp-piso-losa" aria-expanded={abierto}
-                  onClick={() => setAbiertos(prev => { const x = new Set(prev); if (x.has(piso)) x.delete(piso); else x.add(piso); return x; })}>
-                  <Layers size={16} />
-                  <span className="edp-piso-nombre">{piso || 'Sin piso'}</span>
-                  <span className="edp-piso-meta">{n} personas · {[...new Set(gs.map(g => g.area))].join(', ')}</span>
-                  <ChevronDown size={16} className="edp-piso-chevron" />
-                </button>
-                <div className="edp-piso-contenido"><div className="edp-piso-interior">
-                  <div className="correos-ventana-grupos">
-                    {gs.map(g => (
-                      <div key={`${g.area}|${g.equipo}`} className="jer-mesa">
-                        <h5>{g.area}{g.equipo && ` · ${g.equipo}`}</h5>
-                        {g.personas.map(p => <PersonaJer key={p.id} p={p} ctx={ctx} />)}
-                      </div>
-                    ))}
-                  </div>
-                </div></div>
-              </section>
-            );
-          })}
-        </div>
-      </div>
-    </div>,
-    document.body
-  );
-}
-
 function FilasPersona({ p, ctx }) {
   const { datos, guardar, oficinaPorId } = ctx;
   const [borrando, setBorrando] = useState(false);
@@ -806,7 +965,15 @@ function FilasPersona({ p, ctx }) {
   ));
 }
 
-function CeldasCuenta({ c, p, ctx }) {
+// En la tabla cada parte va en su celda; en la ficha (enFicha) van apiladas
+// con su etiqueta. La lógica es la misma.
+function Celda({ enFicha, etiqueta, children }) {
+  return enFicha
+    ? <div className="cf-campo"><span className="cf-etq">{etiqueta}</span>{children}</div>
+    : <td>{children}</td>;
+}
+
+function CeldasCuenta({ c, p, ctx, enFicha = false }) {
   const { datos, servicioPorId, guardar, toast } = ctx;
   // El componente se remonta (key) cuando cambia la dirección guardada,
   // así el campo vuelve a mostrar el valor real.
@@ -821,7 +988,7 @@ function CeldasCuenta({ c, p, ctx }) {
   };
   return (
     <>
-      <td>
+      <Celda enFicha={enFicha} etiqueta="Servicio">
         <select className={`form-input ${!c.servicio_id ? 'correos-vacio' : ''} ${fuera ? 'correos-fuera' : ''}`} value={c.servicio_id ?? ''}
           onChange={e => guardar(editarCuentaCorreo(c.id, { servicio_id: e.target.value }))} aria-label="Servicio">
           <option value="">— elegir —</option>
@@ -832,8 +999,8 @@ function CeldasCuenta({ c, p, ctx }) {
             <AlertTriangle size={11} /> {servicio.proveedor} no corresponde a {p.jerarquia}
           </div>
         )}
-      </td>
-      <td>
+      </Celda>
+      <Celda enFicha={enFicha} etiqueta="Correo">
         <div className="correos-dir">
           <input className={`form-input mono ${!c.direccion ? 'correos-vacio' : ''}`}
             value={dir} placeholder="nombre.apellido@dominio" spellCheck="false" autoComplete="off"
@@ -853,8 +1020,8 @@ function CeldasCuenta({ c, p, ctx }) {
         )}
         {c.notas && c.persona_id && <div className="correos-meta-servicio">{c.notas}</div>}
         <AccionesZoho c={c} servicio={servicio} ctx={ctx} />
-      </td>
-      <td>
+      </Celda>
+      <Celda enFicha={enFicha} etiqueta="Estado">
         <span className="correos-estado" style={{ '--c': `var(--estado-${meta.token})` }} title={meta.desc}>
           <meta.Icon size={13} />
           <select className="form-input" value={c.estado}
@@ -862,8 +1029,8 @@ function CeldasCuenta({ c, p, ctx }) {
             {datos.estados.map(e => <option key={e}>{e}</option>)}
           </select>
         </span>
-      </td>
-      <td><Clave c={c} ctx={ctx} /></td>
+      </Celda>
+      <Celda enFicha={enFicha} etiqueta="Clave"><Clave c={c} ctx={ctx} /></Celda>
     </>
   );
 }
