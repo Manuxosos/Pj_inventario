@@ -194,7 +194,10 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     const agentes = new Map();
     for (const e of rows) {
       const k = normAgente(e.responsable);
-      if (!agentes.has(k)) agentes.set(k, { edificio_id: e.edificio_id, edificio: e.edificio, pisos: new Map(), equipos: 0 });
+      if (!agentes.has(k)) {
+        const nombre = tituloNombre(String(e.responsable).split('/')[0]).replace(/\s+(TL|Agente|Head)(\s+\d+)?$/i, '').trim();
+        agentes.set(k, { nombre, edificio_id: e.edificio_id, edificio: e.edificio, pisos: new Map(), equipos: 0 });
+      }
       const a = agentes.get(k);
       a.equipos++;
       if (e.piso && e.piso !== 'BODEGA') a.pisos.set(e.piso, (a.pisos.get(e.piso) || 0) + 1);
@@ -216,23 +219,43 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
 
   // Si una persona coincide con un agente del inventario, su edificio y piso
   // salen de Agentes. Solo escribe cuando algo cambió, y lo deja en el historial.
+  // Devuelve lo que corrigió en esta pasada, para avisarlo en la vista (antes
+  // quedaba solo en el historial, sin que nadie lo notara).
   async function alinearConAgentes(db, agentes) {
     const { rows: ofs } = await db.query('SELECT id, nombre, edificio_id FROM correo_oficinas WHERE edificio_id IS NOT NULL');
     const oficinaDeEdificio = new Map(ofs.map(o => [o.edificio_id, o]));
     const { rows: personas } = await db.query('SELECT id, nombre, oficina_id, piso FROM correo_personas');
+    const realineados = [];
     for (const p of personas) {
       const a = agentes.get(normAgente(p.nombre));
       const of = a && oficinaDeEdificio.get(a.edificio_id);
       if (!of) continue;
       const piso = a.piso || p.piso;
       if (of.id === p.oficina_id && piso === p.piso) continue;
+      const anterior = p.oficina_id ? `${(await etiqueta(db, 'oficina_id', p.oficina_id))}${p.piso ? ` · ${p.piso}` : ''}` : 'Sin edificio';
+      const nuevo = `${of.nombre}${piso ? ` · ${piso}` : ''}`;
       await db.query('UPDATE correo_personas SET oficina_id = $1, piso = $2, updated_at = NOW() WHERE id = $3', [of.id, piso, p.id]);
       await db.query(
         `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_nombre, campo, valor_ant, valor_nuevo)
          VALUES ($1,$2,'Sincronización con Agentes','agente',$3,$4)`,
-        [p.id, p.nombre, p.oficina_id ? `${(await etiqueta(db, 'oficina_id', p.oficina_id))}${p.piso ? ` · ${p.piso}` : ''}` : 'Sin edificio',
-         `${of.nombre}${piso ? ` · ${piso}` : ''} (según Agentes)`]);
+        [p.id, p.nombre, anterior, `${nuevo} (según Agentes)`]);
+      realineados.push({ nombre: p.nombre, anterior, nuevo });
     }
+    return realineados;
+  }
+
+  // Agentes reales (con equipo asignado en Inventario, fuera de BODEGA) para
+  // los que ninguna persona de Correos coincide por nombre: probablemente
+  // tienen equipo pero no se les dio de alta el correo todavía.
+  async function agentesSinCorreo(db, agentes) {
+    const { rows: personas } = await db.query('SELECT nombre FROM correo_personas');
+    const nombres = new Set(personas.map(p => normAgente(p.nombre)));
+    const out = [];
+    for (const [k, a] of agentes) {
+      if (!a.piso || nombres.has(k)) continue;
+      out.push({ nombre: a.nombre || k, edificio: a.edificio, piso: a.piso, equipos: a.equipos });
+    }
+    return out.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
   }
 
   // GET /api/correos — todo lo que necesita la vista en una llamada
@@ -240,7 +263,8 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     try {
       await asegurarEdificios(pool);
       const agentes = await agentesInventario(pool);
-      await alinearConAgentes(pool, agentes);
+      const realineados = await alinearConAgentes(pool, agentes);
+      const sinCorreo = await agentesSinCorreo(pool, agentes);
       const [{ rows: personas }, { rows: cuentas }, { rows: oficinas }, { rows: servicios }, { rows: reglasRows },
              { rows: equiposOf }, { rows: servEq }, { rows: zohoRows }] = await Promise.all([
         pool.query('SELECT * FROM correo_personas ORDER BY orden, id'),
@@ -293,6 +317,11 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         servicios: servicios.map(sv => ({ ...sv, equipo_ids: servEq.filter(x => x.servicio_id === sv.id).map(x => x.equipo_id) })),
         zoho: { cuentas: zohoRows.map(zohoPublica), dcs: Object.fromEntries(Object.entries(zoho.DCS).map(([k, v]) => [k, v.nombre])), scopes: zoho.SCOPES },
         reglas, jerarquias: JERARQUIAS, estados: ESTADOS, proveedores: PROVEEDORES,
+        // Incongruencias entre Agentes (Inventario) y Correos: agentes reales
+        // sin cuenta de correo, y lo que se acaba de realinear en esta pasada
+        // (edificio/piso que no coincidían). Lo que ya coincide no aparece acá;
+        // "sin equipo en Inventario" se deduce en el frontend de personas[].agente.
+        alertasAgentes: { sinCorreo, realineados },
       });
     } catch (err) { error500(res, err); }
   });
