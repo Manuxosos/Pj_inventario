@@ -13,8 +13,7 @@ import {
 } from '../api';
 import ConfirmModal from './ConfirmModal';
 import EdificioIso from './EdificioIso';
-import ProcedimientoVisor from './ProcedimientoVisor';
-import { parseProcedimiento } from './procedimiento';
+import { ListaProcedimientos } from './Procesos';
 import './Seguridad.css';
 
 // ── Catálogos de presentación (color + icono + texto, nunca solo color) ────
@@ -492,31 +491,6 @@ function PlanTab({ cat, riesgos, controles, acciones, recargar, showToast }) {
   );
 }
 
-function ProcedimientosTab({ procedimientos }) {
-  const [elegido, setElegido] = useState(null);
-  const actual = procedimientos.find(p => p.id === elegido) || procedimientos[0];
-  if (!actual) return <p className="pv-vacio">Todavía no hay procedimientos.</p>;
-  return (
-    <div className="seguridad-proc">
-      <nav className="seguridad-proc-menu" aria-label="Procedimientos">
-        {procedimientos.map(p => {
-          const { nodos } = parseProcedimiento(p.contenido);
-          const decisiones = nodos.filter(n => n.tipo === 'decision').length;
-          return (
-            <button key={p.id} className={`card seguridad-proc-op ${p.id === actual.id ? 'activo' : ''}`}
-              aria-current={p.id === actual.id ? 'true' : undefined} onClick={() => setElegido(p.id)}>
-              <FileText size={16} />
-              <b>{p.titulo.replace(/^Procedimiento:\s*/i, '')}</b>
-              <small>{nodos.length} pasos{decisiones ? ` · ${decisiones} decisión${decisiones > 1 ? 'es' : ''}` : ''}</small>
-            </button>
-          );
-        })}
-      </nav>
-      <ProcedimientoVisor key={actual.id} procedimiento={actual} />
-    </div>
-  );
-}
-
 // ═══════════════════════════════════ Vistas gráficas ═══════════════════════
 
 function nivelSeguridad(riesgosSubset, controlesSubset) {
@@ -730,7 +704,7 @@ export default function Seguridad({ showToast }) {
       {tab === 'controles' && <ControlesTab cat={cat} riesgos={riesgos} controles={controles} recargar={cargarTodo} showToast={showToast} />}
       {tab === 'activos' && <ActivosTab cat={cat} activos={activos} recargar={cargarTodo} showToast={showToast} />}
       {tab === 'plan' && <PlanTab cat={cat} riesgos={riesgos} controles={controles} acciones={acciones} recargar={cargarTodo} showToast={showToast} />}
-      {tab === 'procedimientos' && <ProcedimientosTab procedimientos={procedimientos} />}
+      {tab === 'procedimientos' && <ListaProcedimientos procedimientos={procedimientos} />}
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Home, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, Menu, X, ShieldCheck } from 'lucide-react';
+import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, Menu, X, ShieldCheck } from 'lucide-react';
 import Login from './components/Login';
-import { getEquipo, getEdificios, setEdificioActivo } from './api';
+import { getEquipo, getEdificios, getTareas, setEdificioActivo } from './api';
 import Toast from './components/Toast';
 import { colorAgente } from './agenteColor';
 import './App.css';
@@ -12,7 +12,8 @@ import './App.css';
 // junta en el bundle inicial.
 const EquiposList  = lazy(() => import('./components/EquiposList'));
 const EquipoModal  = lazy(() => import('./components/EquipoModal'));
-const Inicio       = lazy(() => import('./components/Inicio'));
+const Hoy          = lazy(() => import('./components/Hoy'));
+const Procesos     = lazy(() => import('./components/Procesos'));
 const Dashboard    = lazy(() => import('./components/Dashboard'));
 const Usuarios     = lazy(() => import('./components/Usuarios'));
 const Tareas       = lazy(() => import('./components/Tareas'));
@@ -119,6 +120,15 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [autenticado]);
 
+  // Contador de tareas abiertas junto a "Tareas" en el menú
+  const [tareasAbiertas, setTareasAbiertas] = useState(0);
+  useEffect(() => {
+    if (!autenticado) return;
+    getTareas()
+      .then(ts => setTareasAbiertas(ts.filter(t => t.estado === 'Pendiente' || t.estado === 'En curso').length))
+      .catch(() => {});
+  }, [autenticado, location.pathname, refresh, edificioSel]);
+
   useEffect(() => {
     if (!esGlobal) return;
     getEdificios().then(setEdificios).catch(() => {});
@@ -204,39 +214,49 @@ export default function App() {
 
         <nav className="sidebar-nav">
           <NavLink to="/inicio" className={navClass} onClick={cerrarMenu}>
-            <Home size={16} /> Inicio
+            <Sun size={16} /> Hoy
           </NavLink>
 
           <div className="sidebar-grupo">
-            <span className="sidebar-grupo-label">IT Zone</span>
-            <NavLink to="/dashboard" className={navClass} onClick={cerrarMenu}>
-              <LayoutDashboard size={16} /> Dashboard
-            </NavLink>
+            <span className="sidebar-grupo-label">Atender</span>
             <NavLink to="/tareas" className={navClass} onClick={cerrarMenu}>
               <CheckSquare size={16} /> Tareas
+              {tareasAbiertas > 0 && <span className="nav-badge" aria-label={`${tareasAbiertas} abiertas`}>{tareasAbiertas}</span>}
             </NavLink>
             <NavLink to="/tickets" className={navClass} onClick={cerrarMenu}>
               <Ticket size={16} /> Tickets
             </NavLink>
-            <NavLink to="/gastos" className={navClass} onClick={cerrarMenu}>
-              <Wallet size={16} /> Gastos
-            </NavLink>
           </div>
 
           <div className="sidebar-grupo">
-            <span className="sidebar-grupo-label">Black Zone</span>
+            <span className="sidebar-grupo-label">Lo que cuidamos</span>
+            <NavLink to="/agentes" className={navClass} onClick={cerrarMenu}>
+              <Armchair size={16} /> Agentes y edificios
+            </NavLink>
             <NavLink to="/inventario" state={{ filtros: null }} className={navClass} onClick={cerrarMenu}>
               <ClipboardList size={16} /> Inventario
-            </NavLink>
-            <NavLink to="/bajas" className={navClass} onClick={cerrarMenu}>
-              <Ban size={16} /> Bajas
-            </NavLink>
-            <NavLink to="/agentes" className={navClass} onClick={cerrarMenu}>
-              <Armchair size={16} /> Agentes
             </NavLink>
             {esSuperAdmin && (
               <NavLink to="/correos" className={navClass} onClick={cerrarMenu}>
                 <Mail size={16} /> Correos
+              </NavLink>
+            )}
+            <NavLink to="/bajas" className={navClass} onClick={cerrarMenu}>
+              <Ban size={16} /> Bajas
+            </NavLink>
+          </div>
+
+          <div className="sidebar-grupo">
+            <span className="sidebar-grupo-label">Controlar</span>
+            <NavLink to="/dashboard" className={navClass} onClick={cerrarMenu}>
+              <LayoutDashboard size={16} /> Dashboard
+            </NavLink>
+            <NavLink to="/gastos" className={navClass} onClick={cerrarMenu}>
+              <Wallet size={16} /> Gastos
+            </NavLink>
+            {esAdmin && (
+              <NavLink to="/seguridad" className={navClass} onClick={cerrarMenu}>
+                <ShieldCheck size={16} /> Seguridad
               </NavLink>
             )}
             {esAdmin && (
@@ -244,12 +264,16 @@ export default function App() {
                 <Users size={16} /> Usuarios
               </NavLink>
             )}
-            {esAdmin && (
-              <NavLink to="/seguridad" className={navClass} onClick={cerrarMenu}>
-                <ShieldCheck size={16} /> Seguridad
-              </NavLink>
-            )}
           </div>
+
+          {esAdmin && (
+            <div className="sidebar-grupo">
+              <span className="sidebar-grupo-label">Cómo se hace</span>
+              <NavLink to="/procesos" className={navClass} onClick={cerrarMenu}>
+                <RouteIcon size={16} /> Procesos
+              </NavLink>
+            </div>
+          )}
         </nav>
       </aside>
       {menuAbierto && <div className="sidebar-overlay" onClick={cerrarMenu} />}
@@ -300,8 +324,8 @@ export default function App() {
   );
 
   // Cada sección vive en su propia dirección, con la barra lateral y la
-  // barra superior angosta; la página de Inicio no lleva ninguna de las
-  // dos (es el punto de entrada de pantalla completa).
+  // barra superior angosta. "Hoy" (/inicio) también: es la entrada al
+  // sistema y desde ahí se salta a cualquier módulo.
   const seccion = (contenido) => (
     <div className="app-shell">
       {sidebar}
@@ -321,11 +345,9 @@ export default function App() {
   return (
     <div className="app">
       <Routes>
-        <Route path="/inicio" element={
-          <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
-            <Inicio onGoToTab={(t) => irA(t)} userBadge={userBadge} onLogout={handleLogout} ocultar={esSuperAdmin ? [] : ['correos']} />
-          </Suspense>
-        } />
+        <Route path="/inicio" element={seccion(
+          <Hoy userInfo={userInfo} rol={rol} esAdmin={esAdmin} esSuperAdmin={esSuperAdmin} refresh={refresh} showToast={showToast} />
+        )} />
         <Route path="/dashboard" element={seccion(
           <Dashboard
             onNavigate={handleDashboardNav}
@@ -376,6 +398,9 @@ export default function App() {
         } />
         <Route path="/seguridad" element={
           esAdmin ? seccion(<Seguridad showToast={showToast} />) : <Navigate to="/inicio" replace />
+        } />
+        <Route path="/procesos" element={
+          esAdmin ? seccion(<Procesos />) : <Navigate to="/inicio" replace />
         } />
         <Route path="*" element={<Navigate to="/inicio" replace />} />
       </Routes>

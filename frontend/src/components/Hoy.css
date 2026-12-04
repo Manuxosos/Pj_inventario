@@ -1,0 +1,77 @@
+/* Pantalla Hoy: pocos elementos, mucho aire, una sola cosa resaltada */
+.hoy { display: flex; flex-direction: column; gap: 28px; max-width: 1180px; }
+
+.hoy-cabecera { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.hoy-cabecera h2 { font-family: var(--font-display); font-size: 26px; margin: 2px 0 0; color: var(--text); }
+.hoy-fecha { margin: 0; color: var(--text-muted); font-size: 13px; text-transform: capitalize; }
+.hoy-resumen { display: flex; gap: 14px; align-items: center; font-size: 13px; color: var(--text-muted); }
+.hoy-resumen b { color: var(--text); font-size: 15px; }
+.hoy-cerradas { display: inline-flex; align-items: center; gap: 5px; color: var(--neon-green); font-weight: 600; animation: hoy-aparece var(--dur-lenta) var(--ease-out); }
+
+.hoy-titulo { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--text-muted); margin: 0 0 12px; font-weight: 700; }
+.hoy-vacio { color: var(--text-muted); margin: 0; }
+
+/* ── Focos ── */
+.hoy-focos { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 14px; align-items: stretch; }
+.hoy-foco { --c: var(--text-muted); display: flex; flex-direction: column; gap: 10px; padding: 16px; min-width: 0; animation: hoy-aparece var(--dur-lenta) var(--ease-out) both; }
+.hoy-foco-ahora   { --c: var(--neon-cyan); border-color: color-mix(in srgb, var(--neon-cyan) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--neon-cyan) 30%, transparent), 0 0 28px color-mix(in srgb, var(--neon-cyan) 12%, transparent); }
+.hoy-foco-luego   { --c: var(--neon-amber); animation-delay: 60ms; }
+.hoy-foco-despues { --c: var(--text-muted); animation-delay: 120ms; opacity: 0.85; }
+.hoy-foco-despues:hover, .hoy-foco-despues:focus-within { opacity: 1; }
+
+.hoy-foco-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hoy-pos { font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+.hoy-modulo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-muted); }
+.hoy-foco h4 { margin: 0; font-family: var(--font-display); font-size: 17px; line-height: 1.3; color: var(--text); }
+.hoy-foco-ahora h4 { font-size: 20px; }
+.hoy-detalle { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+.hoy-meta { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--text-muted); }
+.hoy-meta li { display: inline-flex; align-items: center; gap: 5px; }
+.hoy-vence-rojo  { color: var(--neon-pink) !important; font-weight: 600; }
+.hoy-vence-ambar { color: var(--neon-amber) !important; font-weight: 600; }
+
+.hoy-guia { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; padding: 9px 11px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 13px; color: var(--text);
+  background: color-mix(in srgb, var(--neon-purple) 8%, transparent); border: 1px solid color-mix(in srgb, var(--neon-purple) 32%, transparent); transition: border-color var(--dur-rapida), background var(--dur-rapida); }
+.hoy-guia:hover { border-color: var(--neon-purple); background: color-mix(in srgb, var(--neon-purple) 14%, transparent); }
+.hoy-guia > svg:first-child { color: var(--neon-purple); flex-shrink: 0; }
+.hoy-guia > svg:last-child { margin-left: auto; color: var(--text-muted); flex-shrink: 0; }
+.hoy-guia span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.hoy-guia small { font-size: 10.5px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--neon-purple); font-weight: 700; }
+
+.hoy-acciones { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.hoy-acciones .btn { display: inline-flex; align-items: center; gap: 5px; }
+.hoy-ahorano { margin-left: auto; color: var(--text-muted); }
+
+.hoy-libre { display: flex; align-items: center; gap: 14px; padding: 18px; color: var(--neon-green); }
+.hoy-libre b { color: var(--text); font-size: 16px; }
+.hoy-libre p { margin: 2px 0 0; color: var(--text-muted); font-size: 13px; }
+
+.hoy-resto { margin-top: 12px; padding: 10px 14px; }
+.hoy-resto summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); list-style: none; }
+.hoy-resto summary::-webkit-details-marker { display: none; }
+.hoy-resto[open] summary svg { transform: rotate(180deg); }
+.hoy-resto ol { margin: 10px 0 2px; padding: 0; list-style: none; display: grid; gap: 4px; }
+.hoy-resto li button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+.hoy-resto li button:hover { border-color: var(--border-glow); background: color-mix(in srgb, var(--neon-cyan) 4%, transparent); }
+.hoy-resto li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoy-resto li em { font-style: normal; font-size: 12px; }
+
+/* ── Mapa de edificios ── */
+.hoy-mapa { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.hoy-edificio { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 10px; cursor: pointer; font: inherit; color: var(--text); transition: border-color var(--dur-rapida), transform var(--dur-rapida); }
+.hoy-edificio:hover { border-color: var(--neon-cyan); transform: translateY(-2px); }
+.hoy-edificio b { font-size: 14px; }
+.hoy-edificio small { font-size: 11.5px; color: var(--text-muted); }
+.hoy-edificio.con-pendientes { border-color: color-mix(in srgb, var(--neon-amber) 45%, transparent); }
+.hoy-badge { position: absolute; top: 8px; right: 8px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #1a1200; background: var(--neon-amber); box-shadow: 0 0 10px color-mix(in srgb, var(--neon-amber) 60%, transparent); }
+
+@keyframes hoy-aparece { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 1000px) {
+  .hoy-focos { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hoy-foco, .hoy-cerradas { animation: none; }
+  .hoy-edificio:hover { transform: none; }
+}

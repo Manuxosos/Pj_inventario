@@ -84,6 +84,9 @@
   box-shadow: 0 0 12px rgba(0,245,255,0.15), inset 0 0 12px rgba(0,245,255,0.05);
 }
 
+/* ── Menú: contador junto a un módulo ── */
+.nav-badge { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--neon-amber); background: color-mix(in srgb, var(--neon-amber) 14%, transparent); border: 1px solid color-mix(in srgb, var(--neon-amber) 40%, transparent); }
+
 /* ── Contenido + barra superior angosta ── */
 .app-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
