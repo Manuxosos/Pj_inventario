@@ -345,6 +345,7 @@ export default function App() {
       <div className="app-content">
         {topbar}
         <main className="app-main">
+          <div key={`scan-${location.key}`} className="hud-scan" aria-hidden="true" />
           <div key={location.key} className="tab-fade">
             <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
               {contenido}
