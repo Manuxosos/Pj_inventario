@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home, Layers } from 'lucide-react';
 import Login from './components/Login';
@@ -7,6 +7,24 @@ import Toast from './components/Toast';
 import { colorAgente } from './agenteColor';
 import { desarmar, vigilarArmado, PIEZAS_PAGINA } from './animacion3d';
 import './App.css';
+
+// Si se subió una versión nueva mientras la pestaña estaba abierta (o el
+// navegador tenía guardada la página vieja), los archivos de la versión
+// anterior ya no existen y el módulo no carga. En ese caso se recarga la
+// página una vez para traer la versión nueva, en vez de quedar en blanco.
+function lazy(importar) {
+  return reactLazy(() => importar().then(
+    (m) => { sessionStorage.removeItem('recargaPorVersion'); return m; },
+    (err) => {
+      if (!sessionStorage.getItem('recargaPorVersion')) {
+        sessionStorage.setItem('recargaPorVersion', '1');
+        window.location.reload();
+        return new Promise(() => {});
+      }
+      throw err;
+    },
+  ));
+}
 
 // Carga diferida: cada pestaña (y sus dependencias pesadas, como recharts
 // en Dashboard) se descarga recien cuando se necesita, en vez de ir toda

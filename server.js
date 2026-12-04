@@ -1352,8 +1352,22 @@ app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, er
 // ── Servir frontend compilado (producción) ────────────────────────────────────
 const DIST = path.join(__dirname, 'frontend', 'dist');
 if (fs.existsSync(DIST)) {
-  app.use(express.static(DIST));
-  app.get('/{*splat}', (req, res) => res.sendFile(path.join(DIST, 'index.html')));
+  // index.html nunca se guarda en caché (así cada visita sabe cuál es la
+  // versión actual); los archivos de /assets llevan un hash en el nombre, así
+  // que se pueden guardar para siempre.
+  app.use(express.static(DIST, {
+    setHeaders: (res, archivo) => {
+      if (archivo.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
+      else if (archivo.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    },
+  }));
+  // Un archivo de /assets que ya no existe (de una versión anterior) da 404,
+  // no la página: así el navegador sabe que tiene que recargar.
+  app.get('/assets/{*splat}', (req, res) => res.status(404).end());
+  app.get('/{*splat}', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(DIST, 'index.html'));
+  });
 }
 
 // ── Arrancar servidor ─────────────────────────────────────────────────────────
