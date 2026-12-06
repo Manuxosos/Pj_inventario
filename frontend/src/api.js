@@ -249,3 +249,15 @@ export const getRecorridoMesa      = (id, piso, mesa) => api.get(`/recorrido/edi
 export const getUbicacionAgente    = (id)             => api.get(`/recorrido/ubicacion/agente/${id}`).then(r => r.data);
 export const getUbicacionEquipo    = (id)             => api.get(`/recorrido/ubicacion/equipo/${id}`).then(r => r.data);
 export const buscarTodo            = (q)              => api.get('/recorrido/buscar', { params: { q } }).then(r => r.data);
+
+// ── Tickets (rediseño) ──
+// Cola de trabajo: Abierto → En curso → Esperando → Resuelto (ver tickets.js)
+export const getColaTickets      = (filtros = {}) => api.get('/cola', { params: filtros }).then(r => r.data);
+export const getTicketsDe        = ({ personaId, equipoId }) => api.get('/cola', { params: { persona_id: personaId ?? undefined, equipo_id: equipoId ?? undefined, edificio: undefined } }).then(r => r.data);
+export const getOpcionesTicket   = (edificioId) => api.get('/cola/opciones', { params: { edificio_id: edificioId ?? undefined } }).then(r => r.data);
+export const getTicket           = (id)           => api.get(`/cola/${id}`).then(r => r.data);
+export const crearTicketCola     = (data)         => api.post('/cola', data).then(r => r.data);
+export const cambiarTicket       = (id, data)     => api.patch(`/cola/${id}`, data).then(r => r.data);
+export const comentarTicket      = (id, texto)    => api.post(`/cola/${id}/comentarios`, { texto }).then(r => r.data);
+// Agentes y equipos elegibles para un ticket (sin limitar al edificio activo)
+export const getElegiblesTicket  = ()             => api.get('/tickets/catalogo', { params: { edificio: undefined } }).then(r => r.data);
