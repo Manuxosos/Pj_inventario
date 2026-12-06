@@ -86,6 +86,8 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     en_ingreso: agentes.filter(a => a.estado === 'tomado').length,
     con_equipo: agentes.filter(a => a.equipos > 0).length,
     con_correo: agentes.filter(a => a.correo === 'ok').length,
+    // Listos para trabajar: tomados o activos con equipo y correo
+    listos: agentes.filter(a => a.estado !== 'candidato' && a.equipos > 0 && a.correo === 'ok').length,
   });
 
   async function equiposDe(edificioId, piso) {
@@ -120,7 +122,7 @@ module.exports = function recorridoRouter({ pool, error500 }) {
       for (const e of eds) {
         const ag = todos.filter(a => a.edificio_id === e.id);
         const eq = await equiposDe(e.id);
-        out.push({ ...e, resumen: resumenDe(ag), equipos: eq,
+        out.push({ ...e, resumen: resumenDe(ag), equipos: eq, pisos: new Set(ag.map(a => a.piso)).size,
           pendientes: pendientesDe(ag, { equiposRevision: eq.en_revision }).map(({ ids, ...p }) => p) });
       }
       res.json(out);

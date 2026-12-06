@@ -95,10 +95,10 @@ export default function App() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   // Menú lateral: ancho o solo íconos (se recuerda). En pantallas angostas
   // siempre está en íconos y el botón lo despliega encima del contenido.
-  const [colapsado, setColapsado] = useState(() => localStorage.getItem('menuColapsado') === '1');
+  const [colapsado, setColapsado] = useState(() => localStorage.getItem('menuColapsado2') === '1');
   const alternarMenu = () => {
     if (window.matchMedia('(max-width: 880px)').matches) { setMenuAbierto(m => !m); return; }
-    setColapsado(c => { localStorage.setItem('menuColapsado', c ? '0' : '1'); return !c; });
+    setColapsado(c => { localStorage.setItem('menuColapsado2', c ? '0' : '1'); return !c; });
   };
 
   const userInfo = autenticado ? getUserInfo() : null;
@@ -347,7 +347,6 @@ export default function App() {
       <div className="app-content">
         {topbar}
         <main className="app-main">
-          <div key={`scan-${location.key}`} className="hud-scan" aria-hidden="true" />
           <div key={location.key} className="tab-fade">
             <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
               {contenido}

@@ -4,13 +4,19 @@
 // quiénes se refiere, cada uno con su ficha.
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Building2, Layers, Users, Laptop, Mail, UserPlus, Wrench, Package, Armchair } from 'lucide-react';
+import { Building2, Layers, Users, Laptop, Mail, UserPlus, Wrench, Package, Armchair, KeyRound, Ticket } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import EdificioIso from './EdificioIso';
 import { getRecorridoEdificios, getRecorridoEdificio, getRecorridoPiso, getRecorridoMesa } from '../api';
-import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha, Indicador, Pagina } from './ui';
+import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha, Indicador, Pagina, Progreso, Checks } from './ui';
 import AlertasRegistro from './AlertasRegistro';
 import { migasDe, rutaEdificio, rutaPiso, rutaMesa, rutaAgente } from '../recorrido';
 
 const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
+// Primero lo que necesita atención: rojo, ámbar, en orden y al final los vacíos
+const urgencia = (e) => (!e.resumen.agentes && !e.resumen.candidatos ? 0
+  : e.pendientes.some(p => p.tono === 'rojo') ? 3 : e.pendientes.length ? 2 : 1);
+const LEYENDA = 'Íconos: equipo · correo · sistemas · tickets. Verde = listo · ámbar = a medias · rojo = falta.';
 const ESTADO_AGENTE = { candidato: ['Candidato', 'neutro'], tomado: ['En ingreso', 'ambar'], activo: ['Activo', 'ok'] };
 
 // Fila de un agente con sus indicadores: equipo, correo, sistemas, tickets
@@ -19,10 +25,12 @@ export function FilaAgente({ a, mostrarUbicacion }) {
   return (
     <FilaFicha to={rutaAgente(a.id)} icono={iniciales(a.nombre)} titulo={a.nombre} codigo={a.codigo}
       detalle={[a.jerarquia, a.estado !== 'activo' ? estado : null, mostrarUbicacion ? [a.piso, a.mesa].filter(Boolean).join(' › ') : null].filter(Boolean).join(' · ')}>
-      <Indicador tono={a.equipos ? 'ok' : 'rojo'}>{a.equipos ? `${a.equipos} ${a.equipos === 1 ? 'equipo' : 'equipos'}` : 'Sin equipo'}</Indicador>
-      <Indicador tono={{ ok: 'ok', pedido: 'ambar', falta: 'rojo' }[a.correo]}>{{ ok: 'Correo', pedido: 'Correo pedido', falta: 'Sin correo' }[a.correo]}</Indicador>
-      <Indicador tono={a.sistemas >= a.sistemas_total ? 'ok' : a.sistemas ? 'ambar' : 'neutro'}>Sistemas {a.sistemas}/{a.sistemas_total}</Indicador>
-      {a.tickets_abiertos > 0 && <Indicador tono="ambar">{a.tickets_abiertos} {a.tickets_abiertos === 1 ? 'ticket' : 'tickets'}</Indicador>}
+      <Checks items={[
+        { key: 'eq', icono: Laptop, tono: a.equipos ? 'ok' : 'rojo', label: a.equipos ? `${a.equipos} ${a.equipos === 1 ? 'equipo' : 'equipos'}` : 'Sin equipo' },
+        { key: 'co', icono: Mail, tono: { ok: 'ok', pedido: 'ambar', falta: 'rojo' }[a.correo], label: { ok: 'Tiene correo', pedido: 'Correo pedido', falta: 'Sin correo' }[a.correo] },
+        { key: 'si', icono: KeyRound, tono: a.sistemas >= a.sistemas_total ? 'ok' : a.sistemas ? 'ambar' : 'rojo', label: `Sistemas ${a.sistemas} de ${a.sistemas_total}` },
+        { key: 'ti', icono: Ticket, tono: a.tickets_abiertos ? 'ambar' : 'neutro', label: a.tickets_abiertos ? `${a.tickets_abiertos} tickets abiertos` : 'Sin tickets abiertos' },
+      ]} />
       {a.estado !== 'activo' && <Indicador tono={tono}>{estado}</Indicador>}
     </FilaFicha>
   );
@@ -30,7 +38,7 @@ export function FilaAgente({ a, mostrarUbicacion }) {
 
 function resumenTarjetas(r, eq, navigate, edificioId) {
   const l = [
-    { key: 'ag', icono: Users, etiqueta: 'Agentes', valor: `${r.agentes}${r.en_ingreso ? ` · ${r.en_ingreso} en ingreso` : ''}`, tono: 'info' },
+    { key: 'ag', icono: Users, etiqueta: 'Listos para trabajar', valor: `${r.listos} de ${r.agentes}`, tono: r.listos >= r.agentes ? 'ok' : r.listos >= r.agentes * 0.6 ? 'ambar' : 'rojo' },
     { key: 'eq', icono: Laptop, etiqueta: 'Con equipo', valor: `${r.con_equipo} de ${r.agentes}`, tono: r.con_equipo >= r.agentes ? 'ok' : 'rojo' },
     { key: 'co', icono: Mail, etiqueta: 'Con correo', valor: `${r.con_correo} de ${r.agentes}`, tono: r.con_correo >= r.agentes ? 'ok' : 'rojo' },
   ];
@@ -86,7 +94,7 @@ export default function Recorrido({ refresh, puedeCorreos }) {
   };
   const listaPendiente = agentesPendiente && (
     <Seccion id="rc-pendiente" icono={Users} titulo={pendiente.titulo} contador={agentesPendiente.length}
-      ayuda={`Toca un agente para abrir su ficha y ${pendiente.accion.toLowerCase()} ahí mismo.`}
+      ayuda={`Toca un agente para abrir su ficha y ${pendiente.accion.toLowerCase()} ahí mismo. ${LEYENDA}`}
       acciones={<button className="btn btn-ghost btn-sm" onClick={() => setPendiente(null)}>Cerrar</button>}>
       <div className="ui-lista">{agentesPendiente.map(a => <FilaAgente key={a.id} a={a} mostrarUbicacion={nivel !== 'mesa'} />)}</div>
     </Seccion>
@@ -101,15 +109,23 @@ export default function Recorrido({ refresh, puedeCorreos }) {
         <Seccion icono={Building2} titulo="Elige un edificio"
           acciones={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/ingresos')}><UserPlus size={14} /> Candidatos, ingresos y bajas</button>}
           ayuda="Todo se recorre igual: edificio, piso, mesa y agente. En cada nivel ves primero lo que falta resolver.">
-          <div className="ui-lista">
-            {datos.map(e => (
-              <FilaFicha key={e.id} to={rutaEdificio(e.id)} icono={<Building2 size={16} />} titulo={e.nombre} codigo={e.sigla}
-                detalle={`${e.resumen.agentes} agentes · ${e.equipos.total} equipos${e.resumen.candidatos ? ` · ${e.resumen.candidatos} candidatos` : ''}`}>
-                {e.pendientes.length === 0
-                  ? <Indicador tono="ok">Todo en orden</Indicador>
-                  : e.pendientes.slice(0, 3).map(p => <Indicador key={p.key} tono={p.tono}>{p.titulo}</Indicador>)}
-              </FilaFicha>
-            ))}
+          <div className="ui-grid-tarjetas">
+            {[...datos].sort((a, b) => urgencia(b) - urgencia(a)).map(e => {
+              const vacio = !e.resumen.agentes && !e.resumen.candidatos;
+              const tono = vacio ? 'neutro' : e.pendientes.some(p => p.tono === 'rojo') ? 'rojo' : e.pendientes.length ? 'ambar' : 'ok';
+              return (
+                <Link key={e.id} to={rutaEdificio(e.id)} className={`ui-tarjeta-grande ui-tono-${tono}`}>
+                  <EdificioIso nombre={e.nombre} pisos={Math.max(1, Math.min(6, e.pisos || 3))} size={92} activo={tono !== 'ok'} />
+                  <h4>{e.nombre}</h4>
+                  {vacio ? <Indicador tono="neutro">Sin agentes todavía</Indicador> : <>
+                  <Progreso valor={e.resumen.listos} total={e.resumen.agentes} etiqueta="agentes listos" />
+                  {e.pendientes.length === 0
+                    ? <Indicador tono="ok">Todo en orden</Indicador>
+                    : <Indicador tono={e.pendientes[0].tono}>{e.pendientes[0].titulo}{e.pendientes.length > 1 ? ` y ${e.pendientes.length - 1} más` : ''}</Indicador>}
+                  </>}
+                </Link>
+              );
+            })}
           </div>
         </Seccion>
       </Pagina>
@@ -132,8 +148,8 @@ export default function Recorrido({ refresh, puedeCorreos }) {
           <div className="ui-lista">
             {datos.pisos.map(p => (
               <FilaFicha key={p.piso} to={rutaPiso(ed.id, p.piso)} icono={<Layers size={16} />} titulo={p.piso}
-                detalle={`${p.resumen.agentes} agentes · ${p.mesas} ${p.mesas === 1 ? 'mesa' : 'mesas'} · ${p.equipos.total} equipos`}>
-                {p.pendientes.length === 0 ? <Indicador tono="ok">Todo en orden</Indicador> : p.pendientes.slice(0, 3).map(x => <Indicador key={x.key} tono={x.tono}>{x.titulo}</Indicador>)}
+                detalle={`${p.mesas} ${p.mesas === 1 ? 'mesa' : 'mesas'} · ${p.equipos.total} equipos${p.pendientes.length ? ` · ${p.pendientes[0].titulo}` : ''}`}>
+                <Progreso compacto valor={p.resumen.listos} total={p.resumen.agentes} />
               </FilaFicha>
             ))}
           </div>
@@ -156,8 +172,8 @@ export default function Recorrido({ refresh, puedeCorreos }) {
           <div className="ui-lista">
             {datos.mesas.map(m => (
               <FilaFicha key={m.mesa} to={rutaMesa(ed.id, piso, m.mesa)} icono={<Armchair size={16} />} titulo={m.mesa}
-                detalle={[m.area, m.team_leader ? `TL ${m.team_leader}` : 'Sin TL', `${m.resumen.agentes} agentes`].filter(Boolean).join(' · ')}>
-                {m.pendientes.length === 0 ? <Indicador tono="ok">Todo en orden</Indicador> : m.pendientes.slice(0, 3).map(x => <Indicador key={x.key} tono={x.tono}>{x.titulo}</Indicador>)}
+                detalle={[m.area, m.team_leader ? `TL ${m.team_leader}` : 'Sin TL', m.pendientes[0]?.titulo].filter(Boolean).join(' · ')}>
+                <Progreso compacto valor={m.resumen.listos} total={m.resumen.agentes} />
               </FilaFicha>
             ))}
           </div>
@@ -174,7 +190,7 @@ export default function Recorrido({ refresh, puedeCorreos }) {
         subtitulo={`${ed.nombre} · ${piso} · ${datos.resumen.agentes} agentes${datos.resumen.candidatos ? ` · ${datos.resumen.candidatos} candidatos` : ''}`} />
       <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
       {listaPendiente}
-      <Seccion icono={Users} titulo="Agentes" contador={datos.agentes.length}>
+      <Seccion icono={Users} titulo="Agentes" contador={datos.agentes.length} ayuda={LEYENDA}>
         <div className="ui-lista">{datos.agentes.map(a => <FilaAgente key={a.id} a={a} />)}</div>
       </Seccion>
     </Pagina>

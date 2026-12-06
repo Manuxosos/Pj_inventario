@@ -713,9 +713,9 @@
 .nav-tab::after { content: ''; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(100deg, transparent 30%, rgba(0,245,255,.14) 50%, transparent 70%); transform: translateX(-110%); }
 .nav-tab:hover::after { transform: translateX(110%); transition: transform .6s ease; }
-.nav-tab.active svg { animation: nav-icono-pop .45s cubic-bezier(.34,1.56,.64,1); }
+/* sin animación del ícono activo: distrae */
 @keyframes nav-icono-pop { 0% { transform: scale(.6) rotateY(180deg); } 100% { transform: none; } }
-.nav-badge { animation: nav-badge-late 2.4s ease-in-out infinite; }
+/* sin latido del contador: distrae */
 @keyframes nav-badge-late { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--neon-amber) 40%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
 
 /* ══ Armado holográfico ═════════════════════════════════════════════════ */

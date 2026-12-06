@@ -15,6 +15,7 @@ import { CabeceraFicha, SiguientePaso, Seccion, FilaFicha, Indicador, TarjetasRe
 import { tituloTicket, agenteTicket, equipoTicket, PRIORIDADES } from './tickets/comun';
 
 const hoyISO = () => new Date().toLocaleDateString('en-CA');
+const SIGUIENTES = 4; // cuántas se ven sin desplegar: pocas, para no abrumar
 const PUNTAJE_PRIORIDAD = { urgente: 100, alta: 85, media: 60, baja: 40 };
 
 function vence(fecha) {
@@ -32,6 +33,7 @@ export default function Pendientes({ userInfo, rol, esAdmin, puedeCorreos, refre
   const miId = userInfo?.id;
   const [datos, setDatos] = useState(null);
   const [saltados, setSaltados] = useState([]);
+  const [verTodo, setVerTodo] = useState(false);
 
   const cargar = useCallback(() => Promise.all([
     getTareas().catch(() => []),
@@ -136,9 +138,9 @@ export default function Pendientes({ userInfo, rol, esAdmin, puedeCorreos, refre
       )}
 
       {fila.length > 1 && (
-        <Seccion icono={ListTodo} titulo="Después" contador={fila.length - 1} ayuda="Ordenado por urgencia. «Ahora no» lo manda al final de la fila.">
+        <Seccion icono={ListTodo} titulo="Lo que sigue" contador={fila.length - 1} ayuda="Termina lo de arriba primero. «Ahora no» lo manda al final.">
           <div className="ui-lista">
-            {fila.slice(1).map(x => (
+            {fila.slice(1, verTodo ? undefined : SIGUIENTES).map(x => (
               <div key={x.key} className="pend-fila">
                 <FilaFicha onClick={x.ir} icono={<x.Icono size={16} />} titulo={x.titulo} detalle={[x.origen, x.detalle].filter(Boolean).join(' · ')}>
                   <Indicador tono={x.tono}>{x.etiqueta}</Indicador>
@@ -148,6 +150,11 @@ export default function Pendientes({ userInfo, rol, esAdmin, puedeCorreos, refre
               </div>
             ))}
           </div>
+          {fila.length - 1 > SIGUIENTES && (
+            <button className="btn btn-ghost btn-sm" onClick={() => setVerTodo(v => !v)}>
+              {verTodo ? 'Ver menos' : `Ver ${fila.length - 1 - SIGUIENTES} más`}
+            </button>
+          )}
         </Seccion>
       )}
     </Pagina>

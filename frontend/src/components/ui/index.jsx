@@ -173,6 +173,36 @@ export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal =
   );
 }
 
+// Barra de avance: "31 de 86 listos". El color dice si falta mucho.
+export function Progreso({ valor, total, etiqueta = 'listos', compacto }) {
+  const pct = total ? Math.round((valor / total) * 100) : 100;
+  const tono = pct >= 100 ? 'ok' : pct >= 60 ? 'ambar' : 'rojo';
+  return (
+    <span className={`ui-progreso ui-tono-${tono} ${compacto ? 'ui-progreso-compacto' : ''}`} title={`${valor} de ${total} ${etiqueta} (${pct}%)`}>
+      <span className="ui-progreso-barra"><i style={{ width: `${pct}%` }} /></span>
+      <span className="ui-progreso-txt"><b>{valor}</b> de {total} {etiqueta}</span>
+    </span>
+  );
+}
+
+// Fila de íconos de estado: se entiende de un vistazo qué tiene y qué le falta.
+// items: [{ key, icono, tono: ok|ambar|rojo|neutro, label }]
+export function Checks({ items, grande }) {
+  return (
+    <span className={`ui-checks ${grande ? 'ui-checks-grande' : ''}`}>
+      {items.map(({ key, icono: Icono, tono = 'neutro', label, detalle, onClick }) => {
+        const Tag = onClick ? 'button' : 'span';
+        return (
+          <Tag key={key} type={onClick ? 'button' : undefined} onClick={onClick} className={`ui-check ui-tono-${tono}`} title={detalle ? `${label}: ${detalle}` : label} aria-label={detalle ? `${label}: ${detalle}` : label}>
+            <span className="ui-check-ico"><Icono size={grande ? 22 : 15} /></span>
+            {grande && <small>{label}{detalle && <em>{detalle}</em>}</small>}
+          </Tag>
+        );
+      })}
+    </span>
+  );
+}
+
 // Página de Operación con su ancho y separación estándar
 export function Pagina({ children }) {
   return <div className="ui-pagina">{children}</div>;

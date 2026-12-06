@@ -10,7 +10,7 @@ import {
   subirDocumentoFicha, verDocumentoFicha, borrarDocumentoFicha, buscarAntecedente, getUbicacionAgente,
 } from '../api';
 import EnlaceFicha, { EstadoAgente, Antecedente } from './EnlaceFicha';
-import { Migas, CabeceraFicha, SiguientePaso, TarjetasResumen, Pagina } from './ui';
+import { Migas, CabeceraFicha, SiguientePaso, Checks, Progreso, Pagina } from './ui';
 import { migasDe } from '../recorrido';
 import PedirCorreo from './PedirCorreo';
 import TicketsDe from './tickets/TicketsDe';
@@ -76,23 +76,24 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
     baja: [['reingreso', 'Reingreso', UserCheck, 'btn-primary'], ['repostular', 'Volver a postular', RotateCcw, 'btn-secondary']],
   }[p.estado] || [];
 
-  const tarjetas = [
-    { key: 'id', icono: IdCard, etiqueta: 'Identidad', onClick: () => irA('sec-identidad'),
-      valor: p.doc_numero ? `${nombreDe(cat.tiposDocumento, p.doc_tipo) || 'Doc.'} ${p.doc_numero}` : 'Falta la cédula', tono: p.doc_numero ? 'ok' : 'ambar' },
-    { key: 'eq', icono: Laptop, etiqueta: 'Equipos', onClick: () => irA('sec-equipos'),
-      valor: d.equipos.length ? `${d.equipos.length} ${d.equipos.length === 1 ? 'asignado' : 'asignados'}` : 'Sin equipo',
+  // Estado de un vistazo: ícono + color + 2 palabras; se toca para ir a la sección
+  const estadoVisual = [
+    { key: 'id', icono: IdCard, label: 'Identidad', onClick: () => irA('sec-identidad'),
+      detalle: p.doc_numero ? 'Cédula registrada' : 'Falta la cédula', tono: p.doc_numero ? 'ok' : 'ambar' },
+    { key: 'eq', icono: Laptop, label: 'Equipo', onClick: () => irA('sec-equipos'),
+      detalle: d.equipos.length ? `${d.equipos.length} ${d.equipos.length === 1 ? 'asignado' : 'asignados'}` : 'Sin equipo',
       tono: d.equipos.length ? 'ok' : r.trabajando ? 'rojo' : 'neutro' },
-    { key: 'co', icono: Mail, etiqueta: 'Correo', onClick: () => irA('sec-correo'),
-      valor: { ok: r.correos.find(c => CORREO_OK.includes(c.estado))?.direccion || 'Activo', pedido: 'Pedido, sin crear', falta: 'Sin correo' }[r.correo],
+    { key: 'co', icono: Mail, label: 'Correo', onClick: () => irA('sec-correo'),
+      detalle: { ok: 'Activo', pedido: 'Pedido', falta: 'Sin correo' }[r.correo],
       tono: { ok: 'ok', pedido: 'ambar', falta: r.trabajando ? 'rojo' : 'neutro' }[r.correo] },
-    { key: 'si', icono: KeyRound, etiqueta: 'Sistemas', onClick: () => irA('sec-sistemas'),
-      valor: `${r.sistemas} de ${r.nSistemas} activos`, tono: r.sistemas >= r.nSistemas ? 'ok' : r.trabajando ? 'ambar' : 'neutro' },
-    { key: 'ti', icono: Ticket, etiqueta: 'Tickets', onClick: () => irA('sec-tickets'),
-      valor: r.ticketsAbiertos ? `${r.ticketsAbiertos} ${r.ticketsAbiertos === 1 ? 'abierto' : 'abiertos'}` : d.tickets.length ? `${d.tickets.length} resueltos` : 'Ninguno',
-      tono: r.ticketsAbiertos ? 'ambar' : 'ok' },
-    { key: 'hi', icono: History, etiqueta: 'Historia', onClick: () => irA('sec-historia'),
-      valor: `${d.linea.length} ${d.linea.length === 1 ? 'registro' : 'registros'}`, tono: 'info' },
+    { key: 'si', icono: KeyRound, label: 'Sistemas', onClick: () => irA('sec-sistemas'),
+      detalle: `${r.sistemas} de ${r.nSistemas} activos`, tono: r.sistemas >= r.nSistemas ? 'ok' : r.trabajando ? 'ambar' : 'neutro' },
+    { key: 'ti', icono: Ticket, label: 'Tickets', onClick: () => irA('sec-tickets'),
+      detalle: r.ticketsAbiertos ? `${r.ticketsAbiertos} abiertos` : 'Nada abierto', tono: r.ticketsAbiertos ? 'ambar' : 'ok' },
+    { key: 'hi', icono: History, label: 'Historia', onClick: () => irA('sec-historia'),
+      detalle: `${d.linea.length} registros`, tono: 'info' },
   ];
+  const listo = [p.doc_numero, d.equipos.length, r.correo === 'ok', r.sistemas >= r.nSistemas].filter(Boolean).length;
 
   return (
     <Pagina>
@@ -123,7 +124,13 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
 
       <Siguiente d={d} r={r} puedeEditar={d.permisos.editar} puedeCorreos={puedeCorreos} onAccion={setDialogo} navigate={navigate} onPedirCorreo={ctx.onPedirCorreo} />
 
-      <TarjetasResumen items={tarjetas} />
+      <section className="card ui-listo">
+        <div className="ui-listo-cab">
+          <h3>{r.trabajando ? 'Listo para trabajar' : 'Su estado'}</h3>
+          {r.trabajando && <Progreso valor={listo} total={4} etiqueta="listo" />}
+        </div>
+        <Checks grande items={estadoVisual} />
+      </section>
 
       {d.pendientesBaja && <div id="sec-baja" className="fa-ancla"><PendientesBaja ctx={ctx} /></div>}
       {p.estado === 'tomado' && <div id="sec-ingreso" className="fa-ancla"><ChecklistIngreso ctx={ctx} /></div>}
