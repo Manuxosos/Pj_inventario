@@ -350,7 +350,8 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const sinCorreo = pendientes.filter(x => x.piso).map(x => ({ nombre: x.texto, edificio: x.edificio, piso: x.piso, equipos: x.equipos }));
       const [{ rows: personas }, { rows: cuentas }, { rows: oficinas }, { rows: servicios }, { rows: reglasRows },
              { rows: equiposOf }, { rows: servEq }, { rows: zohoRows }] = await Promise.all([
-        pool.query('SELECT * FROM correo_personas ORDER BY orden, id'),
+        // Candidatos y no tomados no tienen correo: se gestionan en su ficha
+        pool.query(`SELECT * FROM correo_personas WHERE estado NOT IN ('candidato', 'no_tomado') ORDER BY orden, id`),
         pool.query(`SELECT id, persona_id, servicio_id, direccion, estado, rol_servicio, ultimo_acceso, notas,
                            zuid IS NOT NULL AS en_zoho, (clave_cifrada IS NOT NULL) AS tiene_clave, clave_actualizada, updated_at
                     FROM correo_cuentas ORDER BY direccion NULLS LAST, id`),
@@ -658,6 +659,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       if (campos.length) await client.query(
         `UPDATE correo_personas SET ${campos.map((c, i) => `${c} = $${i + 1}`).join(', ')}, updated_at = NOW() WHERE id = $${campos.length + 1}`,
         [...campos.map(c => completar[c]), id]);
+      await require('./fichaAgente').unirFichas(client, id, otra); // ficha del agente (RRHH, perfiles, documentos)
       await client.query('DELETE FROM correo_personas WHERE id = $1', [otra]);
       await registrar(client, req, { persona_id: id, persona_nombre: queda.nombre, campo: 'union',
         ant: `${sale.nombre} (id ${sale.id})`, nuevo: `Unida: ${correos} ${correos === 1 ? 'correo pasó' : 'correos pasaron'} a esta persona` });
@@ -707,8 +709,9 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       if (err) return res.status(400).json({ error: err });
       let p = null;
       if (req.body.persona_id) {
-        p = (await pool.query('SELECT id, nombre FROM correo_personas WHERE id = $1', [req.body.persona_id])).rows[0];
+        p = (await pool.query('SELECT id, nombre, estado FROM correo_personas WHERE id = $1', [req.body.persona_id])).rows[0];
         if (!p) return res.status(404).json({ error: 'Persona no encontrada' });
+        if (p.estado === 'candidato' || p.estado === 'no_tomado') return res.status(400).json({ error: `${p.nombre} todavía no fue tomado: no se le pide correo` });
       } else if (!c.direccion) {
         return res.status(400).json({ error: 'Un buzón libre necesita su dirección' });
       }
