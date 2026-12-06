@@ -1,36 +1,55 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
-  ArrowLeft, IdCard, UserCheck, UserX, UserMinus, RotateCcw, History, Building2, KeyRound, Mail, Laptop, Ticket,
-  CheckCircle2, Circle, MinusCircle, Plus, Pencil, Save, X, AlertTriangle, Upload, Eye, Trash2, Users, Clock,
+  IdCard, UserCheck, UserX, UserMinus, RotateCcw, History, Building2, KeyRound, Mail, Laptop, Ticket,
+  CheckCircle2, Circle, MinusCircle, Plus, Pencil, Save, X, AlertTriangle, Upload, Eye, Trash2, Users,
 } from 'lucide-react';
 import {
   getFicha, getFichaCatalogos, editarFicha, cambiarEstadoFicha, marcarPasoIngreso, crearEventoFicha, borrarEventoFicha,
   crearPertenencia, editarPertenencia, borrarPertenencia, crearPerfil, editarPerfil, borrarPerfil,
-  subirDocumentoFicha, verDocumentoFicha, borrarDocumentoFicha, buscarAntecedente,
+  subirDocumentoFicha, verDocumentoFicha, borrarDocumentoFicha, buscarAntecedente, getUbicacionAgente,
 } from '../api';
 import { EstadoBadge } from './Etiquetas';
 import EnlaceFicha, { EstadoAgente, Antecedente } from './EnlaceFicha';
+import { Migas, CabeceraFicha, SiguientePaso, TarjetasResumen, Pagina } from './ui';
+import { migasDe } from '../recorrido';
 import { nombreDe, fmtFecha, fmtFechaHora, aFechaInput, hoyInput, errorDe } from '../fichaAgente';
 import './FichaAgente.css';
 
 const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
 const MAX_DOC = 5 * 1024 * 1024;
+const CORREO_OK = ['Activo', 'Creado'];
+const CORREO_PEDIDO = ['Pendiente', 'Solicitado'];
+const SISTEMAS_INGRESO = ['crm', 'voiso', 'croco'];
+const TONO_ESTADO = { candidato: 'neutro', tomado: 'ambar', activo: 'ok', no_tomado: 'neutro', baja: 'rojo' };
 
-// Ficha única del agente: todo lo de la persona en un solo lugar
+const irA = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+// Estado del agente en 2–4 palabras por tema (para tarjetas y siguiente paso)
+function resumenDe(d, cat) {
+  const p = d.persona;
+  const correos = d.correos.filter(c => c.estado !== 'Dado de baja');
+  const correo = correos.some(c => CORREO_OK.includes(c.estado)) ? 'ok' : correos.some(c => CORREO_PEDIDO.includes(c.estado)) ? 'pedido' : 'falta';
+  const sistemas = SISTEMAS_INGRESO.filter(s => d.perfiles.some(x => x.sistema === s && x.estado === 'activo')).length;
+  const ticketsAbiertos = d.tickets.filter(t => t.resultado !== 'resuelto').length;
+  const trabajando = p.estado === 'activo' || p.estado === 'tomado';
+  return { p, correo, correos, sistemas, ticketsAbiertos, trabajando, nSistemas: SISTEMAS_INGRESO.length, cat };
+}
+
+// Ficha única del agente (docs/DISENO_UX.md §3): migas de su ubicación,
+// cabecera, el siguiente paso, resumen en tarjetas y secciones apiladas.
 export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [d, setD] = useState(null);
-  const [cat, setCat] = useState(null);
-  const [error, setError] = useState('');
-  const [tab, setTab] = useState('datos');
+  const [carga, setCarga] = useState({ id: null, d: null, cat: null, ubic: null, error: '' });
   const [dialogo, setDialogo] = useState(null); // acción de estado
 
-  const cargar = useCallback(() => Promise.all([getFicha(id), getFichaCatalogos()])
-    .then(([f, c]) => { setD(f); setCat(c); setError(''); })
-    .catch(e => setError(errorDe(e, 'No se pudo cargar la ficha'))), [id]);
+  const cargar = useCallback(() => Promise.all([getFicha(id), getFichaCatalogos(), getUbicacionAgente(id).catch(() => null)])
+    .then(([f, c, u]) => setCarga({ id, d: f, cat: c, ubic: u, error: '' }))
+    .catch(e => setCarga({ id, d: null, cat: null, ubic: null, error: errorDe(e, 'No se pudo cargar la ficha') })), [id]);
   useEffect(() => { cargar(); }, [cargar]);
+  const vigente = carga.id === id;
+  const { d, cat, ubic, error } = vigente ? carga : {};
 
   // Ejecuta una acción, avisa y recarga. Devuelve true si salió bien.
   const guardar = async (promesa, msg = 'Guardado') => {
@@ -39,17 +58,13 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
   };
 
   if (error) {
-    return (
-      <div className="fa-page">
-        <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}><ArrowLeft size={14} /> Volver</button>
-        <div className="table-empty"><p>{error}</p></div>
-      </div>
-    );
+    return <Pagina><Migas items={migasDe(null, { label: 'Agente' })} /><div className="table-empty card"><p>{error}</p></div></Pagina>;
   }
-  if (!d || !cat) return <div className="fa-page"><div className="skeleton-bar" style={{ height: 160, borderRadius: 12 }} /></div>;
+  if (!d || !cat) return <Pagina><div className="skeleton-bar" style={{ height: 160, borderRadius: 12 }} /></Pagina>;
 
   const p = d.persona;
   const ctx = { d, p, cat, guardar, permisos: d.permisos, showToast, onOpenEquipo, puedeCorreos, navigate };
+  const r = resumenDe(d, cat);
   const acciones = {
     candidato: [['tomar', 'Tomar', UserCheck, 'btn-primary'], ['no_tomar', 'No tomar', UserX, 'btn-secondary']],
     tomado: [['baja', 'Dar de baja', UserMinus, 'btn-ghost']],
@@ -57,36 +72,39 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
     no_tomado: [['repostular', 'Volver a postular', RotateCcw, 'btn-secondary']],
     baja: [['reingreso', 'Reingreso', UserCheck, 'btn-primary'], ['repostular', 'Volver a postular', RotateCcw, 'btn-secondary']],
   }[p.estado] || [];
-  const TABS = [
-    ['datos', 'Identidad y puesto', IdCard],
-    ['linea', `Línea de tiempo (${d.linea.length})`, History],
-    ['oficinas', 'Oficinas', Building2],
-    ['sistemas', `Sistemas (${d.perfiles.length})`, KeyRound],
-    ['recursos', `Correos, equipos y tickets`, Laptop],
+
+  const tarjetas = [
+    { key: 'id', icono: IdCard, etiqueta: 'Identidad', onClick: () => irA('sec-identidad'),
+      valor: p.doc_numero ? `${nombreDe(cat.tiposDocumento, p.doc_tipo) || 'Doc.'} ${p.doc_numero}` : 'Falta la cédula', tono: p.doc_numero ? 'ok' : 'ambar' },
+    { key: 'eq', icono: Laptop, etiqueta: 'Equipos', onClick: () => irA('sec-equipos'),
+      valor: d.equipos.length ? `${d.equipos.length} ${d.equipos.length === 1 ? 'asignado' : 'asignados'}` : 'Sin equipo',
+      tono: d.equipos.length ? 'ok' : r.trabajando ? 'rojo' : 'neutro' },
+    { key: 'co', icono: Mail, etiqueta: 'Correo', onClick: () => irA('sec-correo'),
+      valor: { ok: r.correos.find(c => CORREO_OK.includes(c.estado))?.direccion || 'Activo', pedido: 'Pedido, sin crear', falta: 'Sin correo' }[r.correo],
+      tono: { ok: 'ok', pedido: 'ambar', falta: r.trabajando ? 'rojo' : 'neutro' }[r.correo] },
+    { key: 'si', icono: KeyRound, etiqueta: 'Sistemas', onClick: () => irA('sec-sistemas'),
+      valor: `${r.sistemas} de ${r.nSistemas} activos`, tono: r.sistemas >= r.nSistemas ? 'ok' : r.trabajando ? 'ambar' : 'neutro' },
+    { key: 'ti', icono: Ticket, etiqueta: 'Tickets', onClick: () => irA('sec-tickets'),
+      valor: r.ticketsAbiertos ? `${r.ticketsAbiertos} ${r.ticketsAbiertos === 1 ? 'abierto' : 'abiertos'}` : d.tickets.length ? `${d.tickets.length} resueltos` : 'Ninguno',
+      tono: r.ticketsAbiertos ? 'ambar' : 'ok' },
+    { key: 'hi', icono: History, etiqueta: 'Historia', onClick: () => irA('sec-historia'),
+      valor: `${d.linea.length} ${d.linea.length === 1 ? 'registro' : 'registros'}`, tono: 'info' },
   ];
 
   return (
-    <div className="fa-page">
-      <button className="btn btn-ghost btn-sm fa-volver" onClick={() => navigate(-1)}><ArrowLeft size={14} /> Volver</button>
+    <Pagina>
+      <Migas items={migasDe(ubic, { label: p.nombre })} />
 
-      <header className="card fa-cabecera">
-        <span className="fa-avatar" data-estado={p.estado}>{iniciales(p.nombre)}</span>
-        <div className="fa-cab-datos">
-          <h2>{p.nombre} <span className="sa-codigo" title="ID único del agente">{p.codigo}</span> <EstadoAgente estado={p.estado} nombre={p.estado_nombre} /></h2>
-          <p className="fa-cab-sub">
-            {[p.nombre_real && p.nombre_real !== p.nombre ? `Nombre real: ${p.nombre_real}` : null, p.jerarquia, p.area, p.equipo,
-              p.edificio ? `${p.edificio}${p.piso ? ` · ${p.piso}` : ''}` : 'Sin edificio'].filter(Boolean).join(' · ')}
-          </p>
-          {p.team_leader && <p className="fa-cab-sub">Team Leader: <EnlaceFicha id={p.team_leader.id}>{p.team_leader.codigo} {p.team_leader.nombre}</EnlaceFicha></p>}
-        </div>
-        {d.permisos.editar && acciones.length > 0 && (
-          <div className="fa-cab-acciones">
-            {acciones.map(([acc, txt, Ico, cls]) => (
-              <button key={acc} className={`btn btn-sm ${cls}`} onClick={() => setDialogo(acc)}><Ico size={14} /> {txt}</button>
-            ))}
-          </div>
-        )}
-      </header>
+      <CabeceraFicha avatar={iniciales(p.nombre)} tono={TONO_ESTADO[p.estado]} titulo={p.nombre} codigo={p.codigo}
+        chips={<EstadoAgente estado={p.estado} nombre={p.estado_nombre} />}
+        subtitulo={<>
+          <span>{[p.nombre_real && p.nombre_real !== p.nombre ? `Nombre real: ${p.nombre_real}` : null, p.jerarquia, p.area,
+            p.equipo ? `Mesa ${p.equipo}` : null].filter(Boolean).join(' · ') || 'Sin puesto registrado'}</span>
+          {p.team_leader && <span>Team Leader: <EnlaceFicha id={p.team_leader.id}>{p.team_leader.codigo} {p.team_leader.nombre}</EnlaceFicha></span>}
+        </>}
+        acciones={d.permisos.editar && acciones.length > 0 && acciones.map(([acc, txt, Ico, cls]) => (
+          <button key={acc} className={`btn btn-sm ${cls}`} onClick={() => setDialogo(acc)}><Ico size={14} /> {txt}</button>
+        ))} />
 
       {(p.estado === 'no_tomado' || p.estado === 'baja') && (
         <div className={`fa-aviso ${p.estado === 'baja' ? 'fa-aviso-baja' : ''}`}>
@@ -99,32 +117,73 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
           </span>
         </div>
       )}
-      {d.pendientesBaja && <PendientesBaja ctx={ctx} />}
-      {p.estado === 'tomado' && <ChecklistIngreso ctx={ctx} />}
-      {p.estado === 'candidato' && (
-        <div className="fa-aviso fa-aviso-info">
-          <Clock size={15} />
-          <span>Candidato desde el {fmtFecha(p.estado_fecha || p.created_at)}. Al <b>tomarlo</b> empieza su checklist de ingreso (PRO-01); si <b>no se toma</b>, queda el registro con su documento y el motivo. Mientras tanto no se le pide correo, accesos ni equipos.</span>
-        </div>
-      )}
 
-      <nav className="fa-tabs" role="tablist">
-        {TABS.map(([k, txt, Ico]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={`fa-tab ${tab === k ? 'activa' : ''}`} onClick={() => setTab(k)}>
-            <Ico size={14} /> {txt}
-          </button>
-        ))}
-      </nav>
+      <Siguiente d={d} r={r} puedeEditar={d.permisos.editar} puedeCorreos={puedeCorreos} onAccion={setDialogo} navigate={navigate} />
 
-      {tab === 'datos' && <Identidad ctx={ctx} />}
-      {tab === 'linea' && <LineaTiempo ctx={ctx} />}
-      {tab === 'oficinas' && <Oficinas ctx={ctx} />}
-      {tab === 'sistemas' && <Sistemas ctx={ctx} />}
-      {tab === 'recursos' && <Recursos ctx={ctx} />}
+      <TarjetasResumen items={tarjetas} />
+
+      {d.pendientesBaja && <div id="sec-baja" className="fa-ancla"><PendientesBaja ctx={ctx} /></div>}
+      {p.estado === 'tomado' && <div id="sec-ingreso" className="fa-ancla"><ChecklistIngreso ctx={ctx} /></div>}
+      <div id="sec-identidad" className="fa-ancla"><Identidad ctx={ctx} /></div>
+      <div id="sec-equipos" className="fa-ancla"><SeccionEquipos ctx={ctx} /></div>
+      <div id="sec-correo" className="fa-ancla"><SeccionCorreo ctx={ctx} /></div>
+      <div id="sec-sistemas" className="fa-ancla"><Sistemas ctx={ctx} /></div>
+      <div id="sec-tickets" className="fa-ancla"><SeccionTickets ctx={ctx} /></div>
+      <div id="sec-historia" className="fa-ancla"><LineaTiempo ctx={ctx} /></div>
+      <div id="sec-oficinas" className="fa-ancla"><Oficinas ctx={ctx} /></div>
 
       {dialogo && <DialogoEstado accion={dialogo} ctx={ctx} onClose={() => setDialogo(null)} />}
-    </div>
+    </Pagina>
   );
+}
+
+// ── Siguiente paso: lo próximo que hay que hacer con este agente ────────────
+function Siguiente({ d, r, puedeEditar, puedeCorreos, onAccion, navigate }) {
+  const p = d.persona;
+  if (p.estado === 'candidato') {
+    return <SiguientePaso tono="info" texto="Decidir si se toma"
+      detalle={`Candidato desde el ${fmtFecha(p.estado_fecha || p.created_at)}. Al tomarlo empieza su ingreso (PRO-01); mientras tanto no se le pide correo, accesos ni equipos.`}
+      accion={puedeEditar ? { label: 'Tomar', onClick: () => onAccion('tomar') } : null} />;
+  }
+  if (p.estado === 'tomado') {
+    const total = d.ingreso.length;
+    const i = d.ingreso.findIndex(x => x.estado === 'pendiente');
+    if (i >= 0) {
+      const x = d.ingreso[i];
+      return <SiguientePaso etiqueta="Ingreso · siguiente paso" paso={total - d.ingreso.filter(y => y.estado === 'pendiente').length + 1} total={total}
+        texto={x.nombre} detalle={x.ayuda} accion={{ label: 'Resolver', onClick: () => irA('sec-ingreso') }} />;
+    }
+  }
+  if (p.estado === 'baja' && d.pendientesBaja) {
+    const { correos, perfiles, equipos } = d.pendientesBaja;
+    const n = correos.length + perfiles.length + equipos.length;
+    if (n) {
+      return <SiguientePaso tono="rojo" texto={`Recuperar o revocar ${n} ${n === 1 ? 'cosa' : 'cosas'}`}
+        detalle={[equipos.length && `${equipos.length} equipos`, correos.length && `${correos.length} correos`, perfiles.length && `${perfiles.length} accesos`].filter(Boolean).join(' · ')}
+        accion={{ label: 'Ver qué falta', onClick: () => irA('sec-baja') }} />;
+    }
+    return <SiguientePaso hecho texto="Baja cerrada" detalle="No le quedan correos, accesos ni equipos." />;
+  }
+  if (p.estado === 'no_tomado') return null;
+  // Activo (o ingreso completo): lo que le falta para trabajar
+  if (!d.equipos.length) {
+    return <SiguientePaso tono="rojo" texto="Asignarle un equipo" detalle="No tiene ningún equipo a su nombre."
+      accion={{ label: 'Asignar equipo', onClick: () => irA('sec-equipos') }} />;
+  }
+  if (r.correo !== 'ok') {
+    return <SiguientePaso tono="ambar" texto={r.correo === 'pedido' ? 'Crear el correo pedido' : 'Pedirle un correo'}
+      detalle={r.correo === 'pedido' ? 'El correo está pedido pero todavía no se creó.' : 'No tiene correo de trabajo.'}
+      accion={puedeCorreos ? { label: r.correo === 'pedido' ? 'Ver pedido' : 'Pedir correo', onClick: () => navigate('/correos', { state: { persona: p.id } }) } : null} />;
+  }
+  if (r.sistemas < r.nSistemas) {
+    return <SiguientePaso tono="ambar" texto="Completar sus accesos" detalle={`Tiene ${r.sistemas} de ${r.nSistemas} sistemas activos (CRM, Voiso, CROCO).`}
+      accion={{ label: 'Ver sistemas', onClick: () => irA('sec-sistemas') }} />;
+  }
+  if (r.ticketsAbiertos) {
+    return <SiguientePaso tono="ambar" texto={`Atender ${r.ticketsAbiertos} ${r.ticketsAbiertos === 1 ? 'ticket abierto' : 'tickets abiertos'}`}
+      accion={{ label: 'Ver tickets', onClick: () => irA('sec-tickets') }} />;
+  }
+  return <SiguientePaso hecho texto="Todo en orden" detalle="Tiene equipo, correo y sus accesos activos." />;
 }
 
 // ── Cambio de estado (tomar, no tomar, baja, reingreso, volver a postular) ──
@@ -685,49 +744,59 @@ function Sistemas({ ctx }) {
   );
 }
 
-// ── Correos, equipos y tickets ───────────────────────────────────────────────
-function Recursos({ ctx }) {
-  const { d, onOpenEquipo, puedeCorreos } = ctx;
+// ── Equipos, correo y tickets (secciones de la ficha) ───────────────────────
+function SeccionEquipos({ ctx }) {
+  const { d, onOpenEquipo } = ctx;
   return (
-    <div className="fa-grid">
-      <section className="card fa-seccion">
-        <div className="fa-sec-cab">
-          <h3><Mail size={15} /> Correos ({d.correos.length})</h3>
-          {puedeCorreos && <Link className="btn btn-ghost btn-sm" to="/correos">Abrir Correos</Link>}
-        </div>
-        {d.correos.length === 0 ? <p className="fa-ayuda">Sin correos.</p> : (
-          <ul className="fa-lista">{d.correos.map(c => (
-            <li key={c.id}><b>{c.direccion || 'Pedido sin dirección'}</b><small>{c.estado}{c.proveedor ? ` · ${c.proveedor}` : ''}{c.ultimo_acceso ? ` · último acceso ${c.ultimo_acceso}` : ''}</small></li>
-          ))}</ul>
-        )}
-      </section>
-      <section className="card fa-seccion">
-        <div className="fa-sec-cab">
-          <h3><Laptop size={15} /> Equipos asignados ({d.equipos.length})</h3>
-          <Link className="btn btn-ghost btn-sm" to="/inventario">Abrir Inventario</Link>
-        </div>
-        {d.equipos.length === 0 ? <p className="fa-ayuda">Sin equipos asignados.</p> : (
-          <ul className="fa-lista">{d.equipos.map(e => (
-            <li key={e.id}>
-              <b>{e.id_activo || e.numero_serie || `#${e.id}`}</b>
-              <small>{e.marca_modelo} · {e.edificio || '—'}{e.piso ? ` · ${e.piso}` : ''}</small>
-              {e.estado && <EstadoBadge estado={e.estado} />}
-              {onOpenEquipo && <button className="btn btn-ghost btn-sm" onClick={() => onOpenEquipo(e.id)}><Eye size={13} /> Ver</button>}
-            </li>
-          ))}</ul>
-        )}
-      </section>
-      <section className="card fa-seccion fa-ancho">
-        <div className="fa-sec-cab">
-          <h3><Ticket size={15} /> Tickets ({d.tickets.length})</h3>
-          <Link className="btn btn-ghost btn-sm" to="/tickets">Abrir Tickets</Link>
-        </div>
-        {d.tickets.length === 0 ? <p className="fa-ayuda">Sin tickets.</p> : (
-          <ul className="fa-lista">{d.tickets.map(t => (
-            <li key={t.id}><b>{t.tipo_nombre || t.categoria}</b><small>{fmtFechaHora(t.created_at)} · {t.usuario_nombre}{t.equipo_activo ? ` · ${t.equipo_activo}` : ''} · {t.resultado}</small>{(t.descripcion || t.nota) && <small>{[t.descripcion, t.nota].filter(Boolean).join(' · ')}</small>}</li>
-          ))}</ul>
-        )}
-      </section>
-    </div>
+    <section className="card fa-seccion">
+      <div className="fa-sec-cab">
+        <h3><Laptop size={15} /> Equipos y accesorios ({d.equipos.length})</h3>
+        <Link className="btn btn-ghost btn-sm" to="/inventario">Abrir Inventario</Link>
+      </div>
+      {d.equipos.length === 0 ? <p className="fa-ayuda">Sin equipos asignados.</p> : (
+        <ul className="fa-lista">{d.equipos.map(e => (
+          <li key={e.id}>
+            <b>{e.id_activo || e.numero_serie || `#${e.id}`}</b>
+            <small>{e.marca_modelo} · {e.edificio || '—'}{e.piso ? ` · ${e.piso}` : ''}</small>
+            {e.estado && <EstadoBadge estado={e.estado} />}
+            {onOpenEquipo && <button className="btn btn-ghost btn-sm" onClick={() => onOpenEquipo(e.id)}><Eye size={13} /> Ver</button>}
+          </li>
+        ))}</ul>
+      )}
+    </section>
+  );
+}
+
+function SeccionCorreo({ ctx }) {
+  const { d, p, puedeCorreos, navigate } = ctx;
+  return (
+    <section className="card fa-seccion">
+      <div className="fa-sec-cab">
+        <h3><Mail size={15} /> Correo ({d.correos.length})</h3>
+        {puedeCorreos && <button className="btn btn-ghost btn-sm" onClick={() => navigate('/correos', { state: { persona: p.id } })}>Gestionar en Correos</button>}
+      </div>
+      {d.correos.length === 0 ? <p className="fa-ayuda">Sin correos.</p> : (
+        <ul className="fa-lista">{d.correos.map(c => (
+          <li key={c.id}><b>{c.direccion || 'Pedido sin dirección'}</b><small>{c.estado}{c.proveedor ? ` · ${c.proveedor}` : ''}{c.ultimo_acceso ? ` · último acceso ${c.ultimo_acceso}` : ''}</small></li>
+        ))}</ul>
+      )}
+    </section>
+  );
+}
+
+function SeccionTickets({ ctx }) {
+  const { d } = ctx;
+  return (
+    <section className="card fa-seccion">
+      <div className="fa-sec-cab">
+        <h3><Ticket size={15} /> Tickets ({d.tickets.length})</h3>
+        <Link className="btn btn-ghost btn-sm" to="/tickets">Abrir Tickets</Link>
+      </div>
+      {d.tickets.length === 0 ? <p className="fa-ayuda">Sin tickets.</p> : (
+        <ul className="fa-lista">{d.tickets.map(t => (
+          <li key={t.id}><b>{t.tipo_nombre || t.categoria}</b><small>{fmtFechaHora(t.created_at)} · {t.usuario_nombre}{t.equipo_activo ? ` · ${t.equipo_activo}` : ''} · {t.resultado}</small>{(t.descripcion || t.nota) && <small>{[t.descripcion, t.nota].filter(Boolean).join(' · ')}</small>}</li>
+        ))}</ul>
+      )}
+    </section>
   );
 }

@@ -15,7 +15,7 @@ const SIN_MESA = 'Sin mesa';
 const EN_RECORRIDO = ['candidato', 'tomado', 'activo'];
 const CORREO_OK = ['Activo', 'Creado'];
 const CORREO_PEDIDO = ['Pendiente', 'Solicitado'];
-const SISTEMAS_INGRESO = ['CRM', 'Voiso', 'CROCO'];
+const SISTEMAS_INGRESO = ['crm', 'voiso', 'croco']; // ids de catalogosAgente.SISTEMAS
 
 const ordenPiso = (a, b) => (a === SIN_PISO) - (b === SIN_PISO) || String(a).localeCompare(String(b), 'es', { numeric: true });
 const ordenTexto = (a, b) => String(a).localeCompare(String(b), 'es', { numeric: true });
