@@ -14,6 +14,7 @@ import EnlaceFicha, { EstadoAgente, Antecedente } from './EnlaceFicha';
 import { Migas, CabeceraFicha, SiguientePaso, TarjetasResumen, Pagina } from './ui';
 import { migasDe } from '../recorrido';
 import PedirCorreo from './PedirCorreo';
+import TicketsDe from './tickets/TicketsDe';
 import { nombreDe, fmtFecha, fmtFechaHora, aFechaInput, hoyInput, errorDe } from '../fichaAgente';
 import './FichaAgente.css';
 
@@ -130,7 +131,7 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
       <div id="sec-equipos" className="fa-ancla"><SeccionEquipos ctx={ctx} /></div>
       <div id="sec-correo" className="fa-ancla"><SeccionCorreo ctx={ctx} /></div>
       <div id="sec-sistemas" className="fa-ancla"><Sistemas ctx={ctx} /></div>
-      <div id="sec-tickets" className="fa-ancla"><SeccionTickets ctx={ctx} /></div>
+      <div id="sec-tickets" className="fa-ancla"><TicketsDe personaId={p.id} onCambio={cargar} showToast={showToast} /></div>
       <div id="sec-historia" className="fa-ancla"><LineaTiempo ctx={ctx} /></div>
       <div id="sec-oficinas" className="fa-ancla"><Oficinas ctx={ctx} /></div>
 
@@ -782,23 +783,6 @@ function SeccionCorreo({ ctx }) {
       {d.correos.length === 0 ? <p className="fa-ayuda">Sin correos.</p> : (
         <ul className="fa-lista">{d.correos.map(c => (
           <li key={c.id}><b>{c.direccion || 'Pedido sin dirección'}</b><small>{c.estado}{c.proveedor ? ` · ${c.proveedor}` : ''}{c.ultimo_acceso ? ` · último acceso ${c.ultimo_acceso}` : ''}</small></li>
-        ))}</ul>
-      )}
-    </section>
-  );
-}
-
-function SeccionTickets({ ctx }) {
-  const { d } = ctx;
-  return (
-    <section className="card fa-seccion">
-      <div className="fa-sec-cab">
-        <h3><Ticket size={15} /> Tickets ({d.tickets.length})</h3>
-        <Link className="btn btn-ghost btn-sm" to="/tickets">Abrir Tickets</Link>
-      </div>
-      {d.tickets.length === 0 ? <p className="fa-ayuda">Sin tickets.</p> : (
-        <ul className="fa-lista">{d.tickets.map(t => (
-          <li key={t.id}><b>{t.tipo_nombre || t.categoria}</b><small>{fmtFechaHora(t.created_at)} · {t.usuario_nombre}{t.equipo_activo ? ` · ${t.equipo_activo}` : ''} · {t.resultado}</small>{(t.descripcion || t.nota) && <small>{[t.descripcion, t.nota].filter(Boolean).join(' · ')}</small>}</li>
         ))}</ul>
       )}
     </section>

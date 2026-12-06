@@ -45,7 +45,6 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
   const ticketsRes = resultados.filter(r => r.tipo === 'ticket');
   const ir = (r) => {
     if (r.tipo === 'equipo') onOpenEquipo(r.id, r.ruta);
-    else if (r.tipo === 'ticket') navigate('/tickets', { state: { ticket: r.id } });
     else navigate(r.ruta);
     onClose();
   };

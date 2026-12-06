@@ -39,7 +39,8 @@ const SGSI         = lazy(() => import('./components/SGSI'));
 const Dashboard    = lazy(() => import('./components/Dashboard'));
 const Usuarios     = lazy(() => import('./components/Usuarios'));
 const Tareas       = lazy(() => import('./components/Tareas'));
-const Tickets      = lazy(() => import('./components/Tickets'));
+const ColaTickets  = lazy(() => import('./components/tickets/ColaTickets'));
+const FichaTicket  = lazy(() => import('./components/tickets/FichaTicket'));
 const Gastos       = lazy(() => import('./components/Gastos'));
 const Bajas        = lazy(() => import('./components/Bajas'));
 const FichaAgente  = lazy(() => import('./components/FichaAgente'));
@@ -328,7 +329,8 @@ export default function App() {
   };
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
     || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente']
-      : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios y agentes'] : [Sun, '']);
+      : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios y agentes']
+      : location.pathname.startsWith('/tickets/') ? [Ticket, 'Ticket'] : [Sun, '']);
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
 
   const topbar = (
@@ -421,7 +423,8 @@ export default function App() {
           />
         )} />
         <Route path="/tareas" element={seccion(<Tareas rol={rol} miId={userInfo?.id} refresh={refresh} />)} />
-        <Route path="/tickets" element={seccion(<Tickets rol={rol} refresh={refresh} showToast={showToast} />)} />
+        <Route path="/tickets" element={seccion(<ColaTickets rol={rol} miId={userInfo?.id} refresh={refresh} showToast={showToast} />)} />
+        <Route path="/tickets/:id" element={seccion(<FichaTicket rol={rol} miId={userInfo?.id} showToast={showToast} />)} />
         <Route path="/gastos" element={seccion(
           <Gastos rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
