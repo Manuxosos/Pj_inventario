@@ -98,7 +98,9 @@ export default function Recorrido({ refresh, puedeCorreos }) {
       <Pagina>
         <Migas items={[{ label: 'Edificios', icono: <Building2 size={13} /> }]} />
         <AlertasRegistro esSuperAdmin={puedeCorreos} refresh={refresh} />
-        <Seccion icono={Building2} titulo="Elige un edificio" ayuda="Todo se recorre igual: edificio, piso, mesa y agente. En cada nivel ves primero lo que falta resolver.">
+        <Seccion icono={Building2} titulo="Elige un edificio"
+          acciones={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/ingresos')}><UserPlus size={14} /> Candidatos, ingresos y bajas</button>}
+          ayuda="Todo se recorre igual: edificio, piso, mesa y agente. En cada nivel ves primero lo que falta resolver.">
           <div className="ui-lista">
             {datos.map(e => (
               <FilaFicha key={e.id} to={rutaEdificio(e.id)} icono={<Building2 size={16} />} titulo={e.nombre} codigo={e.sigla}

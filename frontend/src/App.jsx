@@ -1,9 +1,10 @@
 import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText } from 'lucide-react';
+import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText, ListTodo, Settings } from 'lucide-react';
 import Login from './components/Login';
 import { getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo } from './api';
 import Toast from './components/Toast';
+import { pestanaDe } from './adminPestanas';
 import { colorAgente } from './agenteColor';
 import { desarmar, vigilarArmado, PIEZAS_PAGINA } from './animacion3d';
 import './App.css';
@@ -32,7 +33,8 @@ function lazy(importar) {
 const Inventario   = lazy(() => import('./components/inventario/Inventario'));
 const FichaEquipo  = lazy(() => import('./components/inventario/FichaEquipo'));
 const EquipoModal  = lazy(() => import('./components/EquipoModal'));
-const Hoy          = lazy(() => import('./components/Hoy'));
+const Pendientes   = lazy(() => import('./components/Pendientes'));
+const Administracion = lazy(() => import('./components/Administracion'));
 const Recorrido    = lazy(() => import('./components/Recorrido'));
 const IngresoAgentes = lazy(() => import('./components/IngresoAgentes'));
 const Dashboard    = lazy(() => import('./components/Dashboard'));
@@ -117,7 +119,6 @@ export default function App() {
   const [edificios, setEdificios]   = useState([]);
   const [edificioSel, setEdificioSel] = useState(leerEdificioGuardado); // null = "Todos los edificios"
 
-  const enInventario = location.pathname === '/inventario';
 
   // Ir a una sección. `filtros` viaja en el estado del historial, así el
   // Inventario abre filtrado desde el Dashboard y lo sigue estando al
@@ -257,36 +258,15 @@ export default function App() {
     </div>
   );
 
-  // Tres espacios de trabajo (docs/DISENO_UX.md §1). Operación es la
-  // administración de agentes; Gobernanza y Sistema son aparte.
-  const ESPACIOS = [
-    { titulo: 'Operación', items: [
-      { to: '/inicio', icono: Sun, label: 'Hoy' },
-      { to: '/edificios', icono: Building2, label: 'Edificios y agentes' },
-      { to: '/ingresos', icono: UserPlus, label: 'Ingresos y bajas' },
-      { to: '/inventario', icono: ClipboardList, label: 'Inventario' },
-      { to: '/tickets', icono: Ticket, label: 'Tickets' },
-      { to: '/tareas', icono: CheckSquare, label: 'Tareas', badge: tareasAbiertas },
-      { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
-      { to: '/dashboard', icono: LayoutDashboard, label: 'Reportes' },
-    ] },
-    { titulo: 'Gobernanza', items: [
-      { to: '/gobernanza', icono: Scale, label: 'Resumen', ver: esAdmin },
-      { to: '/gobernanza/organizacion', icono: Network, label: 'Organización', ver: esAdmin },
-      { to: '/gobernanza/politicas', icono: Landmark, label: 'Políticas', ver: esAdmin },
-      { to: '/gobernanza/procesos', icono: Workflow, label: 'Procesos', ver: esAdmin },
-      { to: '/gobernanza/riesgos', icono: ShieldCheck, label: 'Riesgos y controles', ver: esAdmin },
-      { to: '/gobernanza/plan', icono: ListChecks, label: 'Plan de acción', ver: esAdmin },
-      { to: '/usuarios', icono: Users, label: 'Accesos', ver: esAdmin },
-      { to: '/gastos', icono: Wallet, label: 'Gastos' },
-    ] },
-    { titulo: 'Sistema', items: [
-      { to: '/sistema', icono: Cpu, label: 'Resumen', ver: esAdmin },
-      { to: '/integraciones', icono: Send, label: 'Integraciones', ver: esAdmin },
-      { to: '/catalogos', icono: ListChecks, label: 'Catálogos', ver: esAdmin, badge: pedidosCatalogo },
-      { to: '/sistema/estandarizacion', icono: Hash, label: 'Estandarización e importación', ver: esAdmin },
-      { to: '/sistema/registro', icono: ScrollText, label: 'Registro técnico', ver: esAdmin },
-    ] },
+  // Menú de cinco entradas: todo lo demás vive dentro de ellas (las fichas
+  // del edificio, del agente y del equipo; las pestañas de Administración).
+  const enAdmin = !!pestanaDe(location.pathname);
+  const MENU = [
+    { to: '/edificios', icono: Building2, label: 'Edificios' },
+    { to: '/pendientes', icono: ListTodo, label: 'Pendientes', badge: tareasAbiertas, activo: ['/pendientes', '/tareas', '/tickets'].some(r => location.pathname === r || location.pathname.startsWith(`${r}/`)) },
+    { to: '/inventario', icono: ClipboardList, label: 'Inventario', activo: location.pathname === '/inventario' || location.pathname.startsWith('/equipos/') },
+    { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
+    { to: esAdmin ? '/gobernanza' : '/gastos', icono: Settings, label: 'Administración', activo: enAdmin, badge: esAdmin ? pedidosCatalogo : 0 },
   ];
 
   const sidebar = (
@@ -304,22 +284,13 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav">
-          {ESPACIOS.map(esp => {
-            const items = esp.items.filter(it => it.ver !== false);
-            if (!items.length) return null;
-            return (
-              <div key={esp.titulo} className="sidebar-grupo sidebar-espacio">
-                <span className="sidebar-grupo-label">{esp.titulo}</span>
-                {items.map(({ to, icono: Icono, label, badge }) => (
-                  <NavLink key={to} to={to} end={to === '/gobernanza' || to === '/sistema'} className={navClass} title={label} onClick={navegar3D}
-                    state={to === '/inventario' ? { filtros: null } : undefined}>
-                    <Icono size={16} /> <span className="nav-txt">{label}</span>
-                    {badge > 0 && <span className="nav-badge" aria-label={`${badge} pendientes`}>{badge}</span>}
-                  </NavLink>
-                ))}
-              </div>
-            );
-          })}
+          {MENU.filter(it => it.ver !== false).map(({ to, icono: Icono, label, badge, activo }) => (
+            <NavLink key={label} to={to} className={({ isActive }) => navClass({ isActive: activo ?? isActive })} title={label} onClick={navegar3D}
+              state={to === '/inventario' ? { filtros: null } : undefined}>
+              <Icono size={16} /> <span className="nav-txt">{label}</span>
+              {badge > 0 && <span className="nav-badge" aria-label={`${badge} pendientes`}>{badge}</span>}
+            </NavLink>
+          ))}
         </nav>
       </aside>
       {menuAbierto && <div className="sidebar-overlay" onClick={cerrarMenu} />}
@@ -327,14 +298,16 @@ export default function App() {
   );
 
   const SECCIONES = {
-    '/inicio': [Sun, 'Hoy'], '/edificios': [Building2, 'Edificios y agentes'], '/ingresos': [UserPlus, 'Ingresos y bajas'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
+    '/pendientes': [ListTodo, 'Pendientes'], '/edificios': [Building2, 'Edificios'], '/ingresos': [UserPlus, 'Candidatos, ingresos y bajas'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
     '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
     '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'],
     '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Accesos'], '/integraciones': [Send, 'Integraciones'], '/gobernanza': [Scale, 'Gobernanza'], '/gobernanza/organizacion': [Network, 'Organización'], '/gobernanza/politicas': [Landmark, 'Políticas'], '/gobernanza/procesos': [Workflow, 'Procesos'], '/gobernanza/riesgos': [ShieldCheck, 'Riesgos y controles'], '/gobernanza/plan': [ListChecks, 'Plan de acción'], '/sistema': [Cpu, 'Sistema'], '/sistema/estandarizacion': [Hash, 'Estandarización e importación'], '/sistema/registro': [ScrollText, 'Registro técnico'],
   };
+  const pestana = pestanaDe(location.pathname);
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
+    || (pestana ? [Settings, `Administración · ${pestana[1]}`] : null)
     || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente']
-      : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios y agentes']
+      : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios']
       : location.pathname.startsWith('/tickets/') ? [Ticket, 'Ticket']
       : location.pathname.startsWith('/equipos/') ? [ClipboardList, 'Ficha del equipo'] : [Sun, '']);
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
@@ -352,11 +325,6 @@ export default function App() {
       </button>
 
       <div className="app-topbar-right">
-        {enInventario && puedeEditar && (!esGlobal || edificioSel != null) && (
-          <button className="btn btn-primary btn-sm" onClick={() => setModal({ mode: 'create' })}>
-            <PlusCircle size={14} /> Nuevo equipo
-          </button>
-        )}
         {esGlobal && (
           <button className="topbar-edificio" onClick={() => navigate(edificioSel != null ? `/edificios/${edificioSel}` : '/edificios')} title="Ir al edificio en foco">
             <Building2 size={14} /> <span>{nombreEdificio}</span>
@@ -390,6 +358,9 @@ export default function App() {
     </div>
   );
 
+  // Pestañas de Administración: mismo marco, con su barra de pestañas
+  const adm = (contenido) => seccion(<Administracion esAdmin={esAdmin}>{contenido}</Administracion>);
+
   return (
     <div className="app">
       <Routes>
@@ -400,12 +371,11 @@ export default function App() {
         <Route path="/ingresos" element={seccion(<IngresoAgentes rol={rol} refresh={refresh} showToast={showToast} />)} />
         <Route path="/entrada" element={<Navigate to="/edificios" replace />} />
         <Route path="/agentes" element={<Navigate to="/edificios" replace />} />
-        <Route path="/inicio" element={seccion(
-          <Hoy userInfo={userInfo} rol={rol} esAdmin={esAdmin} puedeCorreos={puedeCorreos} refresh={refresh} showToast={showToast}
-            edificioNombre={edificios.find(e => e.id === edificioSel)?.nombre}
-            onCambiarEdificio={esGlobal ? () => navigate('/edificios') : undefined} />
+        <Route path="/pendientes" element={seccion(
+          <Pendientes userInfo={userInfo} rol={rol} esAdmin={esAdmin} puedeCorreos={puedeCorreos} refresh={refresh} showToast={showToast} />
         )} />
-        <Route path="/dashboard" element={seccion(
+        <Route path="/inicio" element={<Navigate to="/pendientes" replace />} />
+        <Route path="/dashboard" element={adm(
           <Dashboard
             onNavigate={handleDashboardNav}
             onOpenEquipo={handleOpenEquipo}
@@ -424,7 +394,7 @@ export default function App() {
         <Route path="/tareas" element={seccion(<Tareas rol={rol} miId={userInfo?.id} refresh={refresh} />)} />
         <Route path="/tickets" element={seccion(<ColaTickets rol={rol} miId={userInfo?.id} refresh={refresh} showToast={showToast} />)} />
         <Route path="/tickets/:id" element={seccion(<FichaTicket rol={rol} miId={userInfo?.id} showToast={showToast} />)} />
-        <Route path="/gastos" element={seccion(
+        <Route path="/gastos" element={adm(
           <Gastos rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
         <Route path="/bajas" element={<Navigate to="/inventario" replace state={{ filtros: { vista: 'baja' } }} />} />
@@ -432,27 +402,27 @@ export default function App() {
           <FichaAgente showToast={showToast} onOpenEquipo={handleOpenEquipo} puedeCorreos={puedeCorreos} />
         )} />
         <Route path="/correos" element={
-          puedeCorreos ? seccion(<Correos showToast={showToast} />) : <Navigate to="/inicio" replace />
+          puedeCorreos ? seccion(<Correos showToast={showToast} />) : <Navigate to="/pendientes" replace />
         } />
         <Route path="/usuarios" element={
-          esAdmin ? seccion(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/inicio" replace />
+          esAdmin ? adm(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/pendientes" replace />
         } />
         <Route path="/integraciones" element={
-          esAdmin ? seccion(<Telegram showToast={showToast} />) : <Navigate to="/inicio" replace />
+          esAdmin ? adm(<Telegram showToast={showToast} />) : <Navigate to="/pendientes" replace />
         } />
         <Route path="/catalogos" element={
-          esAdmin ? seccion(<Catalogos showToast={showToast} />) : <Navigate to="/inicio" replace />
+          esAdmin ? adm(<Catalogos showToast={showToast} />) : <Navigate to="/pendientes" replace />
         } />
         {/* Gobernanza y Sistema: solo admin */}
-        <Route path="/gobernanza" element={esAdmin ? seccion(<InicioGobernanza />) : <Navigate to="/inicio" replace />} />
-        <Route path="/gobernanza/organizacion" element={esAdmin ? seccion(<Organizacion showToast={showToast} />) : <Navigate to="/inicio" replace />} />
-        <Route path="/gobernanza/politicas" element={esAdmin ? seccion(<Politicas showToast={showToast} />) : <Navigate to="/inicio" replace />} />
-        <Route path="/gobernanza/procesos" element={esAdmin ? seccion(<ProcesosGob showToast={showToast} />) : <Navigate to="/inicio" replace />} />
-        <Route path="/gobernanza/riesgos" element={esAdmin ? seccion(<RiesgosControles showToast={showToast} />) : <Navigate to="/inicio" replace />} />
-        <Route path="/gobernanza/plan" element={esAdmin ? seccion(<PlanAccion showToast={showToast} />) : <Navigate to="/inicio" replace />} />
-        <Route path="/sistema" element={esAdmin ? seccion(<InicioSistema />) : <Navigate to="/inicio" replace />} />
-        <Route path="/sistema/estandarizacion" element={esAdmin ? seccion(<Estandarizacion showToast={showToast} />) : <Navigate to="/inicio" replace />} />
-        <Route path="/sistema/registro" element={esAdmin ? seccion(<RegistroTecnico />) : <Navigate to="/inicio" replace />} />
+        <Route path="/gobernanza" element={esAdmin ? adm(<InicioGobernanza />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/gobernanza/organizacion" element={esAdmin ? adm(<Organizacion showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/gobernanza/politicas" element={esAdmin ? adm(<Politicas showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/gobernanza/procesos" element={esAdmin ? adm(<ProcesosGob showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/gobernanza/riesgos" element={esAdmin ? adm(<RiesgosControles showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/gobernanza/plan" element={esAdmin ? adm(<PlanAccion showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/sistema" element={esAdmin ? adm(<InicioSistema />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/sistema/estandarizacion" element={esAdmin ? adm(<Estandarizacion showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
+        <Route path="/sistema/registro" element={esAdmin ? adm(<RegistroTecnico />) : <Navigate to="/pendientes" replace />} />
         <Route path="/sgsi" element={<Navigate to="/gobernanza/organizacion" replace />} />
         <Route path="/seguridad" element={<Navigate to="/gobernanza/riesgos" replace />} />
         <Route path="/procesos" element={<Navigate to="/gobernanza/procesos" replace state={location.state} />} />

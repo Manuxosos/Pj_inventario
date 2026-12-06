@@ -96,3 +96,5 @@
 @media (max-width: 640px) {
   .ui-fila-extra { display: none; }
 }
+.pend-fila { display: flex; align-items: center; gap: 4px; }
+.pend-fila > .ui-fila { flex: 1; min-width: 0; }

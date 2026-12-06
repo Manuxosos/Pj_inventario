@@ -38,7 +38,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
   const [asignado, setAsignado] = useState('');
   const [q, setQ] = useState('');
   const [verResueltos, setVerResueltos] = useState(false);
-  const [flujo, setFlujo] = useState(null); // 'registro' | 'pedido'
+  const [flujo, setFlujo] = useState(() => location.state?.nuevo || null); // 'registro' | 'pedido'
 
   const puedeEditar = rol === 'admin' || rol === 'it';
   const ticketPedido = location.state?.ticket;

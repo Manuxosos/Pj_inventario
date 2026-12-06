@@ -8,22 +8,18 @@ camino, sin saber en qué "módulo" vive cada dato.
 
 ---
 
-## 1. Tres espacios de trabajo
+## 1. Menú: cinco entradas, nada más
 
-El menú lateral se divide en tres espacios. Cada usuario ve solo los que le
-corresponden; el IT de un edificio solo ve Operación, limitada a su edificio.
+No se agregan módulos ni entradas al menú. Todo lo nuevo se integra en una
+de estas cinco pantallas (o en una pestaña de Administración):
 
-| Espacio | Para quién | Qué contiene |
-|---|---|---|
-| **Operación** (administración de agentes) | IT, admin, gestores de correos, observador (lectura) | Inicio · Edificios (recorrido) · Ingresos y bajas · Inventario · Tickets · Correos · Reportes |
-| **Gobernanza** | Admin, gerencia, seguridad | Organización (áreas y roles) · Políticas · Procesos · Riesgos y controles · Plan de acción · Accesos (usuarios y permisos) · Gastos |
-| **Sistema** (desarrollo e integraciones) | Admin | Integraciones (Telegram, Zoho) · Catálogos · Estandarización e importación · Registro técnico |
-
-Reglas:
-- Un espacio nunca enlaza a pantallas de otro como paso de un flujo. Desde
-  Operación se puede *consultar* un proceso (abre el visor), pero no se edita.
-- Nada de Gobernanza o Sistema aparece en Operación salvo avisos que requieren
-  acción del usuario (ej. "falta configurar Telegram", solo para admin).
+| Entrada | Qué tiene dentro |
+|---|---|
+| **Edificios** | El recorrido edificio › piso › mesa › agente. En la ficha del agente: equipos, correo, sistemas, tickets, ingreso y baja. Candidatos, ingresos y bajas se abren desde aquí. |
+| **Pendientes** | Una sola fila por urgencia: tickets abiertos, tareas, lo que falta en cada edificio, datos por corregir y plan de seguridad. La cola de tickets y las tareas se abren desde aquí. |
+| **Inventario** | Equipos por ciclo de vida (disponibles, asignados, reparación, baja, stock). Cada equipo abre su ficha. |
+| **Correos** | Cuentas, dominios y pedidos. |
+| **Administración** | Pestañas: Gobernanza (organización, políticas, procesos, riesgos, plan) · Usuarios · Gastos · Reportes · Configuración (Telegram, catálogos, IDs, registro técnico). El IT solo ve Gastos y Reportes. |
 
 ## 2. El recorrido (columna vertebral de Operación)
 
