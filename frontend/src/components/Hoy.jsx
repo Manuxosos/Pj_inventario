@@ -72,7 +72,7 @@ const GRUPOS_MODULOS = [
     { to: '/tickets', Icono: Ticket, nombre: 'Tickets', desc: 'Pedidos y problemas' },
   ] },
   { titulo: 'Lo que cuidamos', tono: 'cian', modulos: [
-    { to: '/agentes', Icono: Armchair, nombre: 'Agentes y edificios', desc: 'Quién se sienta dónde' },
+    { to: '/edificios', Icono: Armchair, nombre: 'Edificios y agentes', desc: 'Edificio, piso, mesa y agente' },
     { to: '/inventario', Icono: ClipboardList, nombre: 'Inventario', desc: 'Equipos y su estado' },
     { to: '/correos', Icono: Mail, nombre: 'Correos', desc: 'Cuentas y dominios', solo: 'super' },
     { to: '/bajas', Icono: Ban, nombre: 'Bajas', desc: 'Equipos dados de baja' },
@@ -148,7 +148,7 @@ export default function Hoy({ userInfo, rol, esAdmin, puedeCorreos, refresh, sho
         key: `reg-${x.key}`, tipo: 'correos', Icono: Mail, modulo: 'Datos por corregir',
         titulo: x.titulo, detalle: x.detalle,
         puntaje: x.tono === 'rojo' ? 80 : 60,
-        ir: () => navigate(puedeCorreos ? `/correos?revisor=${x.sec}` : '/agentes'),
+        ir: () => navigate(puedeCorreos ? `/correos?revisor=${x.sec}` : '/edificios'),
       });
     }
     const ahora = accionesSeg.filter(a => !a.completado && a.fase === 'ahora');
@@ -315,7 +315,7 @@ export default function Hoy({ userInfo, rol, esAdmin, puedeCorreos, refresh, sho
             {edificios.map(ed => {
               const n = pendientesPorEdificio.get(ed.id) || 0;
               return (
-                <button key={ed.id} className={`card hoy-edificio ${n ? 'con-pendientes' : ''}`} onClick={() => navigate('/agentes')}>
+                <button key={ed.id} className={`card hoy-edificio ${n ? 'con-pendientes' : ''}`} onClick={() => navigate(`/edificios/${ed.id}`)}>
                   {n > 0 && <span className="hoy-badge" aria-label={`${n} pendientes`}>{n}</span>}
                   <EdificioIso nombre={ed.nombre} pisos={ed.pisos.length || 1} size={96} activo={n > 0} />
                   <b>{ed.nombre}</b>
