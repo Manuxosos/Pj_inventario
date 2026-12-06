@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
   IdCard, UserCheck, UserX, UserMinus, RotateCcw, History, Building2, KeyRound, Mail, Laptop, Ticket,
   CheckCircle2, Circle, MinusCircle, Plus, Pencil, Save, X, AlertTriangle, Upload, Eye, Trash2, Users,
@@ -9,12 +9,12 @@ import {
   crearPertenencia, editarPertenencia, borrarPertenencia, crearPerfil, editarPerfil, borrarPerfil,
   subirDocumentoFicha, verDocumentoFicha, borrarDocumentoFicha, buscarAntecedente, getUbicacionAgente,
 } from '../api';
-import { EstadoBadge } from './Etiquetas';
 import EnlaceFicha, { EstadoAgente, Antecedente } from './EnlaceFicha';
 import { Migas, CabeceraFicha, SiguientePaso, TarjetasResumen, Pagina } from './ui';
 import { migasDe } from '../recorrido';
 import PedirCorreo from './PedirCorreo';
 import TicketsDe from './tickets/TicketsDe';
+import EquiposDelAgente from './inventario/EquiposDelAgente';
 import { nombreDe, fmtFecha, fmtFechaHora, aFechaInput, hoyInput, errorDe } from '../fichaAgente';
 import './FichaAgente.css';
 
@@ -128,7 +128,7 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
       {d.pendientesBaja && <div id="sec-baja" className="fa-ancla"><PendientesBaja ctx={ctx} /></div>}
       {p.estado === 'tomado' && <div id="sec-ingreso" className="fa-ancla"><ChecklistIngreso ctx={ctx} /></div>}
       <div id="sec-identidad" className="fa-ancla"><Identidad ctx={ctx} /></div>
-      <div id="sec-equipos" className="fa-ancla"><SeccionEquipos ctx={ctx} /></div>
+      <div id="sec-equipos" className="fa-ancla"><EquiposDelAgente personaId={p.id} puedeEditar={d.permisos.editar} onCambio={cargar} showToast={showToast} /></div>
       <div id="sec-correo" className="fa-ancla"><SeccionCorreo ctx={ctx} /></div>
       <div id="sec-sistemas" className="fa-ancla"><Sistemas ctx={ctx} /></div>
       <div id="sec-tickets" className="fa-ancla"><TicketsDe personaId={p.id} onCambio={cargar} showToast={showToast} /></div>
@@ -749,28 +749,6 @@ function Sistemas({ ctx }) {
 }
 
 // ── Equipos, correo y tickets (secciones de la ficha) ───────────────────────
-function SeccionEquipos({ ctx }) {
-  const { d, onOpenEquipo } = ctx;
-  return (
-    <section className="card fa-seccion">
-      <div className="fa-sec-cab">
-        <h3><Laptop size={15} /> Equipos y accesorios ({d.equipos.length})</h3>
-        <Link className="btn btn-ghost btn-sm" to="/inventario">Abrir Inventario</Link>
-      </div>
-      {d.equipos.length === 0 ? <p className="fa-ayuda">Sin equipos asignados.</p> : (
-        <ul className="fa-lista">{d.equipos.map(e => (
-          <li key={e.id}>
-            <b>{e.id_activo || e.numero_serie || `#${e.id}`}</b>
-            <small>{e.marca_modelo} · {e.edificio || '—'}{e.piso ? ` · ${e.piso}` : ''}</small>
-            {e.estado && <EstadoBadge estado={e.estado} />}
-            {onOpenEquipo && <button className="btn btn-ghost btn-sm" onClick={() => onOpenEquipo(e.id)}><Eye size={13} /> Ver</button>}
-          </li>
-        ))}</ul>
-      )}
-    </section>
-  );
-}
-
 function SeccionCorreo({ ctx }) {
   const { d, r, puedeCorreos, navigate, onPedirCorreo } = ctx;
   return (

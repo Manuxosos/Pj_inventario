@@ -179,7 +179,7 @@ export default function FichaEquipo({ showToast, rol, refresh }) {
       <DatosEquipo equipo={eq} puedeEditar={puedeEditar} showToast={showToast} onGuardado={recargar} />
 
       <Seccion id="eq-tickets" icono={Ticket} titulo="Tickets del equipo">
-        <TicketsDe personaId={eq.persona_id ?? null} equipoId={eq.id} onCambio={() => recargar()} />
+        <TicketsDe equipoId={eq.id} onCambio={() => recargar()} showToast={showToast} />
       </Seccion>
 
       <Seccion id="eq-historial" icono={History} titulo="Historial" contador={eq.historial.length}>

@@ -1,8 +1,8 @@
 import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText } from 'lucide-react';
+import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText } from 'lucide-react';
 import Login from './components/Login';
-import { getEquipo, getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo } from './api';
+import { getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo } from './api';
 import Toast from './components/Toast';
 import { colorAgente } from './agenteColor';
 import { desarmar, vigilarArmado, PIEZAS_PAGINA } from './animacion3d';
@@ -29,7 +29,8 @@ function lazy(importar) {
 // Carga diferida: cada pestaña (y sus dependencias pesadas, como recharts
 // en Dashboard) se descarga recien cuando se necesita, en vez de ir toda
 // junta en el bundle inicial.
-const EquiposList  = lazy(() => import('./components/EquiposList'));
+const Inventario   = lazy(() => import('./components/inventario/Inventario'));
+const FichaEquipo  = lazy(() => import('./components/inventario/FichaEquipo'));
 const EquipoModal  = lazy(() => import('./components/EquipoModal'));
 const Hoy          = lazy(() => import('./components/Hoy'));
 const Recorrido    = lazy(() => import('./components/Recorrido'));
@@ -40,7 +41,6 @@ const Tareas       = lazy(() => import('./components/Tareas'));
 const ColaTickets  = lazy(() => import('./components/tickets/ColaTickets'));
 const FichaTicket  = lazy(() => import('./components/tickets/FichaTicket'));
 const Gastos       = lazy(() => import('./components/Gastos'));
-const Bajas        = lazy(() => import('./components/Bajas'));
 const FichaAgente  = lazy(() => import('./components/FichaAgente'));
 const Correos      = lazy(() => import('./components/Correos'));
 const InicioGobernanza = lazy(() => import('./components/gobernanza/InicioGobernanza'));
@@ -129,14 +129,8 @@ export default function App() {
 
   const handleDashboardNav = (filter) => irA('inventario', filter);
 
-  const handleOpenEquipo = async (equipoId) => {
-    try {
-      const equipo = await getEquipo(equipoId);
-      setModal({ mode: 'view', equipo });
-    } catch {
-      showToast('No se pudo abrir el equipo', 'error');
-    }
-  };
+  // Todo equipo se abre en su ficha, dentro de su recorrido
+  const handleOpenEquipo = (equipoId) => { setMenuAbierto(false); navigate(`/equipos/${equipoId}`); };
 
   // Al entrar a una sección, sus bloques se arman como holograma (también los
   // que llegan después, cuando responde el servidor).
@@ -274,7 +268,6 @@ export default function App() {
       { to: '/tickets', icono: Ticket, label: 'Tickets' },
       { to: '/tareas', icono: CheckSquare, label: 'Tareas', badge: tareasAbiertas },
       { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
-      { to: '/bajas', icono: Ban, label: 'Equipos de baja' },
       { to: '/dashboard', icono: LayoutDashboard, label: 'Reportes' },
     ] },
     { titulo: 'Gobernanza', items: [
@@ -336,13 +329,14 @@ export default function App() {
   const SECCIONES = {
     '/inicio': [Sun, 'Hoy'], '/edificios': [Building2, 'Edificios y agentes'], '/ingresos': [UserPlus, 'Ingresos y bajas'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
     '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
-    '/bajas': [Ban, 'Equipos de baja'], '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'],
+    '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'],
     '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Accesos'], '/integraciones': [Send, 'Integraciones'], '/gobernanza': [Scale, 'Gobernanza'], '/gobernanza/organizacion': [Network, 'Organización'], '/gobernanza/politicas': [Landmark, 'Políticas'], '/gobernanza/procesos': [Workflow, 'Procesos'], '/gobernanza/riesgos': [ShieldCheck, 'Riesgos y controles'], '/gobernanza/plan': [ListChecks, 'Plan de acción'], '/sistema': [Cpu, 'Sistema'], '/sistema/estandarizacion': [Hash, 'Estandarización e importación'], '/sistema/registro': [ScrollText, 'Registro técnico'],
   };
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
     || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente']
       : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios y agentes']
-      : location.pathname.startsWith('/tickets/') ? [Ticket, 'Ticket'] : [Sun, '']);
+      : location.pathname.startsWith('/tickets/') ? [Ticket, 'Ticket']
+      : location.pathname.startsWith('/equipos/') ? [ClipboardList, 'Ficha del equipo'] : [Sun, '']);
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
 
   const topbar = (
@@ -422,27 +416,18 @@ export default function App() {
           />
         )} />
         <Route path="/inventario" element={seccion(
-          <EquiposList
-            refresh={refresh}
+          <Inventario refresh={refresh} rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} showToast={showToast}
             externalFilters={location.state?.filtros ?? null}
-            rol={rol}
-            esGlobal={esGlobal}
-            edificioSel={edificioSel}
-            onEdit={puedeEditar ? (equipo) => setModal({ mode: 'edit', equipo }) : undefined}
-            onView={(equipo) => setModal({ mode: 'view', equipo })}
-            onCreate={puedeEditar ? () => setModal({ mode: 'create' }) : undefined}
-            showToast={showToast}
-          />
+            onCreate={puedeEditar ? () => setModal({ mode: 'create' }) : undefined} />
         )} />
+        <Route path="/equipos/:id" element={seccion(<FichaEquipo showToast={showToast} rol={rol} refresh={refresh} />)} />
         <Route path="/tareas" element={seccion(<Tareas rol={rol} miId={userInfo?.id} refresh={refresh} />)} />
         <Route path="/tickets" element={seccion(<ColaTickets rol={rol} miId={userInfo?.id} refresh={refresh} showToast={showToast} />)} />
         <Route path="/tickets/:id" element={seccion(<FichaTicket rol={rol} miId={userInfo?.id} showToast={showToast} />)} />
         <Route path="/gastos" element={seccion(
           <Gastos rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
-        <Route path="/bajas" element={seccion(
-          <Bajas rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
-        )} />
+        <Route path="/bajas" element={<Navigate to="/inventario" replace state={{ filtros: { vista: 'baja' } }} />} />
         <Route path="/agentes/:id" element={seccion(
           <FichaAgente showToast={showToast} onOpenEquipo={handleOpenEquipo} puedeCorreos={puedeCorreos} />
         )} />
