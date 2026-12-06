@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio } from '../api';
-import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus } from 'lucide-react';
+import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio, getPermisosUsuarios } from '../api';
+import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus, KeyRound, History } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { GrupoChip } from './Etiquetas';
 import './Usuarios.css';
@@ -8,7 +8,9 @@ import './Usuarios.css';
 const ROL_LABEL = { admin: 'Admin', it: 'IT', observador: 'Observador' };
 const ROL_CLASS = { admin: 'rol-admin', it: 'rol-it', observador: 'rol-obs' };
 
-const emptyForm = { nombre: '', usuario: '', password: '', rol: 'it', activo: true, edificio_id: '' };
+const emptyForm = { nombre: '', usuario: '', password: '', rol: 'it', activo: true, edificio_id: '', permisos: [] };
+// Permisos de área que ya no corresponden al rol elegido se quitan solos
+const permisosParaRol = (permisos, rol, catalogo) => (permisos || []).filter(id => catalogo.find(p => p.id === id)?.roles.includes(rol));
 
 export default function Usuarios({ miId, refresh }) {
   const [usuarios, setUsuarios] = useState([]);
@@ -20,11 +22,15 @@ export default function Usuarios({ miId, refresh }) {
   const [nuevoEdificio, setNuevoEdificio] = useState('');
   const [creandoEdificio, setCreandoEdificio] = useState(false);
   const [errorEdificio, setErrorEdificio] = useState('');
+  const [permisos, setPermisos] = useState({ catalogo: [], puedeCambiar: [], historial: [] });
+  const [verHistorial, setVerHistorial] = useState(false);
 
   const cargar = () => {
     setLoading(true);
     getUsuarios().then(d => { setUsuarios(d); setLoading(false); });
+    getPermisosUsuarios().then(setPermisos).catch(() => {});
   };
+  const nombrePermiso = (id) => permisos.catalogo.find(p => p.id === id)?.nombre || id;
 
   const cargarEdificios = () => getEdificios().then(setEdificios).catch(() => {});
 
@@ -106,6 +112,7 @@ export default function Usuarios({ miId, refresh }) {
                 <th>Usuario</th>
                 <th>Rol</th>
                 <th>Edificio</th>
+                <th>Permisos</th>
                 <th>Estado</th>
                 <th></th>
               </tr>
@@ -127,6 +134,11 @@ export default function Usuarios({ miId, refresh }) {
                     {u.edificio_id == null ? 'Todos (global)' : nombreEdificio(u.edificio_id)}
                   </td>
                   <td>
+                    {(u.permisos || []).length
+                      ? <span className="permisos-chips">{u.permisos.map(id => <span key={id} className="permiso-chip"><KeyRound size={10} /> {nombrePermiso(id)}</span>)}</span>
+                      : <span className="text-muted">—</span>}
+                  </td>
+                  <td>
                     <span className={u.activo ? 'badge badge-green' : 'badge badge-red'}>
                       {u.activo ? 'Activo' : 'Inactivo'}
                     </span>
@@ -135,7 +147,7 @@ export default function Usuarios({ miId, refresh }) {
                     <button
                       className="btn btn-ghost btn-sm"
                       title="Editar"
-                      onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '' } })}
+                      onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '', permisos: u.permisos || [] } })}
                     >
                       <Pencil size={14} />
                     </button>
@@ -155,11 +167,30 @@ export default function Usuarios({ miId, refresh }) {
         )}
       </div>
 
+      <div className="card permisos-historial">
+        <button className="btn btn-ghost btn-sm" aria-expanded={verHistorial} onClick={() => setVerHistorial(v => !v)}>
+          <History size={14} /> Cambios de permisos ({permisos.historial.length})
+        </button>
+        {verHistorial && (
+          permisos.historial.length === 0 ? <p className="text-muted">Todavía no hay cambios de permisos.</p> : (
+            <ul>
+              {permisos.historial.map(h => (
+                <li key={h.id}>
+                  <span className="text-muted mono">{new Date(h.created_at).toLocaleString('es-CL')}</span>
+                  <span><b>{h.por_nombre}</b> {h.accion === 'otorgado' ? 'otorgó' : 'quitó'} <b>{nombrePermiso(h.permiso)}</b> {h.accion === 'otorgado' ? 'a' : 'de'} {h.usuario_nombre}</span>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+      </div>
+
       {modal && (
         <UsuarioModal
           mode={modal.mode}
           data={modal.data}
           edificios={edificios}
+          permisos={permisos}
           onClose={() => setModal(null)}
           onSaved={() => { setModal(null); cargar(); }}
         />
@@ -177,7 +208,7 @@ export default function Usuarios({ miId, refresh }) {
   );
 }
 
-function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
+function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
   const [form, setForm]   = useState(data);
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState('');
@@ -210,7 +241,8 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
     setSaving(true);
     setError('');
     try {
-      const payload = { ...form, edificio_id: form.rol === 'admin' ? null : (form.edificio_id || null) };
+      const payload = { ...form, edificio_id: form.rol === 'admin' ? null : (form.edificio_id || null),
+        permisos: permisosParaRol(form.permisos, form.rol, permisos.catalogo) };
       if (isEdit) {
         await updateUsuario(form.id, payload);
       } else {
@@ -224,10 +256,13 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
   };
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const cambiarRol = (rol) => setForm(f => ({ ...f, rol, permisos: permisosParaRol(f.permisos, rol, permisos.catalogo) }));
+  const alternarPermiso = (id, on) => setForm(f => ({ ...f, permisos: on ? [...new Set([...(f.permisos || []), id])] : (f.permisos || []).filter(x => x !== id) }));
+  const areas = [...new Set(permisos.catalogo.map(p => p.areaNombre))];
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: 460 }}>
+      <div className="modal-box" style={{ maxWidth: 520 }}>
         <div className="modal-header">
           <h2>{isEdit ? 'Editar usuario' : 'Nuevo usuario'}</h2>
           <button className="modal-close" onClick={onClose} aria-label="Cerrar">✕</button>
@@ -261,7 +296,7 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
 
               <div className="form-group">
                 <label className="form-label">Rol</label>
-                <select className="form-input" value={form.rol} onChange={e => set('rol', e.target.value)}>
+                <select className="form-input" value={form.rol} onChange={e => cambiarRol(e.target.value)}>
                   <option value="admin">Admin — acceso total + gestión de usuarios</option>
                   <option value="it">IT — agregar, editar y eliminar equipos</option>
                   <option value="observador">Observador — solo lectura</option>
@@ -296,6 +331,34 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
 
             </div>
           </section>
+
+          {permisos.catalogo.length > 0 && (
+            <section className="form-section permisos-form">
+              <span className="form-label"><KeyRound size={13} /> Permisos de área</span>
+              {areas.map(area => (
+                <fieldset key={area}>
+                  <legend>{area}</legend>
+                  {permisos.catalogo.filter(p => p.areaNombre === area).map(p => {
+                    const compatible = p.roles.includes(form.rol);
+                    const puede = permisos.puedeCambiar.includes(p.id);
+                    return (
+                      <label key={p.id} className={`permiso-op ${!compatible || !puede ? 'deshabilitado' : ''}`}>
+                        <input type="checkbox" checked={(form.permisos || []).includes(p.id)} disabled={!compatible || !puede}
+                          onChange={e => alternarPermiso(p.id, e.target.checked)} />
+                        <span>
+                          <b>{p.nombre}</b>
+                          <small>{p.descripcion}</small>
+                          {!compatible && <small className="permiso-aviso">Requiere rol {p.roles.map(r => ROL_LABEL[r]).join(' o ')}.</small>}
+                          {compatible && !puede && <small className="permiso-aviso">Solo el gerente del área puede cambiarlo.</small>}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              ))}
+              <small className="text-muted">Los cambios de permisos quedan registrados. La persona ve el menú nuevo al volver a iniciar sesión; el servidor aplica el cambio de inmediato.</small>
+            </section>
+          )}
 
           {error && <div className="form-error">{error}</div>}
 

@@ -1,0 +1,344 @@
+{
+  "areasRolesExistentes": {
+    "Director General": "Dirección",
+    "Gerente de Operaciones": "Operaciones",
+    "Administrador de Sede": "Operaciones",
+    "Jefe de Proyecto": "Operaciones",
+    "Head": "Operaciones",
+    "Team Leader": "Operaciones",
+    "Agente de Conversión": "Operaciones",
+    "Agente de Retención": "Operaciones",
+    "Agente de Recovery": "Operaciones",
+    "Jefe de IT": "Infraestructura / IT",
+    "Técnico IT de sede": "Infraestructura / IT",
+    "Administrador de identidades y correo": "Infraestructura / IT",
+    "Desarrollador o administrador de OfficeTech": "Infraestructura / IT",
+    "Responsable de Seguridad (CISO)": "Seguridad",
+    "DPO": "Seguridad",
+    "Jefe de Seguridad": "Seguridad",
+    "Personal de seguridad": "Seguridad"
+  },
+  "reportaExistentes": {
+    "Jefe de IT": [
+      "Gerente de Infraestructura"
+    ],
+    "Desarrollador o administrador de OfficeTech": [
+      "Gerente de Infraestructura"
+    ]
+  },
+  "roles": [
+    {
+      "nombre": "Gerente de Infraestructura",
+      "area": "Infraestructura / IT",
+      "titulares": "",
+      "mision": "Responder por la infraestructura tecnológica de todas las sedes: equipos, redes, servidores, respaldos y el equipo de IT.",
+      "funciones": "Dirigir al Jefe de IT y, por medio de él, a los Técnicos IT de sede, Aprobar compras y bajas de equipos, Definir estándares de equipos y del ID de activo, Aprobar las políticas de IT, Supervisar respaldos y continuidad, Revisión periódica de accesos de IT, Escalamiento de incidencias mayores con proveedores",
+      "reporta_a": [
+        "Director General"
+      ],
+      "informacion": "Inventario de todas las sedes, Arquitectura de red, Contratos y gastos de IT, Reportes de incidencias, Respaldos",
+      "accesos": "OfficeTech (admin), Infraestructura de red de todas las sedes (administrador), Consolas de respaldo, Proveedores de internet y hardware",
+      "sensibilidad": "critica",
+      "nota": "El Jefe de IT le reporta; el Técnico IT de sede reporta al Jefe de IT.",
+      "nuevo": false
+    },
+    {
+      "nombre": "Gerente de Correos",
+      "area": "Correos",
+      "titulares": "Pam",
+      "mision": "Responder por todo el correo corporativo: dominios, cuentas admin de Zoho y Google, reglas y el equipo de gestores.",
+      "funciones": "Dirigir a los Gestores de Correos, Alta y clasificación de dominios (proyecto / general / legal), Custodia de las cuentas admin de Zoho y Google, Definir las reglas de proveedor por jerarquía, Importar y depurar datos de Correos, Borrar o unir registros, Revisión periódica de buzones y accesos, Asignar los permisos de Correos en OfficeTech",
+      "reporta_a": [
+        "Director General"
+      ],
+      "informacion": "Listado completo de buzones y personas, Claves de buzones (cifradas), Credenciales de las cuentas admin, Dominios y registros DNS, Historial de cambios de Correos",
+      "accesos": "OfficeTech Correos (permiso Gerente de correos), Consolas admin de Zoho Mail y Google Workspace, Proveedor de dominios / DNS?",
+      "sensibilidad": "critica",
+      "nota": "A quién reporta está por confirmar (Director General o Gerente de Infraestructura).",
+      "nuevo": false
+    },
+    {
+      "nombre": "Gestor de Correos",
+      "area": "Correos",
+      "titulares": "Klaus, Victor, Anthony",
+      "mision": "Atender los pedidos de correo de todos los edificios y mantener al día el registro de personas y buzones.",
+      "funciones": "Crear y entregar buzones a partir de los pedidos, Generar y guardar claves, Enlazar personas con el inventario, Repartir personas por edificio y grupo, Suspender buzones en las bajas, Corregir lo que marca el Revisor, Exportar listados",
+      "reporta_a": [
+        "Gerente de Correos"
+      ],
+      "informacion": "Listado de personas y buzones de todos los edificios, Claves de buzones (cifradas, cada vista queda registrada), Historial de cambios",
+      "accesos": "OfficeTech Correos (permiso Gestor de correos: sin dominios, cuentas admin, reglas, importar ni borrar), Zoho Mail (crear y suspender buzones desde OfficeTech)",
+      "sensibilidad": "critica",
+      "nota": "",
+      "nuevo": false
+    },
+    {
+      "nombre": "Administrador Zoho de proyecto",
+      "area": "Correos",
+      "titulares": "",
+      "mision": "Custodiar la cuenta admin de Zoho de un proyecto (una por proyecto) y los dominios de ese proyecto.",
+      "funciones": "Custodiar las credenciales de la cuenta admin del proyecto, Agregar y verificar los dominios del proyecto, Mantener MFA y la clave en el gestor seguro, Rotar el Client Secret al cambiar de titular",
+      "reporta_a": [
+        "Gerente de Correos"
+      ],
+      "informacion": "Credenciales de la cuenta admin del proyecto, Usuarios y buzones del proyecto",
+      "accesos": "Consola admin de Zoho Mail del proyecto",
+      "sensibilidad": "critica",
+      "nota": "Regla: una cuenta admin por proyecto.",
+      "nuevo": true
+    },
+    {
+      "nombre": "Administrador Zoho de dominios generales",
+      "area": "Correos",
+      "titulares": "",
+      "mision": "Custodiar la única cuenta admin de Zoho que agrupa los dominios generales (no ligados a un proyecto ni a una razón social).",
+      "funciones": "Custodiar las credenciales de la cuenta admin general, Agregar y verificar dominios generales, Mantener MFA y la clave en el gestor seguro",
+      "reporta_a": [
+        "Gerente de Correos"
+      ],
+      "informacion": "Credenciales de la cuenta admin general, Usuarios y buzones de los dominios generales",
+      "accesos": "Consola admin de Zoho Mail (dominios generales)",
+      "sensibilidad": "critica",
+      "nota": "Regla: una sola cuenta admin para los dominios generales.",
+      "nuevo": true
+    },
+    {
+      "nombre": "Administrador Zoho de dominios legales",
+      "area": "Correos",
+      "titulares": "",
+      "mision": "Custodiar las cuentas admin de Zoho de los dominios reales legales (una por dominio).",
+      "funciones": "Custodiar las credenciales de cada cuenta admin legal, Verificar la propiedad y los registros DNS del dominio legal, Mantener MFA y la clave en el gestor seguro",
+      "reporta_a": [
+        "Gerente de Correos"
+      ],
+      "informacion": "Credenciales de las cuentas admin legales, Buzones de los dominios legales",
+      "accesos": "Consola admin de Zoho Mail de cada dominio legal, Proveedor de dominios / DNS?",
+      "sensibilidad": "critica",
+      "nota": "Regla: una cuenta admin por cada dominio real legal.",
+      "nuevo": true
+    },
+    {
+      "nombre": "Gerente de CRM",
+      "area": "CRM",
+      "titulares": "",
+      "mision": "Responder por el CRM: configuración, usuarios, permisos y calidad de los datos de clientes.",
+      "funciones": "Definir perfiles y permisos del CRM, Aprobar altas y bajas de usuarios del CRM, Supervisar la calidad y exportación de datos, Coordinar con los Jefes de Proyecto los cambios de configuración",
+      "reporta_a": [
+        "Director General"
+      ],
+      "informacion": "Base de datos de clientes y leads, Reportes del CRM, Configuración y perfiles",
+      "accesos": "CRM (administrador)",
+      "sensibilidad": "critica",
+      "nota": "",
+      "nuevo": true
+    },
+    {
+      "nombre": "Administrador de CRM",
+      "area": "CRM",
+      "titulares": "",
+      "mision": "Crear, cambiar y revocar los usuarios del CRM y dar soporte de primer nivel.",
+      "funciones": "Altas de usuario del CRM al ingresar un agente, Bajas y bloqueos el mismo día de la baja, Restablecer claves, Asignar perfiles según el rol, Soporte de CRM",
+      "reporta_a": [
+        "Gerente de CRM"
+      ],
+      "informacion": "Listado de usuarios del CRM, Perfiles y permisos",
+      "accesos": "CRM (administrador de usuarios)",
+      "sensibilidad": "alta",
+      "nota": "",
+      "nuevo": true
+    },
+    {
+      "nombre": "Administrador de telefonía (Voiso)",
+      "area": "Telefonía",
+      "titulares": "",
+      "mision": "Administrar la telefonía (Voiso): usuarios, números, colas y grabaciones.",
+      "funciones": "Altas y bajas de usuarios de Voiso, Asignar extensiones y números, Configurar colas y campañas, Custodiar grabaciones y reportes de llamadas, Soporte de telefonía",
+      "reporta_a": [
+        "Director General"
+      ],
+      "informacion": "Listado de usuarios de Voiso, Grabaciones de llamadas, Reportes y analíticos de telefonía",
+      "accesos": "Voiso (administrador)",
+      "sensibilidad": "alta",
+      "nota": "A quién reporta está por confirmar.",
+      "nuevo": true
+    }
+  ],
+  "documentos": [
+    {
+      "codigo": "POL-IT-01",
+      "titulo": "Política de uso aceptable de equipos",
+      "tipo": "politica",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Gerente de Infraestructura",
+      "objetivo": "Que los equipos de la empresa se usen solo para el trabajo, se cuiden y no pongan en riesgo la información.",
+      "padre": null,
+      "contenido": "# Política de uso aceptable de equipos\n\n> Objetivo: que los equipos de la empresa se usen solo para el trabajo, se cuiden y no pongan en riesgo la información.\n\n## Alcance\n- Todo el personal (agentes, Team Leaders, Heads, IT, administración) y todo equipo entregado por la empresa: laptops, PCs, audífonos, mouse, monitores, cargadores, celulares y adaptadores.\n\n## Lineamientos\n- **Uso laboral**: el equipo es para las tareas del puesto. No se instalan juegos, programas pirata ni aplicaciones que IT no haya aprobado.\n- **Quién instala**: solo IT instala o desinstala software y cambia configuraciones (antivirus, VPN, dominio, máscara de usuario).\n- **Equipo asignado**: cada equipo está asignado a un agente por su código (AG-0000). No se presta ni se intercambia entre compañeros; los cambios los hace IT.\n- **Cuidado físico**: sin comida ni bebidas sobre el equipo; no se abre ni se repara por cuenta propia; daños, fallas o pérdidas se reportan al Team Leader el mismo día para abrir un ticket.\n- **Bloqueo de pantalla**: la sesión se bloquea al levantarse del puesto (Windows + L).\n- **Información**: no se copian datos de clientes a USB, correo personal, nubes personales ni teléfonos.\n- **Salida del edificio**: ningún equipo sale de la sede sin autorización del Administrador de Sede y registro en OfficeTech.\n- **Monitoreo**: los equipos pueden ser revisados por IT para soporte y seguridad.\n\n## Responsables\n- **Aprueba**: Gerente de Infraestructura\n- **Hace cumplir**: Team Leader y Head en el piso; Técnico IT de sede en las revisiones\n- **Registra**: Técnico IT de sede (asignaciones y tickets en OfficeTech)\n\n## Incumplimiento\n- Primera vez: advertencia registrada por el Head. Reincidencia o daño por mal uso: sanción según el reglamento interno y, si corresponde, descuento del costo de reparación (por confirmar con RR. HH.)."
+    },
+    {
+      "codigo": "POL-IT-02",
+      "titulo": "Política de cuentas y contraseñas",
+      "tipo": "politica",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Jefe de IT",
+      "objetivo": "Que cada acceso (correo, CRM, Voiso, CROCO) sea personal, tenga una clave fuerte y se gestione de forma segura.",
+      "padre": null,
+      "contenido": "# Política de cuentas y contraseñas\n\n> Objetivo: que cada acceso (correo, CRM, Voiso, CROCO) sea personal, tenga una clave fuerte y se gestione de forma segura.\n\n## Alcance\n- Cuentas de correo corporativo (Zoho / Google Workspace), CRM, telefonía Voiso, CROCO, OfficeTech y las cuentas admin de Zoho y Google.\n\n## Lineamientos\n- **Cuentas personales**: cada persona tiene su propia cuenta; no se comparten usuarios ni claves, ni siquiera con el Team Leader.\n- **Claves fuertes**: mínimo 12 caracteres con mayúsculas, minúsculas, números y símbolos. Las claves iniciales las genera OfficeTech (generador de Correos), sin caracteres ambiguos.\n- **Guardado**: las claves de buzones se guardan solo cifradas en OfficeTech; ver una clave queda registrado en el historial. Nunca en Excel, notas, fotos o chats.\n- **Entrega**: la clave inicial se entrega en persona o por mensaje privado al titular, nunca en un grupo. El titular la cambia en su primer ingreso cuando el sistema lo permita.\n- **Restablecer**: solo con la persona identificada (presencial o pedido de su Team Leader por el canal oficial) y queda como ticket \"Restablecer contraseña\".\n- **Bloqueo**: OfficeTech bloquea la cuenta tras 5 intentos fallidos; los demás sistemas se configuran igual cuando lo permitan.\n- **Cuentas admin**: las cuentas admin de Zoho y Google tienen MFA, un titular nombrado (Administrador Zoho de proyecto / dominios generales / dominios legales) y su clave en un gestor seguro. Su Client Secret se guarda cifrado y se rota al cambiar de titular.\n- **Bajas**: al dar de baja a un agente se suspenden correo, CRM, Voiso y CROCO el mismo día (ver Baja de agente).\n\n## Responsables\n- **Aprueba**: Gerente de Infraestructura\n- **Gestiona**: Gerente de Correos y Gestores de Correos (correo), Administrador de CRM (CRM), Administrador de telefonía (Voiso), Técnico IT de sede (CROCO y equipos)\n- **Hace cumplir**: Jefe de IT\n\n## Incumplimiento\n- Compartir una cuenta o una clave se trata como incidente de seguridad: se cambia la clave de inmediato y se informa al Responsable de Seguridad."
+    },
+    {
+      "codigo": "POL-IT-03",
+      "titulo": "Política de control de accesos",
+      "tipo": "politica",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Gerente de Infraestructura",
+      "objetivo": "Que cada persona tenga solo los accesos que su rol necesita, desde que entra hasta que se va, y que se revisen con regularidad.",
+      "padre": null,
+      "contenido": "# Política de control de accesos\n\n> Objetivo: que cada persona tenga solo los accesos que su rol necesita, desde que entra hasta que se va, y que se revisen con regularidad.\n\n## Alcance\n- Accesos a correo, CRM, Voiso, CROCO, OfficeTech, grupos de Telegram, red y edificios, para todo el personal propio y externo.\n\n## Lineamientos\n- **Mínimo privilegio**: los accesos salen del rol definido en la estructura funcional del SGSI; lo que no está en el rol no se da.\n- **Altas**: solo para candidatos marcados como *tomados* en el proceso de ingreso. Un candidato *no tomado* no recibe ningún acceso ni equipo. Los pedidos se generan desde OfficeTech y quedan registrados.\n- **Bajas**: el mismo día de la baja se revocan todos los accesos y se recuperan los equipos. Nada se reactiva sin un reingreso aprobado.\n- **Cambios**: un cambio de oficina, mesa, Team Leader o rol ajusta los accesos (grupo de Telegram de la sede, permisos del CRM, edificio en OfficeTech) en el mismo día.\n- **Permisos en OfficeTech**: los roles (admin, IT, observador) y los permisos de área (Gerente de correos, Gestor de correos) los asigna un admin desde Usuarios; cada cambio de permiso queda registrado. Los permisos de Correos solo los cambia el Gerente de Correos.\n- **IT de sede**: un IT con edificio asignado solo ve y gestiona su edificio.\n- **Revisión periódica**: cada mes el Jefe de IT y el Gerente de Correos revisan usuarios activos de OfficeTech, buzones activos sin persona, cuentas de CRM/Voiso sin agente activo y titulares de las cuentas admin. Lo que sobre se revoca.\n- **Cuentas genéricas**: no se crean cuentas compartidas; si un servicio lo exige, tiene un titular responsable.\n\n## Responsables\n- **Aprueba**: Gerente de Infraestructura\n- **Ejecuta**: Gestores de Correos, Administrador de CRM, Administrador de telefonía, Técnico IT de sede\n- **Revisa**: Jefe de IT, Gerente de Correos y Responsable de Seguridad\n\n## Incumplimiento\n- Un acceso activo de una persona dada de baja es un incidente de seguridad y se corrige el mismo día."
+    },
+    {
+      "codigo": "POL-IT-04",
+      "titulo": "Política de gestión de activos",
+      "tipo": "politica",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Jefe de IT",
+      "objetivo": "Que cada equipo esté identificado con un ID estándar, asignado a un agente y con su historia registrada.",
+      "padre": null,
+      "contenido": "# Política de gestión de activos\n\n> Objetivo: que cada equipo esté identificado con un ID estándar, asignado a un agente y con su historia registrada.\n\n## Alcance\n- Todo equipo de cómputo y accesorio de la empresa en todas las sedes y en bodega.\n\n## Lineamientos\n- **ID estándar**: cada equipo lleva un ID con el formato SIGLA-TIPO-NNNN (ej. JAP-LAP-0012). SIGLA = 3 letras del edificio, TIPO = tipo de dispositivo (LAP, PC, AIO, MIN, SRV, TAB, OTR), NNNN = correlativo por edificio y tipo.\n- **Lo asigna el sistema**: OfficeTech asigna el ID al crear el equipo, al cambiar su tipo o al trasladarlo de edificio. El ID anterior queda guardado y se puede seguir buscando. Nadie inventa IDs a mano.\n- **Etiqueta**: el ID va pegado en el equipo y coincide con OfficeTech.\n- **Asignación al agente**: cada equipo en uso está asignado a una persona por su código de agente (AG-0000), no por un nombre escrito a mano. Los accesorios (audífonos, mouse, cargador, monitor, adaptador) se marcan en el equipo.\n- **Movimientos**: entregas, cambios, traslados y recuperaciones se hacen con un ticket o desde la ficha del equipo; quedan en el historial.\n- **Bodega**: lo que no está asignado queda en BODEGA con su estado.\n- **Bajas**: un equipo dañado sin reparación pasa a Bajas con motivo; no se borra.\n- **Alertas**: equipos con responsable sin enlazar a una persona aparecen como alerta y se corrigen (ver Corrección de datos por alertas).\n- **Inventario físico**: cada trimestre el Técnico IT de sede contrasta lo físico con OfficeTech.\n\n## Responsables\n- **Aprueba**: Gerente de Infraestructura\n- **Mantiene**: Técnico IT de sede\n- **Supervisa**: Jefe de IT\n\n## Incumplimiento\n- Un equipo sin ID, sin asignar o con datos que no coinciden se corrige en la semana; pérdidas se reportan como incidente."
+    },
+    {
+      "codigo": "POL-IT-05",
+      "titulo": "Política de protección de datos personales de los agentes",
+      "tipo": "politica",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "DPO",
+      "objetivo": "Proteger los datos personales de agentes y candidatos (cédula, foto del documento): quién accede, cómo se guardan y cuánto tiempo.",
+      "padre": null,
+      "contenido": "# Política de protección de datos personales de los agentes\n\n> Objetivo: proteger los datos personales de agentes y candidatos (cédula, foto del documento): quién accede, cómo se guardan y cuánto tiempo.\n\n## Alcance\n- Datos de candidatos (tomados y no tomados) y de agentes activos o dados de baja: nombre, número de cédula, foto del documento, teléfono, nombre interno y código de agente.\n\n## Lineamientos\n- **Solo lo necesario**: se pide únicamente lo que hace falta para identificar a la persona y cumplir obligaciones legales.\n- **Quién accede a la cédula**: Head que registra el ingreso, Administrador de Sede, Gerente de Operaciones y DPO. IT, Gestores de Correos y Team Leaders ven el nombre y el código de agente, no el documento.\n- **Quién accede a la foto del documento**: solo quien verifica la identidad en el ingreso y el DPO. Cada vista queda registrada.\n- **Cifrado**: la foto del documento y el número de cédula se guardan cifrados en el servidor (igual que las claves de correo) y viajan solo por HTTPS. No se guardan en teléfonos personales, carpetas compartidas, Telegram ni WhatsApp.\n- **Candidatos no tomados**: queda el registro con nombre, cédula, fecha y motivo para que el sistema avise si vuelve a postular. La foto del documento se elimina a los 30 días (plazo por confirmar con el DPO).\n- **Agentes dados de baja**: los datos se conservan el plazo legal que fije el DPO (referencia: 5 años desde la baja, por confirmar) y después se eliminan o anonimizan.\n- **Derechos**: la persona puede pedir ver, corregir o eliminar sus datos; lo atiende el DPO.\n- **Filtraciones**: una exposición de datos personales se maneja como incidente de seguridad y se informa al DPO de inmediato.\n\n## Responsables\n- **Aprueba**: Director General a propuesta del DPO\n- **Hace cumplir**: DPO y Responsable de Seguridad\n- **Opera**: Head y Administrador de Sede en el ingreso\n\n## Incumplimiento\n- Compartir una foto de documento o una cédula fuera de los canales autorizados es falta grave."
+    },
+    {
+      "codigo": "POL-IT-06",
+      "titulo": "Política de mensajería y Telegram",
+      "tipo": "politica",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Responsable de Seguridad (CISO)",
+      "objetivo": "Usar Telegram y la mensajería interna de forma ordenada y segura para pedidos y avisos, sin exponer claves ni datos personales.",
+      "padre": null,
+      "contenido": "# Política de mensajería y Telegram\n\n> Objetivo: usar Telegram y la mensajería interna de forma ordenada y segura para pedidos y avisos, sin exponer claves ni datos personales.\n\n## Alcance\n- Grupos de Telegram de cada sede y proyecto, bots de OfficeTech, mensajería interna, Slack y WhatsApp de trabajo.\n\n## Lineamientos\n- **Canales oficiales**: los pedidos de credenciales, equipos e incidencias se hacen por los grupos oficiales o los generan los bots de OfficeTech. Lo pedido por otros canales no se atiende.\n- **Grupos**: cada grupo tiene un dueño (Head o IT de la sede). Solo entra personal activo; en una baja se saca a la persona el mismo día.\n- **Nada sensible en grupos**: no se publican claves, fotos de documentos, cédulas, bases de clientes ni capturas del CRM.\n- **Claves**: si una clave debe enviarse por mensaje, va en privado al titular y se borra el mensaje después de usarla.\n- **Bots de OfficeTech**: los avisos automáticos (pedidos de ingreso, alertas) solo muestran nombre, código de agente y lo pedido.\n- **Cuentas**: Telegram con verificación en dos pasos para Heads, Team Leaders, IT y gestores.\n- **Dispositivo perdido**: se cierra la sesión de Telegram desde otro dispositivo y se avisa a IT.\n\n## Responsables\n- **Aprueba**: Gerente de Infraestructura\n- **Hace cumplir**: Responsable de Seguridad; dueños de cada grupo\n\n## Incumplimiento\n- Publicar información sensible en un grupo es incidente de seguridad: se borra el mensaje, se cambian las claves expuestas y se registra."
+    },
+    {
+      "codigo": "POL-IT-07",
+      "titulo": "Política de respaldos",
+      "tipo": "politica",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Gerente de Infraestructura",
+      "objetivo": "Poder recuperar la información de la empresa (OfficeTech, configuraciones y documentos) ante fallas, errores o ataques.",
+      "padre": null,
+      "contenido": "# Política de respaldos\n\n> Objetivo: poder recuperar la información de la empresa (OfficeTech, configuraciones y documentos) ante fallas, errores o ataques.\n\n## Alcance\n- Base de datos de OfficeTech, llaves de cifrado del servidor (.env), configuraciones de red y servidores de dominio, y documentos del SGSI.\n\n## Lineamientos\n- **Frecuencia**: la base de datos de OfficeTech se respalda cada día; configuraciones de red y servidores, cada semana y antes de cada cambio.\n- **Regla 3-2-1**: tres copias, en dos medios distintos, una fuera de la sede o en la nube.\n- **Cifrado**: los respaldos se guardan cifrados. Las llaves (JWT_SECRET, CORREOS_CLAVE_KEY) se guardan aparte de los respaldos, en un gestor seguro: sin ellas las claves guardadas no se pueden leer.\n- **Retención**: diarios 14 días, semanales 8 semanas, mensuales 12 meses (por confirmar).\n- **Pruebas**: cada trimestre se restaura un respaldo en una base de prueba y se deja constancia.\n- **Acceso**: solo el Gerente de Infraestructura y el Desarrollador o administrador de OfficeTech acceden a los respaldos.\n- **Equipos de agentes**: no guardan información de trabajo local; lo que se pierda en una laptop no debe afectar la operación.\n\n## Responsables\n- **Aprueba**: Director General\n- **Ejecuta**: Desarrollador o administrador de OfficeTech\n- **Supervisa**: Gerente de Infraestructura\n\n## Incumplimiento\n- Un respaldo fallido se corrige el mismo día; dos fallas seguidas se escalan al Gerente de Infraestructura."
+    },
+    {
+      "codigo": "PRO-01",
+      "titulo": "Ingreso de nuevos agentes (v2: tomado / no tomado)",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "2.0",
+      "responsable": "Head",
+      "objetivo": "Desde la aprobación de identificación hasta que el agente queda listo, con la decisión tomado / no tomado y lo que pasa en cada caso.",
+      "padre": "POL-IT-03",
+      "contenido": "# Proceso: Ingreso de nuevos agentes (v2)\n\n> Versión 2.0 de PRO-01: agrega la decisión tomado / no tomado, el aviso de re-postulación y los pedidos automáticos. La versión 1.0 queda como estaba hasta que se apruebe esta.\n\n## 1. Inicio - Aprobación de identificación\n- **Qué pasa**: se envía el certificado de identificación con el estado de aprobado.\n\n## 2. Recepción y registro del candidato\n- **Responsable**: el Head verifica la identidad contra la lista de aprobados.\n- **Registro**: se registra al candidato en OfficeTech con nombre, cédula y foto del documento (ver Política de protección de datos personales).\n- **Aviso del sistema**: si esa cédula ya tiene un registro (candidato no tomado o agente dado de baja), OfficeTech lo avisa con la fecha y el motivo. Si fue una baja, se sigue el proceso de Reingreso de agente.\n\n## 3. Entrevista\n- **Qué pasa**: entrevista grupal o individual, según la cantidad de personal.\n\n## 4. Decisión: ¿Se toma al candidato?\n- **Camino \"No\" (no tomado)**: el Head marca *no tomado* y escribe el motivo. Queda el registro para el aviso si vuelve a postular; no se crean accesos ni se piden equipos, y la foto del documento se elimina en el plazo de la política de datos. Cierre del proceso como *Candidato no tomado*.\n- **Camino \"Sí\" (tomado)**: el Head marca *tomado* y pasa al paso 5.\n\n## 5. Código de agente y nombre interno\n- **Código**: OfficeTech asigna el código único del agente (AG-0000), que lo identifica en equipos, correos y tickets.\n- **Nombre interno**: se asigna el nombre que usará dentro de las instalaciones.\n\n## 6. Asignación de Team Leader y mesa\n- **Qué pasa**: se asigna un Team Leader (TL) y una mesa en el piso; queda en OfficeTech.\n\n## 7. Pedidos automáticos de credenciales\n- **Canal**: al marcar *tomado*, OfficeTech envía los pedidos por Telegram al grupo del proyecto (ej. grupo L de ScreenerMarket).\n- **Qué se pide**: correo corporativo (Alta de correo), usuario de CRM, CROCO y Voiso.\n- **Registro**: cada pedido queda abierto en OfficeTech hasta que el responsable lo marca entregado.\n\n## 8. Pedido automático de equipos a IT\n- **Canal**: el mismo aviso llega al IT de la sede.\n- **Qué pasa**: IT prepara y asigna los equipos al código del agente (ver Entrega y recuperación de equipos).\n\n## 9. Checklist de ingreso\n- **Identidad**: verificada y registrada.\n- **Código y ubicación**: código AG, TL y mesa asignados.\n- **Accesos**: correo entregado con clave, CRM, CROCO y Voiso funcionando.\n- **Equipos**: laptop y accesorios entregados con su ID de activo.\n- **Políticas**: el agente conoce las políticas de uso aceptable de equipos y de cuentas y contraseñas.\n- **Capacitación**: prueba de equipos y capacitación de KRIPS; usuario para colocar la máscara.\n\n## 10. Decisión: ¿El checklist está completo?\n- **Camino \"No\"**: se reclama lo que falta al responsable y vuelve al paso 7.\n- **Camino \"Sí\"**: pasa al paso 11.\n\n## 11. Fin del proceso\n- **Tomado**: el agente queda identificado, con código, TL, credenciales y equipos funcionando, listo para iniciar sus actividades.\n- **No tomado**: queda solo el registro con el motivo, sin accesos ni equipos."
+    },
+    {
+      "codigo": "PRO-03",
+      "titulo": "Baja de agente",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Jefe de IT",
+      "objetivo": "Que al salir un agente se revoquen todos sus accesos y se recuperen sus equipos el mismo día.",
+      "padre": "POL-IT-03",
+      "contenido": "# Proceso: Baja de agente\n\n> Desde que se decide la salida de un agente hasta que no le queda ningún acceso ni equipo de la empresa.\n\n## 1. Inicio - Aviso de baja\n- **Quién avisa**: el Head o el Team Leader, por el canal oficial.\n- **Qué informa**: agente (código AG), fecha efectiva y motivo (renuncia, desvinculación, abandono).\n\n## 2. Registro de la baja en OfficeTech\n- **Qué pasa**: se marca la baja con fecha y motivo. El registro de la persona no se borra.\n\n## 3. Revocación de accesos (mismo día)\n- **Correo**: el Gestor de Correos suspende el buzón en Zoho desde OfficeTech (estado *Suspendido* o *Dado de baja*) y cambia la clave.\n- **CRM**: el Administrador de CRM bloquea el usuario.\n- **Voiso**: el Administrador de telefonía desactiva el usuario y su extensión.\n- **CROCO**: el Técnico IT de sede revoca el acceso.\n- **Mensajería**: se saca a la persona de los grupos de Telegram y WhatsApp de trabajo.\n\n## 4. Recuperación de equipos\n- **Qué pasa**: el Técnico IT de sede recibe la laptop y los accesorios y los contrasta con lo asignado al código del agente.\n\n## 5. Decisión: ¿Se recuperó todo en buen estado?\n- **Camino \"No\"**: pasa al paso 6.\n- **Camino \"Sí\"**: pasa al paso 7.\n\n## 6. Registro de faltantes o daños\n- **Qué pasa**: se registra un ticket con lo que falta o está dañado y se avisa al Head y al Administrador de Sede.\n\n## 7. Liberación de equipos\n- **Qué pasa**: los equipos quedan desasignados, en BODEGA o disponibles según su estado (o en Bajas si no tienen reparación).\n\n## 8. Verificación final\n- **Revisión**: en OfficeTech no quedan buzones activos, equipos asignados ni pedidos abiertos de la persona.\n- **Datos personales**: se conservan según la Política de protección de datos personales.\n\n## 9. Fin del proceso - Baja completa\n- **Resultado**: la persona no tiene accesos ni equipos de la empresa."
+    },
+    {
+      "codigo": "PRO-04",
+      "titulo": "Cambio de oficina, mesa o Team Leader",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Head",
+      "objetivo": "Que un agente que cambia de edificio, mesa o Team Leader quede bien ubicado en OfficeTech, con sus equipos y accesos ajustados.",
+      "padre": "POL-IT-03",
+      "contenido": "# Proceso: Cambio de oficina, mesa o Team Leader\n\n> Para mover a un agente sin perder la trazabilidad de sus equipos y accesos.\n\n## 1. Inicio - Pedido de cambio\n- **Quién lo pide**: el Head, indicando agente (código AG), destino (edificio, piso, mesa, TL) y fecha.\n\n## 2. Decisión: ¿Cambia de edificio?\n- **Camino \"Sí\"**: pasa al paso 3.\n- **Camino \"No\" (solo mesa o TL)**: pasa al paso 5.\n\n## 3. Traslado de equipos\n- **Qué pasa**: el IT de origen entrega los equipos al IT de destino y se trasladan en OfficeTech.\n- **ID de activo**: OfficeTech asigna el nuevo ID con la sigla del edificio de destino; el ID anterior queda guardado.\n\n## 4. Ajuste de accesos de sede\n- **Qué pasa**: se cambia al agente de grupo de Telegram de la sede y se avisa al IT de destino; si cambia de proyecto, se revisan dominio de correo y perfil del CRM.\n\n## 5. Actualización de mesa y Team Leader\n- **Qué pasa**: se actualizan mesa, piso y TL del agente en OfficeTech.\n- **Correos**: el edificio y piso de la persona se alinean solos con sus equipos.\n\n## 6. Verificación\n- **Qué pasa**: no quedan alertas del agente (persona sin edificio, equipo sin persona) y el TL nuevo confirma que el agente está operativo.\n\n## 7. Fin del proceso\n- **Resultado**: el agente queda ubicado, con equipos y accesos que corresponden a su nuevo lugar."
+    },
+    {
+      "codigo": "PRO-05",
+      "titulo": "Reingreso de agente",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Head",
+      "objetivo": "Que quien vuelve a postular se evalúe con su historial y, si se acepta, reingrese con el mismo código y accesos nuevos.",
+      "padre": "POL-IT-03",
+      "contenido": "# Proceso: Reingreso de agente\n\n> Cuando una persona que ya estuvo (o que no fue tomada) vuelve a postular.\n\n## 1. Inicio - El sistema avisa que ya hay un registro\n- **Qué pasa**: al registrar la cédula en el ingreso, OfficeTech muestra el registro anterior.\n\n## 2. Revisión del registro anterior\n- **Qué revisar**: motivo de la baja o de no ser tomado, equipos que quedaron pendientes y observaciones.\n\n## 3. Decisión: ¿Se acepta el reingreso?\n- **Camino \"No\"**: se registra el motivo en el mismo registro; no se crean accesos ni equipos. Cierre del proceso como *Reingreso no aceptado*.\n- **Camino \"Sí\"**: pasa al paso 4.\n\n## 4. Reactivación del registro\n- **Qué pasa**: se reactiva la misma persona con su mismo código AG; no se crea una persona nueva (así no hay duplicados).\n\n## 5. Accesos nuevos\n- **Correo**: se reactiva su buzón si sigue existiendo, siempre con clave nueva; si no, se pide uno nuevo (Alta de correo).\n- **CRM, CROCO y Voiso**: usuarios nuevos o reactivados con clave nueva. Nunca se reutilizan claves anteriores.\n\n## 6. Equipos\n- **Qué pasa**: IT asigna los equipos al código del agente (Entrega y recuperación de equipos).\n\n## 7. Checklist de ingreso\n- **Qué pasa**: se completa el mismo checklist del Ingreso de nuevos agentes.\n\n## 8. Fin del proceso\n- **Aceptado**: el agente vuelve con su historial, accesos nuevos y equipos asignados.\n- **No aceptado**: queda el motivo en su registro, sin accesos ni equipos."
+    },
+    {
+      "codigo": "PRO-IT-01",
+      "titulo": "Alta de correo",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Gestor de Correos",
+      "objetivo": "Del pedido de correo a la entrega de la clave al titular, con cada paso registrado.",
+      "padre": "POL-IT-02",
+      "contenido": "# Proceso: Alta de correo\n\n> Desde que se pide un correo hasta que la persona entra a su buzón.\n\n## 1. Inicio - Pedido de correo\n- **Origen**: automático al marcar *tomado* en el ingreso, o manual con \"Nuevo pedido\" en Correos.\n- **Estado**: el correo queda *Pendiente*.\n\n## 2. Validación del pedido\n- **Responsable**: Gestor de Correos (o el IT de la sede para su edificio).\n- **Qué se revisa**: la persona está en un edificio real, su jerarquía, y que el dominio corresponda a su proyecto y a la regla de proveedor.\n\n## 3. Decisión: ¿El pedido tiene los datos y cumple la regla?\n- **Camino \"No\"**: se corrige con el solicitante y vuelve al paso 2.\n- **Camino \"Sí\"**: pasa al paso 4.\n\n## 4. Creación del buzón\n- **Qué pasa**: se crea en Zoho desde OfficeTech (\"Crear en Zoho\"), con la cuenta admin del dominio. El estado pasa a *Solicitado* y luego a *Creado*.\n- **Sin cuenta admin**: si el dominio no tiene su cuenta admin, se avisa al Gerente de Correos (Gestión de cuentas admin de Zoho).\n\n## 5. Clave inicial\n- **Qué pasa**: la clave la genera OfficeTech y queda guardada cifrada. Nunca se escribe en otro lado.\n\n## 6. Entrega de la clave\n- **Cómo**: en persona o por mensaje privado al titular, nunca en un grupo. Ver la clave queda registrado en el historial.\n- **Primer ingreso**: la persona cambia la clave si el sistema lo permite.\n\n## 7. Verificación del primer acceso\n- **Qué pasa**: cuando la persona entra, el correo pasa a *Activo*.\n\n## 8. Fin del proceso\n- **Resultado**: buzón activo, con clave guardada y entregada."
+    },
+    {
+      "codigo": "PRO-IT-02",
+      "titulo": "Entrega y recuperación de equipos",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Técnico IT de sede",
+      "objetivo": "Que cada equipo que se entrega o se recupera quede asignado (o liberado) en OfficeTech con su ID estándar.",
+      "padre": "POL-IT-04",
+      "contenido": "# Proceso: Entrega y recuperación de equipos\n\n> Para ingresos, reemplazos, cambios y bajas.\n\n## 1. Inicio - Pedido de equipo\n- **Origen**: pedido automático del ingreso, ticket de reemplazo, cambio de oficina o baja.\n\n## 2. Decisión: ¿Es una entrega o una recuperación?\n- **Camino \"Entrega\"**: pasa al paso 3.\n- **Camino \"Recuperación\"**: pasa al paso 6.\n\n## 3. Preparación del equipo\n- **Qué pasa**: se elige un equipo disponible con su ID SIGLA-TIPO-NNNN, se revisa su estado y se instalan los aplicativos (procedimiento de despliegue).\n\n## 4. Asignación al agente\n- **Qué pasa**: en OfficeTech el equipo se asigna al código del agente (AG-0000) y se marcan los accesorios entregados.\n\n## 5. Decisión: ¿El agente recibió todo y funciona?\n- **Camino \"Sí\"**: se registra el ticket de entrega y cierre del proceso como *Equipo entregado*.\n- **Camino \"No\"**: se corrige lo que falla y vuelve al paso 3.\n\n## 6. Recepción del equipo\n- **Qué pasa**: se reciben laptop y accesorios y se contrastan con lo asignado al agente; se revisa el estado.\n\n## 7. Liberación y registro\n- **Qué pasa**: el equipo queda desasignado, en BODEGA o disponible; si no tiene reparación pasa a Bajas con motivo. Faltantes y daños quedan en un ticket.\n\n## 8. Fin del proceso\n- **Resultado**: OfficeTech refleja dónde está cada equipo y a quién está asignado."
+    },
+    {
+      "codigo": "PRO-IT-03",
+      "titulo": "Atención de tickets",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Técnico IT de sede",
+      "objetivo": "Atender cada incidencia o pedido de IT con un ticket estandarizado, desde el reporte hasta el cierre.",
+      "padre": "POL-IT-01",
+      "contenido": "# Proceso: Atención de tickets\n\n> Cómo se atiende cualquier pedido o incidencia de IT en la sede.\n\n## 1. Inicio - Reporte\n- **Quién reporta**: el Team Leader (o el agente a través de él) por el canal oficial.\n\n## 2. Registro del ticket\n- **Qué pasa**: el IT registra el ticket en OfficeTech eligiendo la acción del catálogo, el agente (código AG) y el equipo.\n\n## 3. Atención según el procedimiento\n- **Qué pasa**: si la acción tiene procedimiento enlazado, sus pasos se marcan como checklist (audio, conectividad, despliegue, entrega…).\n\n## 4. Decisión: ¿Se resolvió en la sede?\n- **Camino \"Sí\"**: pasa al paso 6.\n- **Camino \"No\"**: pasa al paso 5.\n\n## 5. Escalamiento\n- **A quién**: Jefe de IT, proveedor (internet, garantía) o Gerente de Infraestructura. Un incidente de seguridad sigue el procedimiento de incidentes de seguridad.\n\n## 6. Cierre del ticket\n- **Qué se registra**: resultado y nota. Si fue una entrega o cambio de accesorio, el equipo se actualiza solo.\n\n## 7. Fin del proceso\n- **Resultado**: incidencia resuelta o escalada, con su registro."
+    },
+    {
+      "codigo": "PRO-IT-04",
+      "titulo": "Corrección de datos por alertas",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Técnico IT de sede",
+      "objetivo": "Que las alertas de consistencia (inventario, personas, correos y cuentas admin) se corrijan por quien corresponde.",
+      "padre": "POL-IT-04",
+      "contenido": "# Proceso: Corrección de datos por alertas\n\n> Las alertas aparecen en Hoy, Agentes y Edificios, y se corrigen en Correos → Revisor.\n\n## 1. Inicio - Aparece una alerta\n- **Ejemplos**: equipo con responsable sin enlazar a una persona, persona sin edificio, correo sin persona, buzón sin clave, posibles duplicados, dominios sin cuenta admin o estructura de cuentas admin incompleta.\n\n## 2. Revisión en el Revisor\n- **Quién**: el IT de la sede ve lo de su edificio; los Gestores de Correos ven todos los edificios; el Gerente de Correos ve además dominios y cuentas admin.\n\n## 3. Decisión: ¿Está dentro de su alcance?\n- **Camino \"No\" (otro edificio, dominios o cuentas admin)**: pasa al paso 4.\n- **Camino \"Sí\"**: pasa al paso 5.\n\n## 4. Escalamiento\n- **Qué pasa**: se avisa al Gestor de Correos (personas y buzones de otros edificios) o al Gerente de Correos (dominios, cuentas admin, duplicados que haya que unir o borrar).\n\n## 5. Corrección\n- **Opciones**: enlazar el responsable con su persona, crear la persona, marcar \"no es una persona\" con motivo, ubicarla en su edificio, guardar la clave o clasificar el dominio y su cuenta admin.\n\n## 6. Verificación\n- **Qué pasa**: la alerta desaparece y el cambio queda en el historial.\n\n## 7. Fin del proceso\n- **Resultado**: los datos de inventario, personas y correos coinciden."
+    },
+    {
+      "codigo": "PRO-IT-05",
+      "titulo": "Gestión de cuentas admin de Zoho",
+      "tipo": "proceso",
+      "estado": "revision",
+      "version": "1.0",
+      "responsable": "Gerente de Correos",
+      "objetivo": "Mantener la estructura de cuentas admin: una por proyecto, una para los dominios generales y una por cada dominio real legal.",
+      "padre": "POL-IT-02",
+      "contenido": "# Proceso: Gestión de cuentas admin de Zoho\n\n> Regla: un admin de Zoho por proyecto, uno para los dominios generales y uno por cada dominio real legal.\n\n## 1. Inicio - Necesidad\n- **Disparadores**: proyecto nuevo, dominio nuevo, cambio de titular o aviso del Revisor (\"Estructura de cuentas admin\").\n\n## 2. Clasificación del dominio\n- **Dónde**: Correos → Ajustes → Edificios y dominios.\n- **Clases**: de proyecto, general o legal (dominio real de una razón social).\n\n## 3. Decisión: ¿Ya existe la cuenta admin que le corresponde?\n- **Camino \"Sí\"**: pasa al paso 5.\n- **Camino \"No\"**: pasa al paso 4.\n\n## 4. Alta de la cuenta admin\n- **Dónde**: Correos → Ajustes → Cuentas admin.\n- **Datos**: tipo (proyecto / general / legal), proyecto o dominio al que corresponde, correo admin, Client ID y Client Secret (se guarda cifrado).\n- **Seguridad**: MFA activado, titular nombrado (Administrador Zoho de proyecto, de dominios generales o de dominios legales) y clave en un gestor seguro.\n\n## 5. Vincular dominios y conectar\n- **Qué pasa**: se agregan los dominios a la cuenta, se conecta la API, se prueba la conexión y se sincronizan los buzones.\n\n## 6. Revisión mensual\n- **Qué se revisa**: el Revisor sin avisos de estructura (proyecto sin admin, admins de más, dominio legal o general sin su admin), titulares vigentes y rotación del Client Secret si cambió el titular.\n\n## 7. Fin del proceso\n- **Resultado**: cada dominio está en la cuenta admin que le corresponde según la regla."
+    }
+  ]
+}

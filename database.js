@@ -4,6 +4,7 @@ require('dotenv').config();
 const seedSeguridad = require('./seed_seguridad_v2.json');
 const seedSgsiRoles = require('./seed_sgsi_roles.json');
 const seedSgsiDocs = require('./seed_sgsi_documentos.json');
+const seedSgsiAreas = require('./seed_sgsi_areas.json');
 
 const pool = new Pool({
   host:     process.env.DB_HOST     || 'localhost',
@@ -168,6 +169,23 @@ async function initSchema() {
   // distribuido contra una sola cuenta).
   await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_fallidos INTEGER NOT NULL DEFAULT 0`);
   await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_hasta TIMESTAMPTZ`);
+
+  // Permisos de área (ver PERMISOS_AREA en auth.js): 'gerente_correos',
+  // 'gestor_correos'… Los asigna un admin desde Usuarios y cada cambio queda
+  // en usuarios_permisos_historial.
+  await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permisos TEXT[] NOT NULL DEFAULT '{}'`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS usuarios_permisos_historial (
+      id             SERIAL PRIMARY KEY,
+      usuario_id     INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+      usuario_nombre TEXT NOT NULL DEFAULT '',
+      permiso        TEXT NOT NULL,
+      accion         TEXT NOT NULL CHECK (accion IN ('otorgado','quitado')),
+      por_id         INTEGER,
+      por_nombre     TEXT NOT NULL DEFAULT '',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
 
   await pool.query(`
     CREATE OR REPLACE FUNCTION fn_set_updated_at()
@@ -605,6 +623,19 @@ async function initSchema() {
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_equipos_oficina_piso_area_proyecto ON correo_equipos (oficina_id, piso, area, proyecto)`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_oficinas_edificio_unico ON correo_oficinas (edificio_id) WHERE edificio_id IS NOT NULL`);
 
+  // Estructura de cuentas admin: una por proyecto, una para los dominios
+  // generales y una por cada dominio real legal. La cuenta dice qué tipo es y
+  // a qué proyecto o dominio corresponde; el dominio dice de qué clase es.
+  // Vacío = sin clasificar (el Revisor lo avisa).
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas DROP CONSTRAINT IF EXISTS correo_zoho_cuentas_tipo_check`);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD CONSTRAINT correo_zoho_cuentas_tipo_check CHECK (tipo IN ('','proyecto','general','legal'))`);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD COLUMN IF NOT EXISTS proyecto TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_zoho_cuentas ADD COLUMN IF NOT EXISTS dominio_id INTEGER REFERENCES correo_servicios(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE correo_servicios ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_servicios DROP CONSTRAINT IF EXISTS correo_servicios_tipo_check`);
+  await pool.query(`ALTER TABLE correo_servicios ADD CONSTRAINT correo_servicios_tipo_check CHECK (tipo IN ('','proyecto','general','legal'))`);
+
   // Módulo de Seguridad: riesgos, controles, activos, plan de acción y
   // procedimientos, gestionables desde la app (antes solo vivían como
   // .md/.yaml en el repo de documentación).
@@ -869,6 +900,10 @@ async function initSchema() {
       updated_at   TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  // Área de cada rol (Dirección, Operaciones, Correos, CRM, Telefonía,
+  // Infraestructura / IT, Seguridad) y quiénes lo ocupan hoy (nombres, coma).
+  await pool.query(`ALTER TABLE sgsi_roles ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE sgsi_roles ADD COLUMN IF NOT EXISTS titulares TEXT NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'procedimiento'`);
   await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS codigo TEXT NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE seguridad_procedimientos ADD COLUMN IF NOT EXISTS estado TEXT NOT NULL DEFAULT 'aprobado'`);
@@ -908,6 +943,67 @@ async function initSchema() {
       [d.titulo, d.contenido, d.tipo, d.codigo, d.estado, d.version, d.objetivo, rol[0]?.id ?? null]
     );
     console.log(`SGSI: documento "${d.titulo}" agregado.`);
+  }
+
+  // Áreas, roles nuevos y políticas/procesos de seed_sgsi_areas.json. Cada
+  // bloque se aplica una sola vez (queda anotado en migraciones_datos), así
+  // que lo que el usuario edite o borre después no vuelve a aparecer.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS migraciones_datos (
+      clave       TEXT PRIMARY KEY,
+      aplicada_en TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  const aplicarUnaVez = async (clave, fn) => {
+    const { rowCount } = await pool.query('SELECT 1 FROM migraciones_datos WHERE clave = $1', [clave]);
+    if (rowCount) return;
+    await fn();
+    await pool.query('INSERT INTO migraciones_datos (clave) VALUES ($1) ON CONFLICT DO NOTHING', [clave]);
+  };
+  await aplicarUnaVez('sgsi_areas_v1', async () => {
+    // Área de los roles que ya existían: solo si todavía no tienen una
+    for (const [nombre, area] of Object.entries(seedSgsiAreas.areasRolesExistentes)) {
+      await pool.query(`UPDATE sgsi_roles SET area = $2 WHERE nombre = $1 AND area = ''`, [nombre, area]);
+    }
+    // Roles nuevos: solo los que no existen por nombre
+    for (const r of seedSgsiAreas.roles) {
+      await pool.query(
+        `INSERT INTO sgsi_roles (nombre, area, titulares, mision, funciones, informacion, accesos, sensibilidad, nota, nuevo, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, (SELECT COALESCE(MAX(orden),0)+1 FROM sgsi_roles))
+         ON CONFLICT (nombre) DO NOTHING`,
+        [r.nombre, r.area, r.titulares, r.mision, r.funciones, r.informacion, r.accesos, r.sensibilidad, r.nota, r.nuevo]);
+    }
+    const { rows: todos } = await pool.query('SELECT id, nombre, reporta_a FROM sgsi_roles');
+    const idDe = new Map(todos.map(r => [r.nombre, r.id]));
+    // A quién reportan los roles nuevos (solo si siguen sin superior)
+    for (const r of seedSgsiAreas.roles) {
+      const sup = r.reporta_a.map(n => idDe.get(n)).filter(Boolean);
+      if (sup.length) await pool.query(`UPDATE sgsi_roles SET reporta_a = $2 WHERE nombre = $1 AND reporta_a = '{}'`, [r.nombre, sup]);
+    }
+    // Roles existentes que pasan a reportar a uno nuevo (ej. Jefe de IT →
+    // Gerente de Infraestructura): solo si hoy no reportan a nadie
+    for (const [nombre, superiores] of Object.entries(seedSgsiAreas.reportaExistentes)) {
+      const sup = superiores.map(n => idDe.get(n)).filter(Boolean);
+      if (sup.length) await pool.query(`UPDATE sgsi_roles SET reporta_a = $2 WHERE nombre = $1 AND reporta_a = '{}'`, [nombre, sup]);
+    }
+    console.log('SGSI: áreas y roles nuevos agregados.');
+  });
+  // Políticas y procesos: cada documento una sola vez, y solo si no hay otro
+  // con el mismo título. "Depende de" se resuelve por código (POL-IT-03…).
+  for (const d of seedSgsiAreas.documentos) {
+    await aplicarUnaVez(`sgsi_doc:${d.codigo}:${d.version}`, async () => {
+      const { rowCount } = await pool.query('SELECT 1 FROM seguridad_procedimientos WHERE lower(titulo) = lower($1)', [d.titulo]);
+      if (rowCount) return;
+      const { rows: rol } = await pool.query('SELECT id FROM sgsi_roles WHERE nombre = $1', [d.responsable]);
+      const { rows: padre } = d.padre
+        ? await pool.query('SELECT id FROM seguridad_procedimientos WHERE codigo = $1 ORDER BY id LIMIT 1', [d.padre])
+        : { rows: [] };
+      await pool.query(
+        `INSERT INTO seguridad_procedimientos (titulo, contenido, tipo, codigo, estado, version, objetivo, responsable_rol_id, padre_id, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, (SELECT COALESCE(MAX(orden),0)+1 FROM seguridad_procedimientos))`,
+        [d.titulo, d.contenido, d.tipo, d.codigo, d.estado, d.version, d.objetivo, rol[0]?.id ?? null, padre[0]?.id ?? null]);
+      console.log(`SGSI: documento "${d.titulo}" agregado.`);
+    });
   }
 
   // Crear admin por defecto si no hay usuarios

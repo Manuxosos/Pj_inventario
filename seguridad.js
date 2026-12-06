@@ -402,14 +402,18 @@ module.exports = function seguridadRouter({ pool, error500 }) {
 
   // ── SGSI: estructura funcional (roles) ───────────────────────────────────
   const SENSIB = ['', 'critica', 'alta', 'media', 'baja'];
+  // Áreas de la empresa a las que pertenece cada rol ('' = sin área)
+  const AREAS = ['', 'Dirección', 'Operaciones', 'Correos', 'CRM', 'Telefonía', 'Infraestructura / IT', 'Seguridad'];
   const datosRol = (b) => {
     const nombre = String(b.nombre || '').trim();
     if (!nombre) return { error: 'El nombre del rol es obligatorio' };
     if (!SENSIB.includes(b.sensibilidad || '')) return { error: 'Sensibilidad inválida' };
+    if (!AREAS.includes(b.area || '')) return { error: 'Área inválida' };
     const reporta = Array.isArray(b.reporta_a) ? b.reporta_a.map(Number).filter(Number.isInteger) : [];
     const t = (k) => String(b[k] || '').trim();
-    return { v: [nombre, t('mision'), t('funciones'), reporta, t('informacion'), t('accesos'), b.sensibilidad || '', t('nota'), !!b.nuevo] };
+    return { v: [nombre, t('mision'), t('funciones'), reporta, t('informacion'), t('accesos'), b.sensibilidad || '', t('nota'), !!b.nuevo, b.area || '', t('titulares')] };
   };
+  r.get('/sgsi/areas', (req, res) => res.json(AREAS.filter(Boolean)));
   r.get('/sgsi/roles', async (req, res) => {
     try {
       const { rows } = await pool.query('SELECT * FROM sgsi_roles ORDER BY orden, id');
@@ -421,8 +425,8 @@ module.exports = function seguridadRouter({ pool, error500 }) {
     if (d.error) return res.status(400).json({ error: d.error });
     try {
       const { rows } = await pool.query(
-        `INSERT INTO sgsi_roles (nombre, mision, funciones, reporta_a, informacion, accesos, sensibilidad, nota, nuevo, orden)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, (SELECT COALESCE(MAX(orden),0)+1 FROM sgsi_roles)) RETURNING *`, d.v);
+        `INSERT INTO sgsi_roles (nombre, mision, funciones, reporta_a, informacion, accesos, sensibilidad, nota, nuevo, area, titulares, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, (SELECT COALESCE(MAX(orden),0)+1 FROM sgsi_roles)) RETURNING *`, d.v);
       res.status(201).json(rows[0]);
     } catch (err) {
       if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un rol con ese nombre' });
@@ -436,7 +440,7 @@ module.exports = function seguridadRouter({ pool, error500 }) {
     try {
       const { rows } = await pool.query(
         `UPDATE sgsi_roles SET nombre=$1, mision=$2, funciones=$3, reporta_a=$4, informacion=$5, accesos=$6, sensibilidad=$7,
-           nota=$8, nuevo=$9, updated_at=NOW() WHERE id=$10 RETURNING *`, [...d.v, req.params.id]);
+           nota=$8, nuevo=$9, area=$10, titulares=$11, updated_at=NOW() WHERE id=$12 RETURNING *`, [...d.v, req.params.id]);
       if (!rows.length) return res.status(404).json({ error: 'No existe' });
       res.json(rows[0]);
     } catch (err) {

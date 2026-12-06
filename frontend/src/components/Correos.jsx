@@ -186,13 +186,17 @@ export default function Correos({ showToast }) {
   if (error) return (
     <div className="table-empty">
       <p>{error}</p>
-      {!error.includes('acceso') && !error.includes('super') && <button className="btn btn-primary btn-sm" onClick={cargar}>Reintentar</button>}
+      {!error.includes('acceso') && !error.includes('gerente') && <button className="btn btn-primary btn-sm" onClick={cargar}>Reintentar</button>}
     </div>
   );
   if (!datos) return <div className="correos"><div className="skeleton-bar" style={{ height: 320, borderRadius: 14 }} /></div>;
 
-  // IT de un edificio: solo su edificio, sin Ajustes, Zoho, unir ni borrar
+  // Modo (lo decide el servidor): gerente = todo; gestor = todos los edificios
+  // sin dominios, cuentas admin, reglas, importar, unir ni borrar; it = IT de
+  // un edificio, solo su edificio y sin Ajustes.
   const limitado = datos.limitado || null;
+  const modo = datos.modo || (limitado ? 'it' : 'gerente');
+  const esGerente = modo === 'gerente';
   const cuentas = personas.flatMap(p => p.cuentas.map(c => ({ ...c, p })));
   const paises = [...new Set([...datos.oficinas.map(o => o.pais), ...datos.servicios.map(s => s.pais)].filter(Boolean))].sort();
   const areas = [...new Set(personas.map(p => p.area || 'Sin área'))];
@@ -221,10 +225,8 @@ export default function Correos({ showToast }) {
       accion: compartidos.length ? () => elegirAtencion('revisar') : undefined },
     { n: incongruenciasAgentes, label: 'No coincide con Agentes', Icon: AlertTriangle, alerta: true,
       accion: incongruenciasAgentes ? () => elegirAtencion('revisar') : undefined },
-    ...(limitado ? [] : [
-      { n: datos.libres.length, label: 'Buzones libres', Icon: Mail },
-      { n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') },
-    ]),
+    ...(limitado ? [] : [{ n: datos.libres.length, label: 'Buzones libres', Icon: Mail }]),
+    ...(esGerente ? [{ n: datos.zoho.cuentas.filter(z => z.conectada).length, label: 'Cuentas Zoho conectadas', Icon: Cloud, accion: () => setPanel('zoho') }] : []),
   ];
   // Los buzones libres respetan los filtros que aplican a un correo
   const libres = datos.libres.filter(c => {
@@ -237,20 +239,21 @@ export default function Correos({ showToast }) {
     return !f.oficina && !f.area && !f.jerarquia && !f.pendientes && !f.fueraDeRegla;
   });
 
-  const ctx = { datos, limitado, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, procesos,
+  const ctx = { datos, limitado, modo, esGerente, abrirPanel: setPanel, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, procesos,
     abrirHistorial: (p) => setPanel({ historial: p }),
     abrirProceso: (pr) => navigate('/procesos', { state: { proc: pr.id } }) };
 
   // Tres tarjetas de atención en vez de doce números: tocar una muestra solo eso
   const nEstado = (e) => personas.filter(p => estadoPersona(p, { fueraDeRegla }) === e).length;
   const revision = calcularRevision(datos, distintas);
-  const seccionesRevisor = SECCIONES_REVISOR.filter(s => !limitado || !s.soloSuper);
+  const seccionesRevisor = SECCIONES_REVISOR.filter(s => esGerente || !s.soloGerente);
   const totalRevision = seccionesRevisor.reduce((n, sec) => n + revision[sec.key].length, 0);
   const tarjetas = [
     { key: 'sinEnlazar', n: revision.sinEnlazar.length, label: 'Inventario sin persona', detalle: 'Responsables sin enlazar', tono: 'rojo', revisor: true },
     { key: 'sinClave', n: revision.sinClave.length, label: 'Sin contraseña', detalle: 'Buzones sin clave guardada', tono: 'ambar', revisor: true },
-    ...(limitado ? [] : [{ key: 'duplicados', n: revision.duplicados.length, label: 'Posibles duplicados', detalle: 'Mismo nombre o mismo usuario', tono: 'rojo', revisor: true },
-    { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true }]),
+    ...(esGerente ? [{ key: 'duplicados', n: revision.duplicados.length, label: 'Posibles duplicados', detalle: 'Mismo nombre o mismo usuario', tono: 'rojo', revisor: true },
+    { key: 'dominiosSinAdmin', n: revision.dominiosSinAdmin.length, label: 'Dominios sin admin', detalle: 'Sin cuenta Zoho o Google', tono: 'ambar', revisor: true },
+    { key: 'estructuraAdmin', n: revision.estructuraAdmin.length, label: 'Estructura de admins', detalle: 'Falta o sobra una cuenta admin', tono: 'ambar', revisor: true }] : []),
     { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'neutro' },
   ];
   // Cambiar de vista desarma los bloques de la actual y arma la nueva
@@ -291,7 +294,9 @@ export default function Correos({ showToast }) {
           <h2>Correos</h2>
           <p>Edificio → piso → persona. {limitado
             ? <span className="correos-exclusivo"><Building2 size={12} /> Solo {limitado.edificio}</span>
-            : <span className="correos-exclusivo"><ShieldCheck size={12} /> Solo super administradores</span>}</p>
+            : esGerente
+              ? <span className="correos-exclusivo"><ShieldCheck size={12} /> Gerente de correos</span>
+              : <span className="correos-exclusivo"><UserCog size={12} /> Gestor de correos · todos los edificios</span>}</p>
         </div>
         <div className="correos-acciones">
           <label className="correos-buscar correos-buscar-top">
@@ -446,9 +451,11 @@ export default function Correos({ showToast }) {
 
       {vista === 'ajustes' && !limitado ? (
         <div className="correos-ajustes" key="ajustes">
-          <button className="correos-ajuste card" onClick={() => setPanel('zoho')}><Cloud size={26} /><span>Cuentas admin</span><small>Zoho y Google con sus dominios</small></button>
-          <button className="correos-ajuste card" onClick={() => setPanel('catalogos')}><FolderCog size={26} /><span>Edificios y dominios</span><small>Equipos, proyectos y reglas</small></button>
-          <button className="correos-ajuste card" onClick={() => setPanel('importar')}><Upload size={26} /><span>Importar</span><small>Excel o CSV de Zoho</small></button>
+          {esGerente && <>
+            <button className="correos-ajuste card" onClick={() => setPanel('zoho')}><Cloud size={26} /><span>Cuentas admin</span><small>Zoho y Google con sus dominios</small></button>
+            <button className="correos-ajuste card" onClick={() => setPanel('catalogos')}><FolderCog size={26} /><span>Edificios y dominios</span><small>Equipos, proyectos y reglas</small></button>
+            <button className="correos-ajuste card" onClick={() => setPanel('importar')}><Upload size={26} /><span>Importar</span><small>Excel o CSV de Zoho</small></button>
+          </>}
           <button className="correos-ajuste card" onClick={descargarExcel}><Download size={26} /><span>Exportar</span><small>Todo a Excel</small></button>
           <button className="correos-ajuste card" onClick={() => setPanel({ historial: null })}><History size={26} /><span>Historial</span><small>Todos los cambios</small></button>
         </div>
@@ -468,10 +475,10 @@ export default function Correos({ showToast }) {
         <VistaJerarquia oficinas={oficinas} ctx={ctx} />
       )}
 
-      {panel === 'zoho' && <PanelZoho datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
-      {panel === 'catalogos' && <PanelCatalogos datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
+      {panel === 'zoho' && esGerente && <PanelZoho datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
+      {panel === 'catalogos' && esGerente && <PanelCatalogos datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
       {panel === 'persona' && <PanelPedido datos={datos} areas={areas} ctx={ctx} onClose={() => setPanel(null)} />}
-      {panel === 'importar' && <PanelImportar onClose={() => setPanel(null)} onHecho={cargar} toast={toast} />}
+      {panel === 'importar' && esGerente && <PanelImportar onClose={() => setPanel(null)} onHecho={cargar} toast={toast} />}
       {panel?.historial !== undefined && <PanelHistorial persona={panel.historial} onClose={() => setPanel(null)} />}
     </div>
   );
@@ -800,7 +807,7 @@ function FichaPersona({ p, ctx, onClose }) {
       {p.cuentas.map(c => (
         <div key={`${c.id}-${c.direccion}`} className="cm-cuenta">
           <CeldasCuenta c={c} p={p} ctx={ctx} enFicha />
-          {!ctx.limitado && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
+          {ctx.esGerente && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
         </div>
       ))}
 
@@ -897,14 +904,96 @@ function calcularRevision(datos, distintas) {
   const esEdificio = new Set(datos.oficinas.filter(o => o.edificio_id).map(o => o.id));
   const sinUbicacion = personas.filter(p => !p.agente && (!p.oficina_id || !p.piso || !esEdificio.has(p.oficina_id)));
   const sinEnlazar = datos.sinEnlazar || [];
-  return { sinEnlazar, sinClave, duplicados, dominiosSinAdmin, correosRaros, sinUbicacion };
+  const estructuraAdmin = revisarEstructuraAdmin(datos);
+  return { sinEnlazar, sinClave, duplicados, dominiosSinAdmin, estructuraAdmin, correosRaros, sinUbicacion };
+}
+
+// ── Estructura de cuentas admin de Zoho ──────────────────────────────────
+// Regla: una cuenta admin por proyecto, una sola para los dominios generales
+// y una por cada dominio real legal. Devuelve lo que falta, lo que sobra y lo
+// que está sin clasificar (solo cuentas y dominios de Zoho).
+const TIPO_ADMIN = {
+  proyecto: { label: 'De proyecto', corto: 'Proyecto' },
+  general:  { label: 'Dominios generales', corto: 'General' },
+  legal:    { label: 'Dominio real legal', corto: 'Legal' },
+};
+const TIPO_DOMINIO = { proyecto: 'De proyecto', general: 'General', legal: 'Legal (real)' };
+const proyectosDe = (datos) => [...new Set(datos.oficinas.flatMap(o => o.equipos.map(e => String(e.proyecto || '').trim())).filter(Boolean))]
+  .sort((a, b) => a.localeCompare(b, 'es'));
+function revisarEstructuraAdmin(datos) {
+  if (!datos.zoho?.cuentas) return [];
+  const out = [];
+  const add = (nivel, clave, texto, detalle) => out.push({ nivel, clave, texto, detalle });
+  const zoho = datos.zoho.cuentas.filter(z => z.proveedor === 'Zoho');
+  const dominios = datos.servicios.filter(s => s.proveedor === 'Zoho');
+  const nombres = (zs) => zs.map(z => z.nombre).join(', ');
+  const proyectos = proyectosDe(datos);
+  for (const pr of proyectos) {
+    const suyas = zoho.filter(z => z.tipo === 'proyecto' && slug(z.proyecto) === slug(pr));
+    if (!suyas.length) add('falta', `proy-sin|${pr}`, `El proyecto ${pr} no tiene cuenta admin`, 'Crea su cuenta admin de proyecto (o clasifica una existente).');
+    if (suyas.length > 1) add('sobra', `proy-mas|${pr}`, `${suyas.length} cuentas admin para el proyecto ${pr}`, `Debe haber una sola: ${nombres(suyas)}.`);
+  }
+  for (const z of zoho.filter(z => z.tipo === 'proyecto' && !proyectos.some(pr => slug(pr) === slug(z.proyecto)))) {
+    add('sobra', `proy-huerfana|${z.id}`, `${z.nombre} es del proyecto "${z.proyecto}", que no está en ningún equipo`, 'Revisa el nombre del proyecto o agrega el equipo en Edificios y dominios.');
+  }
+  const generales = zoho.filter(z => z.tipo === 'general');
+  if (generales.length > 1) add('sobra', 'gen-mas', `${generales.length} cuentas admin de dominios generales`, `Debe haber una sola: ${nombres(generales)}.`);
+  for (const s of dominios.filter(s => s.tipo === 'general')) {
+    if (!generales.length) add('falta', `gen-sin|${s.id}`, `El dominio general ${s.dominio} no tiene la cuenta admin general`, 'Crea la cuenta admin de dominios generales y agrégale este dominio.');
+    else if (!generales.some(g => g.id === s.zoho_cuenta_id)) add('falta', `gen-fuera|${s.id}`, `El dominio general ${s.dominio} no está en la cuenta admin general`, `Agrégalo a ${generales[0].nombre}.`);
+  }
+  for (const s of dominios.filter(s => s.tipo === 'legal')) {
+    const suyas = zoho.filter(z => z.tipo === 'legal' && z.dominio_id === s.id);
+    if (!suyas.length) add('falta', `leg-sin|${s.id}`, `El dominio legal ${s.dominio} no tiene su cuenta admin`, 'Cada dominio real legal tiene su propia cuenta admin.');
+    else if (suyas.length > 1) add('sobra', `leg-mas|${s.id}`, `${suyas.length} cuentas admin para el dominio legal ${s.dominio}`, `Debe haber una sola: ${nombres(suyas)}.`);
+    else if (s.zoho_cuenta_id !== suyas[0].id) add('falta', `leg-fuera|${s.id}`, `El dominio legal ${s.dominio} no está en su cuenta admin`, `Agrégalo a ${suyas[0].nombre}.`);
+  }
+  for (const z of zoho.filter(z => z.tipo === 'legal')) {
+    const s = datos.servicios.find(x => x.id === z.dominio_id);
+    if (s && s.tipo !== 'legal') add('clasificar', `leg-dom|${z.id}`, `${z.nombre} es la admin legal de ${s.dominio}, pero ese dominio no está marcado como legal`, 'Marca el dominio como Legal en Edificios y dominios.');
+    for (const otro of dominios.filter(x => x.zoho_cuenta_id === z.id && x.id !== z.dominio_id)) {
+      add('sobra', `leg-otro|${z.id}|${otro.id}`, `${otro.dominio} está en ${z.nombre}, que es la admin legal de otro dominio`, 'Una cuenta admin legal administra solo su dominio.');
+    }
+  }
+  for (const s of dominios.filter(s => s.tipo === 'proyecto' && s.zoho_cuenta_id)) {
+    const z = zoho.find(x => x.id === s.zoho_cuenta_id);
+    if (!z || !z.tipo) continue;
+    if (z.tipo !== 'proyecto') { add('falta', `pdom-tipo|${s.id}`, `El dominio de proyecto ${s.dominio} está en ${z.nombre} (${TIPO_ADMIN[z.tipo].corto.toLowerCase()})`, 'Muévelo a la cuenta admin de su proyecto.'); continue; }
+    const usan = [...new Set(datos.oficinas.flatMap(o => o.equipos.filter(e => s.equipo_ids.includes(e.id)).map(e => String(e.proyecto || '').trim())).filter(Boolean))];
+    if (usan.length && !usan.some(pr => slug(pr) === slug(z.proyecto))) {
+      add('falta', `pdom-otro|${s.id}`, `${s.dominio} lo usa ${usan.join(', ')}, pero está en la cuenta admin de ${z.proyecto}`, 'Muévelo a la cuenta admin del proyecto que lo usa.');
+    }
+  }
+  for (const z of zoho.filter(z => !z.tipo)) add('clasificar', `cta-sin|${z.id}`, `La cuenta admin ${z.nombre} no está clasificada`, 'Elige si es de proyecto, de dominios generales o de un dominio legal.');
+  for (const s of dominios.filter(s => !s.tipo)) add('clasificar', `dom-sin|${s.id}`, `El dominio ${s.dominio} no está clasificado`, 'Elige si es de proyecto, general o legal.');
+  return out;
+}
+
+function ListaEstructuraAdmin({ items, ctx }) {
+  const NIVEL = { falta: 'Falta', sobra: 'Sobra', clasificar: 'Clasificar' };
+  return (
+    <>
+      <div className="rv-bloque-ayuda">
+        <Layers size={14} /> Cuentas admin en Ajustes → Cuentas admin; clase de cada dominio en Ajustes → Edificios y dominios.
+        <button className="btn btn-secondary btn-sm" onClick={() => ctx.abrirPanel('zoho')}><Cloud size={12} /> Cuentas admin</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => ctx.abrirPanel('catalogos')}><FolderCog size={12} /> Dominios</button>
+      </div>
+      {items.map(x => (
+        <div key={x.clave} className="rv-fila rv-fila-aviso">
+          <span className={`adm-nivel adm-nivel-${x.nivel}`}>{NIVEL[x.nivel]}</span>
+          <span className="rv-persona"><b>{x.texto}</b><small>{x.detalle}</small></span>
+        </div>
+      ))}
+    </>
+  );
 }
 
 const SECCIONES_REVISOR = [
   { key: 'sinEnlazar',       titulo: 'Inventario sin persona',       ayuda: 'Nombres internos del inventario que todavía no están enlazados a nadie de Correos. Enlázalos una vez y quedan correlacionados en Agentes, Inventario y Correos.', Icono: Link2 },
   { key: 'sinClave',         titulo: 'Correos sin contraseña',       ayuda: 'Escribe la contraseña real de cada buzón. Queda cifrada y solo se ve con "Ver".', Icono: KeyRound },
-  { key: 'duplicados',       titulo: 'Posibles personas duplicadas', ayuda: 'Mismo nombre o mismo usuario de correo. Elige con cuál quedarte y los correos de las otras pasan a ella.', Icono: Users, soloSuper: true },
-  { key: 'dominiosSinAdmin', titulo: 'Dominios sin cuenta admin',    ayuda: 'Asígnalos a su cuenta admin de Zoho o Google, o agrúpalos en una temporal.', Icono: AtSign, soloSuper: true },
+  { key: 'duplicados',       titulo: 'Posibles personas duplicadas', ayuda: 'Mismo nombre o mismo usuario de correo. Elige con cuál quedarte y los correos de las otras pasan a ella.', Icono: Users, soloGerente: true },
+  { key: 'dominiosSinAdmin', titulo: 'Dominios sin cuenta admin',    ayuda: 'Asígnalos a su cuenta admin de Zoho o Google, o agrúpalos en una temporal.', Icono: AtSign, soloGerente: true },
+  { key: 'estructuraAdmin',  titulo: 'Estructura de cuentas admin',  ayuda: 'Regla: un admin Zoho por proyecto, uno para los dominios generales y uno por cada dominio real legal. Clasifica cuentas y dominios en Ajustes.', Icono: Layers, soloGerente: true },
   { key: 'correosRaros',     titulo: 'Correos para revisar',         ayuda: 'Tildes, espacios o correos personales (gmail, yopmail…). Corrige la dirección aquí mismo.', Icono: AlertTriangle },
   { key: 'sinUbicacion',     titulo: 'Personas sin edificio o piso', ayuda: 'Sin edificio, sin piso o en una oficina que no es un edificio del sistema (ej. "PY" cuando hay dos edificios en PY). Las que tienen equipos se ubican solas.', Icono: Building2 },
 ];
@@ -930,8 +1019,9 @@ function VistaRevisor({ secciones, revision, ctx, abierta, setAbierta, onDistint
                 {sec.key === 'sinClave' && <ListaSinClave items={items} ctx={ctx} />}
                 {sec.key === 'duplicados' && items.map(g => <GrupoDuplicado key={g.clave} g={g} ctx={ctx} onDistintas={() => onDistintas(g.clave)} />)}
                 {sec.key === 'dominiosSinAdmin' && <ListaDominiosSinAdmin items={items} ctx={ctx} />}
+                {sec.key === 'estructuraAdmin' && <ListaEstructuraAdmin items={items} ctx={ctx} />}
                 {sec.key === 'correosRaros' && items.map(({ c, p, motivo }) => <CorreoRaro key={c.id} c={c} p={p} motivo={motivo} ctx={ctx} />)}
-                {sec.key === 'sinUbicacion' && <RepartirEnBloque items={items} ctx={ctx} />}
+                {sec.key === 'sinUbicacion' && !ctx.limitado && <RepartirEnBloque items={items} ctx={ctx} />}
                 {sec.key === 'sinUbicacion' && items.slice(0, 60).map(p => (
                   <div key={p.id} className="rv-fila">
                     <span className="rv-persona"><b>{p.nombre}</b><small>{p.area || 'Sin área'}{p.cuentas[0]?.direccion && ` · ${p.cuentas[0].direccion}`}</small></span>
@@ -1342,8 +1432,8 @@ function FilasPersona({ p, ctx }) {
         <td colSpan={4} className="correos-sin-cuenta">Sin correo · <button className="correos-link" onClick={agregarCorreo}><Plus size={11} /> Agregar pedido</button></td>
       )}
       <td className="correos-acciones-fila">
-        {c && !ctx.limitado && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
-        {i === 0 && !ctx.limitado && (
+        {c && ctx.esGerente && <BotonBorrar titulo="Quitar este correo" onConfirm={() => guardar(borrarCuentaCorreo(c.id), 'Correo quitado')} />}
+        {i === 0 && ctx.esGerente && (
           <button className={`btn-icon-neon correos-borrar-persona ${borrando ? 'armado' : ''}`}
             title="Eliminar persona" aria-label="Eliminar persona"
             onClick={() => { if (!borrando) { setBorrando(true); setTimeout(() => setBorrando(false), 3000); } else guardar(borrarPersonaCorreo(p.id), `${p.nombre} eliminado`); }}>
@@ -1677,7 +1767,7 @@ function OficinaCatalogo({ o, ctx }) {
 // Un dominio en el catálogo: proveedor, país, cuenta Zoho y equipos que lo usan
 function DominioCatalogo({ sv, datos, ctx }) {
   const [abierto, setAbierto] = useState(false);
-  const base = { nombre: sv.nombre, dominio: sv.dominio, proveedor: sv.proveedor, pais: sv.pais, zoho_cuenta_id: sv.zoho_cuenta_id ?? '', notas: sv.notas };
+  const base = { nombre: sv.nombre, dominio: sv.dominio, proveedor: sv.proveedor, pais: sv.pais, zoho_cuenta_id: sv.zoho_cuenta_id ?? '', notas: sv.notas, tipo: sv.tipo || '' };
   const todosEquipos = datos.oficinas.flatMap(o => o.equipos.map(e => ({ ...e, oficina: o.nombre, proyectoNombre: proyectoDe(o, e).nombre })));
   const etiqueta = (e) => `${e.proyectoNombre}${e.piso ? ` · ${e.piso}` : ''} · ${e.area}`;
   const proyectos = ctx.usoDominio.get(sv.id) || [];
@@ -1696,9 +1786,15 @@ function DominioCatalogo({ sv, datos, ctx }) {
         </select>
         <input className="form-input" defaultValue={sv.pais} placeholder="País" list="correos-paises" aria-label={`País de ${sv.dominio}`}
           onBlur={e => e.target.value !== sv.pais && ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, pais: e.target.value }))} />
+        <select className={`form-input ${!sv.tipo && sv.proveedor === 'Zoho' ? 'correos-vacio' : ''}`} value={sv.tipo || ''} aria-label={`Clase de ${sv.dominio}`}
+          title="Clase del dominio: define qué cuenta admin le corresponde"
+          onChange={e => ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, tipo: e.target.value }))}>
+          <option value="">Sin clasificar</option>
+          {Object.entries(TIPO_DOMINIO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+        </select>
         <select className="form-input" value={sv.zoho_cuenta_id ?? ''} aria-label={`Cuenta admin de ${sv.dominio}`}
           onChange={e => ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, zoho_cuenta_id: e.target.value }))}>
-          <option value="">Sin cuenta admin</option>{datos.zoho.cuentas.filter(z => z.proveedor === sv.proveedor).map(z => <option key={z.id} value={z.id}>{z.nombre}</option>)}
+          <option value="">Sin cuenta admin</option>{datos.zoho.cuentas.filter(z => z.proveedor === sv.proveedor).map(z => <option key={z.id} value={z.id}>{z.nombre}{z.tipo ? ` · ${TIPO_ADMIN[z.tipo].corto}${z.proyecto ? ` ${z.proyecto}` : ''}` : ''}</option>)}
         </select>
         <BotonBorrar titulo={`Quitar ${sv.dominio}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('servicios', sv.id), 'Dominio quitado')} />
       </div>
@@ -1728,7 +1824,14 @@ const PROV_ADMIN = ['Zoho', 'Google Workspace'];
 
 function PanelZoho({ datos, ctx, onClose }) {
   const { cuentas } = datos.zoho;
-  const [nueva, setNueva] = useState({ proveedor: 'Zoho', nombre: '', admin_email: '' });
+  const [nueva, setNueva] = useState({ proveedor: 'Zoho', nombre: '', admin_email: '', tipo: '', proyecto: '', dominio_id: '' });
+  const avisos = revisarEstructuraAdmin(datos);
+  const proyectos = proyectosDe(datos);
+  const zohoCuentas = cuentas.filter(z => z.proveedor === 'Zoho');
+  const conAdmin = proyectos.filter(pr => zohoCuentas.some(z => z.tipo === 'proyecto' && slug(z.proyecto) === slug(pr))).length;
+  const legales = datos.servicios.filter(s => s.proveedor === 'Zoho' && s.tipo === 'legal');
+  const legalesOk = legales.filter(s => zohoCuentas.some(z => z.tipo === 'legal' && z.dominio_id === s.id)).length;
+  const hayGeneral = zohoCuentas.some(z => z.tipo === 'general');
   const [trabajando, setTrabajando] = useState(false);
   const agrupar = async (proveedor) => {
     setTrabajando(true);
@@ -1742,6 +1845,20 @@ function PanelZoho({ datos, ctx, onClose }) {
     <Modal titulo="Cuentas admin y sus dominios" onClose={onClose} ancho={980}>
       <div className="correos-zoho-panel">
         <p className="correos-ayuda">Cada cuenta admin (de Zoho o de Google Workspace) agrupa los dominios que administra. Agrega o quita dominios desde su tarjeta. Las cuentas Zoho se conectan a la API cuando tengas su Client ID y su Client Secret.</p>
+        <div className="adm-regla card">
+          <b><ShieldCheck size={14} /> Regla de cuentas admin de Zoho</b>
+          <ul>
+            <li className={conAdmin === proyectos.length ? 'ok' : ''}><span>Una por proyecto</span><small>{conAdmin}/{proyectos.length} proyectos con su admin</small></li>
+            <li className={hayGeneral ? 'ok' : ''}><span>Una para los dominios generales</span><small>{hayGeneral ? 'Existe' : 'Falta'}</small></li>
+            <li className={legalesOk === legales.length ? 'ok' : ''}><span>Una por cada dominio real legal</span><small>{legalesOk}/{legales.length} dominios legales con su admin</small></li>
+          </ul>
+          {avisos.length > 0
+            ? <details><summary><AlertTriangle size={13} /> {avisos.length} {avisos.length === 1 ? 'aviso' : 'avisos'} (también en el Revisor)</summary>
+                <ul className="adm-avisos">{avisos.map(a => <li key={a.clave}><span className={`adm-nivel adm-nivel-${a.nivel}`}>{a.nivel === 'falta' ? 'Falta' : a.nivel === 'sobra' ? 'Sobra' : 'Clasificar'}</span> {a.texto}</li>)}</ul>
+              </details>
+            : <small className="correos-ayuda"><CheckCircle2 size={12} /> La estructura cumple la regla.</small>}
+          {proyectos.length === 0 && <small className="correos-ayuda">Los proyectos salen de los equipos de cada edificio (Edificios y dominios → campo Proyecto).</small>}
+        </div>
         {PROV_ADMIN.map(prov => {
           const propias = cuentas.filter(z => z.proveedor === prov);
           const sueltos = datos.servicios.filter(s => s.proveedor === prov && !s.zoho_cuenta_id);
@@ -1770,11 +1887,12 @@ function PanelZoho({ datos, ctx, onClose }) {
         <form className="correos-cat-form adm-nueva" onSubmit={async e => {
           e.preventDefault();
           await ctx.guardar(crearZohoCuenta(nueva), 'Cuenta admin agregada');
-          setNueva({ proveedor: nueva.proveedor, nombre: '', admin_email: '' });
+          setNueva({ proveedor: nueva.proveedor, nombre: '', admin_email: '', tipo: '', proyecto: '', dominio_id: '' });
         }}>
           <select className="form-input" value={nueva.proveedor} onChange={e => setNueva({ ...nueva, proveedor: e.target.value })} aria-label="Proveedor de la cuenta admin">
             {PROV_ADMIN.map(p => <option key={p}>{p}</option>)}
           </select>
+          <SelectorTipoAdmin valor={nueva} datos={datos} onCambio={(c) => setNueva({ ...nueva, ...c })} />
           <input className="form-input" placeholder="Nombre (ej: Zoho Ecuador)" value={nueva.nombre} onChange={e => setNueva({ ...nueva, nombre: e.target.value })} aria-label="Nombre de la cuenta admin" required />
           <input className="form-input mono" type="email" placeholder="admin@empresa.com" value={nueva.admin_email} onChange={e => setNueva({ ...nueva, admin_email: e.target.value })} aria-label="Correo admin" spellCheck="false" />
           <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar cuenta admin</button>
@@ -1784,9 +1902,43 @@ function PanelZoho({ datos, ctx, onClose }) {
   );
 }
 
+// Tipo de una cuenta admin (proyecto / general / legal) con su proyecto o su
+// dominio. `pendiente` guarda la elección a medias (tipo sin proyecto/dominio).
+function SelectorTipoAdmin({ valor, datos, onCambio, pendiente }) {
+  const v = pendiente || valor;
+  const proyectos = proyectosDe(datos);
+  if (v.proyecto && !proyectos.some(p => slug(p) === slug(v.proyecto))) proyectos.push(v.proyecto);
+  const dominios = datos.servicios.filter(s => s.proveedor === (v.proveedor || 'Zoho'));
+  return (
+    <>
+      <select className="form-input" value={v.tipo || ''} aria-label="Tipo de cuenta admin"
+        onChange={e => onCambio({ tipo: e.target.value, proyecto: e.target.value === 'proyecto' ? v.proyecto || '' : '', dominio_id: e.target.value === 'legal' ? v.dominio_id || '' : '' })}>
+        <option value="">Sin clasificar</option>
+        {Object.entries(TIPO_ADMIN).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
+      </select>
+      {v.tipo === 'proyecto' && (
+        <select className={`form-input ${!v.proyecto ? 'correos-vacio' : ''}`} value={v.proyecto || ''} aria-label="Proyecto de la cuenta admin"
+          onChange={e => onCambio({ tipo: 'proyecto', proyecto: e.target.value, dominio_id: '' })} required>
+          <option value="">— proyecto —</option>
+          {proyectos.map(p => <option key={p} value={p}>{p}</option>)}
+        </select>
+      )}
+      {v.tipo === 'legal' && (
+        <select className={`form-input ${!v.dominio_id ? 'correos-vacio' : ''}`} value={v.dominio_id || ''} aria-label="Dominio legal de la cuenta admin"
+          onChange={e => onCambio({ tipo: 'legal', proyecto: '', dominio_id: e.target.value })} required>
+          <option value="">— dominio legal —</option>
+          {dominios.map(s => <option key={s.id} value={s.id}>{s.dominio}{s.tipo && s.tipo !== 'legal' ? ` (${TIPO_DOMINIO[s.tipo].toLowerCase()})` : ''}</option>)}
+        </select>
+      )}
+    </>
+  );
+}
+
 function CuentaAdmin({ z, datos, ctx }) {
   const [nuevoDominio, setNuevoDominio] = useState('');
-  const base = { nombre: z.nombre, dc: z.dc, zoid: z.zoid, client_id: z.client_id, notas: z.notas, proveedor: z.proveedor, admin_email: z.admin_email };
+  const [pendiente, setPendiente] = useState(null);
+  const base = { nombre: z.nombre, dc: z.dc, zoid: z.zoid, client_id: z.client_id, notas: z.notas, proveedor: z.proveedor, admin_email: z.admin_email,
+    tipo: z.tipo, proyecto: z.proyecto, dominio_id: z.dominio_id ?? '' };
   const dominios = datos.servicios.filter(s => s.zoho_cuenta_id === z.id);
   const disponibles = datos.servicios.filter(s => s.proveedor === z.proveedor && s.zoho_cuenta_id !== z.id);
   const nombreCuenta = (id) => datos.zoho.cuentas.find(c => c.id === id)?.nombre;
@@ -1803,6 +1955,18 @@ function CuentaAdmin({ z, datos, ctx }) {
           : <span className="correos-zoho-chip correos-zoho-no">Solo agrupación</span>}
         <BotonBorrar titulo={`Quitar la cuenta ${z.nombre} (sus dominios quedan sin cuenta admin)`} onConfirm={() => ctx.guardar(borrarZohoCuenta(z.id), 'Cuenta admin quitada')} />
       </header>
+      <div className="cf-campo">
+        <span className="cf-etq">Tipo de cuenta admin</span>
+        <div className="adm-tipo">
+          <SelectorTipoAdmin valor={base} datos={datos} onCambio={(c) => {
+            const v = { ...base, ...c };
+            // Una cuenta de proyecto o legal no se guarda hasta tener su proyecto o dominio
+            if ((v.tipo === 'proyecto' && !v.proyecto) || (v.tipo === 'legal' && !v.dominio_id)) { setPendiente(v); return; }
+            setPendiente(null);
+            ctx.guardar(editarZohoCuenta(z.id, v), 'Tipo de cuenta admin guardado');
+          }} pendiente={pendiente} />
+        </div>
+      </div>
       <label className="cf-campo">
         <span className="cf-etq">Correo admin</span>
         <input className={`form-input mono ${!z.admin_email ? 'correos-vacio' : ''}`} type="email" defaultValue={z.admin_email} placeholder="admin@empresa.com" spellCheck="false"

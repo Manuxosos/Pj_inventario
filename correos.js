@@ -11,6 +11,10 @@ const ExcelJS = require('exceljs');
 const JERARQUIAS = ['Head', 'Responsable de área', 'Team Leader', 'Agente'];
 const PROVEEDORES = ['Google Workspace', 'Zoho', 'Otro'];
 const ESTADOS    = ['Pendiente', 'Solicitado', 'Creado', 'Activo', 'Suspendido', 'Dado de baja'];
+// Estructura de cuentas admin: una por proyecto, una para los dominios
+// generales y una por cada dominio real legal. Los dominios usan las mismas
+// clases ('' = sin clasificar).
+const TIPOS_ADMIN = ['proyecto', 'general', 'legal'];
 
 // ── Cifrado de claves (AES-256-GCM) ──────────────────────────────────────────
 // La llave sale de CORREOS_CLAVE_KEY en el .env. Si no está, se deriva de
@@ -160,13 +164,17 @@ function interpretar(filas) {
   };
 }
 
-module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
+module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCorreos }) {
   const r = express.Router();
-  // Acceso: los super admins (CORREOS_SUPER_ADMINS en el .env) ven todo. Un
-  // IT con edificio fijo entra en modo limitado: solo la gente y los correos
-  // de SU edificio, y solo las rutas de RUTAS_IT (personas, enlaces con el
-  // inventario, pedidos de correo y claves). Dominios, Zoho, reglas,
-  // importar/exportar, unir y borrar siguen siendo del super admin.
+  // Acceso (se lee de la BD en cada petición, no del token; ver auth.js):
+  //  · gerente: permiso "Gerente de correos" (rol admin) o super admin del
+  //    .env (CORREOS_SUPER_ADMINS, respaldo). Todo Correos.
+  //  · gestor: permiso "Gestor de correos". Todos los edificios, pero solo
+  //    las rutas de RUTAS_GESTOR: personas, pedidos y cuentas, claves,
+  //    enlaces con el inventario, reparto por grupo, historial y exportar.
+  //    Dominios/catálogos, cuentas admin de Zoho, reglas, importar, unir y
+  //    borrar quedan para el gerente.
+  //  · it: IT con edificio fijo, modo limitado a SU edificio y a RUTAS_IT.
   const RUTAS_IT = [
     /^GET \/$/, /^GET \/historial$/,
     /^POST \/personas$/, /^PUT \/personas\/\d+$/,
@@ -174,18 +182,34 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     /^POST \/cuentas$/, /^PUT \/cuentas\/\d+$/,
     /^PUT \/cuentas\/\d+\/clave$/, /^POST \/cuentas\/\d+\/clave\/(generar|ver)$/,
   ];
+  const RUTAS_GESTOR = [
+    ...RUTAS_IT,
+    /^POST \/personas\/ubicar-lote$/, /^GET \/exportar$/,
+    // Crear y suspender/reactivar el buzón en Zoho (usa la cuenta admin del
+    // dominio, pero no ve ni cambia sus credenciales)
+    /^POST \/cuentas\/\d+\/zoho\/(crear|estado)$/,
+  ];
+  const permitida = (lista, req) => lista.some(rx => rx.test(`${req.method} ${req.path}`));
   r.use(async (req, res, next) => {
-    if (esSuperAdmin(req.user?.usuario, req.user?.rol)) { req.alcance = null; return next(); }
-    if (req.user?.rol !== 'it' || req.user.edificio_id == null) {
-      return res.status(403).json({ error: 'Correos es para super administradores y para el IT de cada edificio' });
-    }
-    if (!RUTAS_IT.some(rx => rx.test(`${req.method} ${req.path}`))) {
-      return res.status(403).json({ error: 'Esto lo hace un super administrador' });
-    }
     try {
+      const u = await usuarioActual(req.user?.id);
+      const nivel = nivelCorreos(u);
+      req.nivelCorreos = nivel;
+      if (nivel === 'gerente') { req.alcance = null; return next(); }
+      if (nivel === 'gestor') {
+        if (!permitida(RUTAS_GESTOR, req)) return res.status(403).json({ error: 'Esto lo hace el gerente de correos' });
+        req.alcance = null;
+        return next();
+      }
+      if (nivel !== 'it') {
+        return res.status(403).json({ error: 'Correos es para el gerente y los gestores de correos, y para el IT de cada edificio' });
+      }
+      if (!permitida(RUTAS_IT, req)) {
+        return res.status(403).json({ error: 'Esto lo hace el gerente o un gestor de correos' });
+      }
       await asegurarEdificios(pool);
-      const { rows } = await pool.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [req.user.edificio_id]);
-      req.alcance = { edificioId: req.user.edificio_id, oficinaIds: rows.map(o => o.id) };
+      const { rows } = await pool.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [u.edificio_id]);
+      req.alcance = { edificioId: u.edificio_id, oficinaIds: rows.map(o => o.id) };
       const fuera = await fueraDeAlcance(req);
       if (fuera) return res.status(403).json({ error: fuera });
       next();
@@ -358,7 +382,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         pool.query(`SELECT o.id, o.nombre, o.pais, o.ubicacion, o.edificio_id, e.nombre AS edificio_nombre,
                            (SELECT COUNT(*)::int FROM correo_personas p WHERE p.oficina_id = o.id) AS uso
                     FROM correo_oficinas o LEFT JOIN edificios e ON e.id = o.edificio_id ORDER BY o.pais, o.nombre`),
-        pool.query(`SELECT s.id, s.nombre, s.dominio, s.proveedor, s.pais, s.zoho_cuenta_id, s.verificado, s.notas,
+        pool.query(`SELECT s.id, s.nombre, s.dominio, s.proveedor, s.pais, s.zoho_cuenta_id, s.verificado, s.notas, s.tipo,
                            (SELECT COUNT(*)::int FROM correo_cuentas c WHERE c.servicio_id = s.id) AS uso
                     FROM correo_servicios s ORDER BY s.pais, s.proveedor, s.dominio`),
         pool.query('SELECT jerarquia, proveedores FROM correo_reglas'),
@@ -385,6 +409,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         const { rows: [ed] } = await pool.query('SELECT nombre FROM edificios WHERE id = $1', [al.edificioId]);
         const pendMios = pendientes.filter(x => x.edificio_id === al.edificioId);
         return res.json({
+          modo: 'it',
           limitado: { edificio_id: al.edificioId, edificio: ed?.nombre || '' },
           personas: personas.filter(p => al.oficinaIds.includes(p.oficina_id)).map(p => {
             const a = enlaces.get(p.id);
@@ -408,7 +433,11 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
           sinEnlazar: pendMios,
         });
       }
+      // Gestor: todos los edificios, pero de las cuentas admin solo el nombre
+      // y la clasificación (sin correo admin, ZOID ni Client ID)
+      const gestor = req.nivelCorreos === 'gestor';
       res.json({
+        modo: gestor ? 'gestor' : 'gerente',
         personas: personas.map(p => {
           const a = enlaces.get(p.id);
           return {
@@ -429,7 +458,10 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
           ])].sort(ordenPiso),
         })),
         servicios: servicios.map(sv => ({ ...sv, equipo_ids: servEq.filter(x => x.servicio_id === sv.id).map(x => x.equipo_id) })),
-        zoho: { cuentas: zohoRows.map(zohoPublica), dcs: Object.fromEntries(Object.entries(zoho.DCS).map(([k, v]) => [k, v.nombre])), scopes: zoho.SCOPES },
+        zoho: gestor
+          ? { cuentas: zohoRows.map(z => { const c = zohoPublica(z); return { id: c.id, nombre: c.nombre, proveedor: c.proveedor, tipo: c.tipo, proyecto: c.proyecto, dominio_id: c.dominio_id, conectada: c.conectada }; }), dcs: {}, scopes: [] }
+          : { cuentas: zohoRows.map(zohoPublica), dcs: Object.fromEntries(Object.entries(zoho.DCS).map(([k, v]) => [k, v.nombre])), scopes: zoho.SCOPES },
+        tiposAdmin: TIPOS_ADMIN,
         reglas, jerarquias: JERARQUIAS, estados: ESTADOS, proveedores: PROVEEDORES,
         // Incongruencias entre Agentes (Inventario) y Correos: agentes reales
         // sin cuenta de correo, y lo que se acaba de realinear en esta pasada
@@ -950,8 +982,8 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     const proveedor = PROVEEDORES.includes(b.proveedor) ? b.proveedor : 'Otro';
     const zoho_cuenta_id = b.zoho_cuenta_id === '' || b.zoho_cuenta_id == null ? null : parseInt(b.zoho_cuenta_id);
     return { nombre: String(b.nombre || '').trim() || proveedor, dominio, proveedor, pais: String(b.pais || '').trim(),
-             zoho_cuenta_id, notas: String(b.notas || '').trim() };
-  }, ['nombre', 'dominio', 'proveedor', 'pais', 'zoho_cuenta_id', 'notas']);
+             zoho_cuenta_id, notas: String(b.notas || '').trim(), tipo: TIPOS_ADMIN.includes(b.tipo) ? b.tipo : '' };
+  }, ['nombre', 'dominio', 'proveedor', 'pais', 'zoho_cuenta_id', 'notas', 'tipo']);
 
   // Qué equipos (oficina + área) usan un dominio
   r.put('/servicios/:id/equipos', async (req, res) => {
@@ -983,6 +1015,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   function zohoPublica(c) {
     return {
       id: c.id, nombre: c.nombre, proveedor: c.proveedor, admin_email: c.admin_email,
+      tipo: c.tipo || '', proyecto: c.proyecto || '', dominio_id: c.dominio_id ?? null,
       dc: c.dc, zoid: c.zoid, client_id: c.client_id, notas: c.notas, ultimo_sync: c.ultimo_sync,
       tiene_secret: !!c.client_secret_enc, conectada: c.proveedor === 'Zoho' && zoho.configurada(c),
     };
@@ -991,13 +1024,25 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     const c = { nombre: String(b.nombre || '').trim(), dc: zoho.DCS[b.dc] ? b.dc : 'com', zoid: String(b.zoid || '').trim() || null,
                 client_id: String(b.client_id || '').trim() || null, notas: String(b.notas || '').trim(),
                 proveedor: b.proveedor === 'Google Workspace' ? 'Google Workspace' : 'Zoho',
-                admin_email: String(b.admin_email || '').trim().toLowerCase() };
+                admin_email: String(b.admin_email || '').trim().toLowerCase(),
+                tipo: TIPOS_ADMIN.includes(b.tipo) ? b.tipo : '', proyecto: '', dominio_id: null };
     if (!c.nombre) throw Object.assign(new Error('nombre'), { status: 400, msg: 'El nombre es obligatorio' });
+    // Una cuenta de proyecto dice de qué proyecto es; una legal, de qué dominio
+    if (c.tipo === 'proyecto') {
+      c.proyecto = String(b.proyecto || '').trim();
+      if (!c.proyecto) throw Object.assign(new Error('proyecto'), { status: 400, msg: 'Elige el proyecto de esta cuenta admin' });
+    }
+    if (c.tipo === 'legal') {
+      c.dominio_id = parseInt(b.dominio_id);
+      if (!Number.isInteger(c.dominio_id) || !(await pool.query('SELECT 1 FROM correo_servicios WHERE id = $1', [c.dominio_id])).rowCount) {
+        throw Object.assign(new Error('dominio'), { status: 400, msg: 'Elige el dominio legal de esta cuenta admin' });
+      }
+    }
     if (c.admin_email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(c.admin_email)) throw Object.assign(new Error('email'), { status: 400, msg: 'El correo admin no es válido' });
-    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5, proveedor=$6, admin_email=$7 WHERE id=$8',
-      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email, id]);
-    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas, proveedor, admin_email) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email])).rows[0].id;
+    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5, proveedor=$6, admin_email=$7, tipo=$8, proyecto=$9, dominio_id=$10 WHERE id=$11',
+      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email, c.tipo, c.proyecto, c.dominio_id, id]);
+    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas, proveedor, admin_email, tipo, proyecto, dominio_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
+      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email, c.tipo, c.proyecto, c.dominio_id])).rows[0].id;
     if (String(b.client_secret || '').trim()) await pool.query('UPDATE correo_zoho_cuentas SET client_secret_enc=$1 WHERE id=$2', [cifrar(String(b.client_secret).trim()), id]);
     zoho.olvidarToken(id);
     return id;
