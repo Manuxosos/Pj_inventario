@@ -351,7 +351,7 @@ export function TextoDoc({ contenido }) {
   );
 }
 
-export function VisorDoc({ doc, docs, roles, onClose, onEditar }) {
+function VisorDoc({ doc, docs, roles, onClose, onEditar }) {
   const t = TIPOS_DOC[doc.tipo] || TIPOS_DOC.procedimiento;
   const e = ESTADOS_DOC[doc.estado] || ESTADOS_DOC.borrador;
   const pasos = parseProcedimiento(doc.contenido).nodos.filter(n => !n.virtual).length;

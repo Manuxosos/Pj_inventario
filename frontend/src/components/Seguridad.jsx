@@ -51,7 +51,7 @@ export function Badge({ color, label }) {
 function errMsg(err, fallback) { return err?.response?.data?.error || fallback; }
 
 // ── Selector de actores responsables (área u automatización), de a varios ──
-export function ActorPicker({ actores, value, onChange }) {
+function ActorPicker({ actores, value, onChange }) {
   const [abierto, setAbierto] = useState(false);
   const ids = value || [];
   const seleccionados = ids.map(id => actores.find(a => a.id === id)).filter(Boolean);
@@ -544,7 +544,7 @@ export function EdificiosView({ cat, riesgos, controles }) {
   );
 }
 
-export function KanbanView({ riesgos, controles, recargar, showToast }) {
+function KanbanView({ riesgos, controles, recargar, showToast }) {
   const [modo, setModo] = useState('riesgos');
   const [dragId, setDragId] = useState(null);
   const columnas = modo === 'riesgos' ? Object.entries(EST_RIESGO_META) : Object.entries(EST_CTRL_META);
