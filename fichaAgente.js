@@ -28,7 +28,9 @@ const usuarioDe = (req) => ({ id: req.user.id, nombre: quien(req) });
 const normDoc = (n) => String(n || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
 const mascarar = (n) => (n ? `${'•'.repeat(Math.max(0, n.length - 3))}${n.slice(-3)}` : '');
 const fechaValida = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || '')) ? String(f) : null);
-const hoy = () => new Date().toISOString().slice(0, 10);
+// Fecha local (YYYY-MM-DD) del servidor: con toISOString saldría la de UTC
+const fechaLocal = (d) => { const f = new Date(d); return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`; };
+const hoy = () => fechaLocal(new Date());
 const txt = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
 const tituloNombre = (s) => String(s || '').toLowerCase().replace(/(^|[\s'.-])\p{L}/gu, m => m.toUpperCase()).trim();
 
@@ -61,7 +63,7 @@ async function moverPertenencia(db, persona, oficinaNueva, usuario, fecha = null
     await db.query(
       `INSERT INTO persona_pertenencias (persona_id, oficina_id, desde, hasta, jerarquia, nota, usuario_nombre)
        VALUES ($1,$2,COALESCE($3::date, CURRENT_DATE),$4,$5,'Ubicación anterior (registrada al cambiar)',$6)`,
-      [persona.id, persona.oficina_id, persona.created_at ? new Date(persona.created_at).toISOString().slice(0, 10) : null, f, persona.jerarquia || '', usuario.nombre || 'Sistema']);
+      [persona.id, persona.oficina_id, persona.created_at ? fechaLocal(persona.created_at) : null, f, persona.jerarquia || '', usuario.nombre || 'Sistema']);
   }
   for (const a of abiertas) {
     if (persona.oficina_id != null && a.oficina_id === persona.oficina_id && a.oficina_id !== oficinaNueva) {
@@ -456,7 +458,9 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
   async function lineaDeTiempo(id, desde) {
     const [{ rows: ev }, { rows: hist }, { rows: eqs }, { rows: tks }] = await Promise.all([
       pool.query(`SELECT id, tipo, fecha, titulo, valor_ant, valor_nuevo, nota, manual, usuario_nombre,
-                         CASE WHEN fecha = created_at::date THEN created_at ELSE fecha::timestamptz + INTERVAL '12 hours' END AS cuando
+                         -- Fecha elegida a mano (otro día): se ubica a mediodía; si es el mismo día
+                         -- (±1 por zona horaria), vale la hora real de carga
+                         CASE WHEN ABS(fecha - created_at::date) <= 1 THEN created_at ELSE fecha::timestamptz + INTERVAL '12 hours' END AS cuando
                     FROM persona_eventos WHERE persona_id = $1 ORDER BY cuando DESC LIMIT 500`, [id]),
       pool.query(`SELECT id, campo, valor_ant, valor_nuevo, usuario_nombre, created_at AS cuando FROM correo_historial
                    WHERE persona_id = $1 ORDER BY created_at DESC LIMIT 300`, [id]),
@@ -637,7 +641,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         await db.query('UPDATE persona_pertenencias SET hasta = $2 WHERE persona_id = $1 AND hasta IS NULL', [id, fecha]);
         avisar('agente_baja', { persona_id: id, nombre: p.nombre, codigo: base.codigo, edificio_id: base.edificio_id, motivo, usuario: usuario.nombre });
       } else if (accion === 'repostular') {
-        const antes = `${estadoAnt}${p.estado_motivo ? ` (${cat.nombreDe(p.estado === 'baja' ? cat.MOTIVOS_BAJA : cat.MOTIVOS_NO_TOMADO, p.estado_motivo)})` : ''}${p.estado_fecha ? ` el ${new Date(p.estado_fecha).toISOString().slice(0, 10)}` : ''}`;
+        const antes = `${estadoAnt}${p.estado_motivo ? ` (${cat.nombreDe(p.estado === 'baja' ? cat.MOTIVOS_BAJA : cat.MOTIVOS_NO_TOMADO, p.estado_motivo)})` : ''}${p.estado_fecha ? ` el ${fechaLocal(p.estado_fecha)}` : ''}`;
         await fijar('candidato');
         await registrarEvento(db, id, { tipo: 'postulacion', titulo: 'Vuelve a postular', ant: antes, nuevo: 'Candidato', nota, fecha }, usuario);
         if (p.oficina_id) await moverPertenencia(db, { ...p, oficina_id: null }, p.oficina_id, usuario, fecha);

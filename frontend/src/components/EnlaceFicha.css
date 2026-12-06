@@ -1,0 +1,22 @@
+/* Enlace a la ficha del agente, estado del ciclo de vida y avisos (compartidos) */
+.fa-estado { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; letter-spacing: .02em; }
+.fa-est-candidato { color: var(--neon-amber); }
+.fa-est-tomado { color: var(--neon-cyan); }
+.fa-est-activo { color: var(--neon-green); }
+.fa-est-no_tomado { color: var(--text-muted); }
+.fa-est-baja { color: var(--neon-pink); }
+
+.fa-enlace { color: var(--neon-cyan); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.fa-enlace:hover { text-decoration: underline; }
+
+.fa-aviso { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 10px; font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--neon-amber) 50%, transparent); background: rgba(255,184,0,.06); }
+.fa-aviso svg { flex-shrink: 0; margin-top: 2px; color: var(--neon-amber); }
+.fa-aviso small { color: var(--text-muted); }
+.fa-aviso-baja { border-color: color-mix(in srgb, var(--neon-pink) 50%, transparent); background: rgba(255,61,127,.06); }
+.fa-aviso-baja svg { color: var(--neon-pink); }
+.fa-aviso-info { border-color: color-mix(in srgb, var(--neon-cyan) 40%, transparent); background: rgba(0,245,255,.04); }
+.fa-aviso-info svg { color: var(--neon-cyan); }
+.fa-aviso-ok { border-color: color-mix(in srgb, var(--neon-green) 45%, transparent); background: rgba(0,255,157,.05); }
+.fa-aviso-ok svg { color: var(--neon-green); }
+

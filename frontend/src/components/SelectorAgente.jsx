@@ -3,6 +3,7 @@ import { Search, User, Laptop, UserPlus, X } from 'lucide-react';
 import { registrarAgente } from '../api';
 import { codigoAgente } from '../agente';
 import { slug } from './procedimiento';
+import EnlaceFicha, { EstadoAgente } from './EnlaceFicha';
 import './SelectorAgente.css';
 
 // Elegir un agente por su ID único. Se busca por nombre, nombre interno, ID
@@ -55,8 +56,9 @@ export default function SelectorAgente({ agentes, equipos, agente, onElegir, onR
   if (agente) {
     return (
       <div className="sa-elegido">
-        <span className="sa-codigo">{codigoAgente(agente.id)}</span>
+        <EnlaceFicha id={agente.id} />
         <b>{agente.nombre}</b>
+        {agente.estado && agente.estado !== 'activo' && <EstadoAgente estado={agente.estado} />}
         {agente.area && <small>{agente.area}</small>}
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => onElegir(null)}><X size={13} /> Cambiar</button>
       </div>
@@ -78,6 +80,7 @@ export default function SelectorAgente({ agentes, equipos, agente, onElegir, onR
                 <span className="sa-codigo">{codigoAgente(a.id)}</span>
                 <User size={13} /> <b>{a.nombre}</b>
                 <small>{[a.area, a.nombre_interno].filter(Boolean).join(' · ')}</small>
+                {a.estado && a.estado !== 'activo' && <EstadoAgente estado={a.estado} />}
                 {equipo && <span className="sa-tiene"><Laptop size={12} /> tiene {equipo.id_activo || equipo.numero_serie}</span>}
               </button>
             </li>

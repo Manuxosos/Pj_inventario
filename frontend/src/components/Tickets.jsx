@@ -10,6 +10,7 @@ import {
 import { parseProcedimiento, slug } from './procedimiento';
 import SelectorAgente from './SelectorAgente';
 import { codigoAgente } from '../agente';
+import EnlaceFicha from './EnlaceFicha';
 import './Tickets.css';
 
 // Tickets estandarizados: el IT elige qué hizo (catálogo de acciones), a
@@ -184,7 +185,7 @@ function TicketCard({ t, cat, esAdmin, borrando, onDelete }) {
         {t.tipo_id ? (
           <p className="tk-quien">
             {t.persona_id
-              ? <span><span className="sa-codigo">{codigoAgente(t.persona_id)}</span> {t.persona_nombre}{t.persona_area && <small> · {t.persona_area}</small>}</span>
+              ? <span><EnlaceFicha id={t.persona_id}><span className="sa-codigo">{codigoAgente(t.persona_id)}</span></EnlaceFicha> {t.persona_nombre}{t.persona_area && <small> · {t.persona_area}</small>}</span>
               : t.equipo_responsable && <span><User size={12} /> {t.equipo_responsable}</span>}
             {t.equipo_activo && <span><Laptop size={12} /> <span className="mono">{t.equipo_activo}</span>{t.equipo_piso && <small> · {t.equipo_piso}</small>}</span>}
             {t.edificio_nombre && <small>{t.edificio_nombre}</small>}
