@@ -1,0 +1,12 @@
+.campo-catalogo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.campo-catalogo > select { width: 100%; }
+.campo-catalogo .cc-fuera { border-color: var(--neon-amber); }
+.cc-nuevo {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 8px; border: 1px dashed var(--border-glow); border-radius: 8px;
+}
+.cc-nuevo > .form-input { flex: 1 1 160px; min-width: 0; }
+.cc-nuevo-acciones { display: flex; gap: 4px; }
+.cc-aviso { margin: 0; font-size: 12px; line-height: 1.35; }
+.cc-aviso-ok { color: var(--neon-green); }
+.cc-aviso-error { color: var(--neon-pink); }

@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { createEquipo, updateEquipo, getHistorialEquipo, updateNota, getOpciones, getAgentesRegistro, registrarAgente } from '../api';
+import { createEquipo, updateEquipo, getHistorialEquipo, updateNota, getAgentesRegistro, registrarAgente } from '../api';
+import CampoCatalogo from './CampoCatalogo';
+import { edificioEnFoco } from '../catalogos';
 import SelectorAgente from './SelectorAgente';
 import { codigoAgente } from '../agente';
 import { MessageSquare, MessageSquarePlus } from 'lucide-react';
@@ -7,7 +9,6 @@ import ConfirmModal from './ConfirmModal';
 import { CAMPO_LABEL } from '../campoLabel';
 import './EquipoModal.css';
 
-const OTRO_PISO = '__otro__';
 // Mismo catálogo que activos.js en el servidor
 const TIPOS_EQUIPO = { LAP: 'Laptop', PC: 'PC de escritorio', AIO: 'Todo en uno', MIN: 'Mini PC', SRV: 'Servidor', TAB: 'Tablet', OTR: 'Otro' };
 
@@ -21,19 +22,20 @@ const FIELDS = [
   { key: 'id_activo', label: 'ID Activo', group: 'general', type: 'idActivo' },
   { key: 'tipo', label: 'Tipo de dispositivo', group: 'general', type: 'select', labels: TIPOS_EQUIPO, options: Object.keys(TIPOS_EQUIPO) },
   { key: 'id_ex', label: 'ID EX', group: 'general' },
-  { key: 'piso', label: 'Piso', group: 'general', type: 'piso' },
-  { key: 'team', label: 'Responsable IT', group: 'general' },
+  // type 'catalogo': se elige de la lista del catálogo `tipo` (ver CampoCatalogo)
+  { key: 'piso', label: 'Piso', group: 'general', type: 'catalogo', tipo: 'piso', porEdificio: true },
+  { key: 'team', label: 'Responsable IT', group: 'general', type: 'catalogo', tipo: 'responsable_it' },
   { key: 'responsable', label: 'Agente', group: 'general', type: 'agente' },
   { key: 'estado', label: 'Estado', group: 'general', type: 'select',
     // "De baja" se maneja aparte desde el botón "Dar de baja" (pestaña
     // Bajas), no como un estado más: un equipo dado de baja se retira del
     // inventario en vez de quedar listado con ese estado.
     options: ['En uso', 'Disponible', 'En revisión'] },
-  { key: 'marca_modelo', label: 'Marca / Modelo', group: 'specs' },
-  { key: 'procesador', label: 'Procesador', group: 'specs' },
-  { key: 'ram', label: 'RAM', group: 'specs' },
-  { key: 'disco_duro', label: 'Disco Duro', group: 'specs' },
-  { key: 'so', label: 'Sistema Operativo', group: 'specs' },
+  { key: 'marca_modelo', label: 'Marca / Modelo', group: 'specs', type: 'catalogo', tipo: 'marca_modelo' },
+  { key: 'procesador', label: 'Procesador', group: 'specs', type: 'catalogo', tipo: 'procesador' },
+  { key: 'ram', label: 'RAM', group: 'specs', type: 'catalogo', tipo: 'ram' },
+  { key: 'disco_duro', label: 'Disco Duro', group: 'specs', type: 'catalogo', tipo: 'disco' },
+  { key: 'so', label: 'Sistema Operativo', group: 'specs', type: 'catalogo', tipo: 'so' },
   { key: 'numero_serie', label: 'Nº de Serie', group: 'specs' },
   { key: 'cargador', label: 'Cargador', group: 'accesorios', type: 'select', options: ['Si', 'No'] },
   { key: 'audifonos', label: 'Audífonos', group: 'accesorios', type: 'select', options: ['Si', 'No'] },
@@ -59,8 +61,8 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
   const [error,     setError]     = useState('');
   const [historial, setHistorial] = useState([]);
   const [notaEdit,  setNotaEdit]  = useState(null); // { id, nota }
-  const [pisos,      setPisos]      = useState([]);
-  const [pisoManual, setPisoManual] = useState(false);
+  // Los pisos que se ofrecen son los del edificio del equipo
+  const edificioId = edificioEnFoco(equipo?.edificio_id);
   const [confirmDescartar, setConfirmDescartar] = useState(false);
   // El agente se elige por su ID único (registro de personas); el texto del
   // responsable lo pone el servidor. persona_id solo viaja si se cambió.
@@ -84,7 +86,6 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
   }, [isView, equipo?.id]);
 
   useEffect(() => {
-    if (!isView) getOpciones().then(o => setPisos(o.pisos || []));
     if (!isView) getAgentesRegistro().then(setRegistro).catch(() => setRegistro({ agentes: [], equipos: [] }));
   }, [isView]);
 
@@ -97,12 +98,6 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
     const r = await getAgentesRegistro(); setRegistro(r);
     elegirAgente(r.agentes.find(a => a.id === nuevo.id) || nuevo);
   };
-
-  useEffect(() => {
-    if (form.piso && pisos.length && !pisos.includes(form.piso)) {
-      setPisoManual(true);
-    }
-  }, [pisos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleGuardarNota = async (hId, nota) => {
     await updateNota(hId, nota);
@@ -207,40 +202,11 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
                             )}
                           </div>
                         )
-                      ) : field.type === 'piso' ? (
-                        pisoManual ? (
-                          <div className="piso-manual-group">
-                            <input
-                              className="form-input"
-                              autoFocus
-                              placeholder="Ej: PISO 6"
-                              value={form.piso || ''}
-                              onChange={e => setForm(f => ({ ...f, piso: e.target.value }))}
-                            />
-                            {pisos.length > 0 && (
-                              <button type="button" className="btn-link-small" onClick={() => setPisoManual(false)}>
-                                Elegir de la lista
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <select
-                            className="form-input"
-                            value={form.piso || ''}
-                            onChange={e => {
-                              if (e.target.value === OTRO_PISO) {
-                                setPisoManual(true);
-                                setForm(f => ({ ...f, piso: '' }));
-                              } else {
-                                setForm(f => ({ ...f, piso: e.target.value }));
-                              }
-                            }}
-                          >
-                            <option value="">—</option>
-                            {pisos.map(o => <option key={o} value={o}>{o}</option>)}
-                            <option value={OTRO_PISO}>Otro (nuevo piso)...</option>
-                          </select>
-                        )
+                      ) : field.type === 'catalogo' ? (
+                        <CampoCatalogo tipo={field.tipo} value={form[field.key] || ''} ariaLabel={field.label}
+                          padre={field.porEdificio ? edificioId : undefined}
+                          contexto={`Equipo ${form.id_activo || form.numero_serie || 'nuevo'}`}
+                          onChange={v => setForm(f => ({ ...f, [field.key]: v }))} />
                       ) : field.type === 'textarea' ? (
                         <textarea
                           className="form-input"

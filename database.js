@@ -1138,6 +1138,50 @@ async function initSchema() {
   await pool.query(`CREATE INDEX IF NOT EXISTS telegram_mensajes_persona_idx ON telegram_mensajes (persona_id, destino_id) WHERE persona_id IS NOT NULL`);
   // Ajustes sueltos (hora del resumen diario, última fecha enviada…)
   await pool.query(`CREATE TABLE IF NOT EXISTS telegram_config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)`);
+  // ── Catálogos de opciones (ver catalogos.js) ───────────────────────────
+  // Toda entrada que sea una opción se elige de una lista. Único por tipo +
+  // padre + valor sin distinguir mayúsculas ni espacios (la misma clave que
+  // usa catalogos.js). `padre`: de qué depende el valor (piso → id del
+  // edificio, modelo de accesorio → categoría); '' si no depende de nada.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS catalogos (
+      id         SERIAL PRIMARY KEY,
+      tipo       TEXT NOT NULL,
+      valor      TEXT NOT NULL,
+      padre      TEXT NOT NULL DEFAULT '',
+      orden      INTEGER NOT NULL DEFAULT 0,
+      activo     BOOLEAN NOT NULL DEFAULT TRUE,
+      meta       JSONB NOT NULL DEFAULT '{}',
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS catalogos_tipo_padre_valor_uq
+    ON catalogos (tipo, padre, lower(btrim(regexp_replace(valor, '\\s+', ' ', 'g'))))`);
+  // Tipos ya sembrados desde los datos: no se vuelven a sembrar en cada
+  // arranque (así un valor que el admin quitó no reaparece solo).
+  await pool.query(`CREATE TABLE IF NOT EXISTS catalogos_sembrados (tipo TEXT PRIMARY KEY, sembrado_en TIMESTAMPTZ DEFAULT NOW())`);
+  // Pedidos de valores nuevos: el IT no agrega valores, los pide al admin
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS catalogo_solicitudes (
+      id             SERIAL PRIMARY KEY,
+      tipo           TEXT NOT NULL,
+      padre          TEXT NOT NULL DEFAULT '',
+      valor          TEXT NOT NULL,
+      nota           TEXT NOT NULL DEFAULT '',
+      contexto       TEXT NOT NULL DEFAULT '',
+      estado         TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','aprobada','rechazada')),
+      usuario_id     INTEGER,
+      usuario_nombre TEXT NOT NULL DEFAULT '',
+      edificio_id    INTEGER REFERENCES edificios(id) ON DELETE SET NULL,
+      resuelto_por   TEXT NOT NULL DEFAULT '',
+      resuelto_en    TIMESTAMPTZ,
+      respuesta      TEXT NOT NULL DEFAULT '',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  // Siembra idempotente desde los valores que ya hay en la base (no toca los registros)
+  await require('./catalogos').sembrar(pool);
 
   console.log('Schema listo.');
 }

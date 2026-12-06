@@ -58,6 +58,7 @@ function generarClave(largo = 14, { simbolos = true } = {}) {
 const zoho = require('./zohoMail')(descifrar);
 const personasReg = require('./personas');
 const { emitir } = require('./eventos');
+const catalogos = require('./catalogos');
 
 // ── Utilidades ───────────────────────────────────────────────────────────────
 // Clave de comparación de nombres: sin tildes, mayúsculas, espacios simples.
@@ -574,6 +575,18 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
     if (b.jerarquia !== undefined && !JERARQUIAS.includes(b.jerarquia)) return 'Jerarquía inválida';
     return null;
   }
+  // Edificio del sistema al que pertenece una oficina de Correos ('' si no tiene)
+  async function edificioDeOficina(db, oficinaId) {
+    if (oficinaId == null || oficinaId === '') return '';
+    const { rows: [o] } = await db.query('SELECT edificio_id FROM correo_oficinas WHERE id = $1', [parseInt(oficinaId)]);
+    return o?.edificio_id != null ? String(o.edificio_id) : '';
+  }
+  // Área, equipo/mesa y piso salen de sus catálogos (el piso, del edificio).
+  // Lanza { status: 400, msg } si algún valor no está en la lista.
+  async function validarCatalogosPersona(b, old, oficinaId) {
+    const padrePiso = await edificioDeOficina(pool, oficinaId);
+    await catalogos.validarCampos(pool, b, [['area', 'area'], ['equipo', 'mesa'], ['piso', 'piso', padrePiso]], old);
+  }
 
   r.post('/personas', async (req, res) => {
     try {
@@ -582,15 +595,19 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       if (req.body.oficina_id && !(await pool.query('SELECT 1 FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [parseInt(req.body.oficina_id)])).rowCount) {
         return res.status(400).json({ error: 'Elige un edificio del sistema.' });
       }
+      await validarCatalogosPersona(req.body, null, req.body.oficina_id);
       const { rows: [{ max }] } = await pool.query('SELECT COALESCE(MAX(orden), 0) AS max FROM correo_personas');
       const { rows: [p] } = await pool.query(
         `INSERT INTO correo_personas (orden, nombre, area, equipo, jerarquia, nota, oficina_id, piso) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
         [max + 1, req.body.nombre.trim(), (req.body.area || '').trim(), (req.body.equipo || '').trim(), req.body.jerarquia || 'Agente', (req.body.nota || '').trim(),
-         req.body.oficina_id ? parseInt(req.body.oficina_id) : null, String(req.body.piso || '').trim().toUpperCase()]
+         req.body.oficina_id ? parseInt(req.body.oficina_id) : null, String(req.body.piso || '').trim()]
       );
       await registrar(pool, req, { persona_id: p.id, persona_nombre: p.nombre, campo: 'creacion', nuevo: 'Persona agregada' });
       res.status(201).json(p);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.msg });
+      error500(res, err);
+    }
   });
 
   r.put('/personas/:id', async (req, res) => {
@@ -603,7 +620,8 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       if ((req.body.oficina_id !== undefined || req.body.piso !== undefined) && (await pool.query("SELECT 1 FROM equipos WHERE persona_id = $1 AND eliminado_en IS NULL AND piso IS NOT NULL AND piso <> 'BODEGA' LIMIT 1", [old.id])).rowCount) {
         return res.status(400).json({ error: `${old.nombre} tiene equipos en el inventario: su edificio y piso salen de ahí (se cambian en Agentes / Inventario).` });
       }
-      if (req.body.piso !== undefined) req.body.piso = String(req.body.piso || '').trim().toUpperCase();
+      if (req.body.piso !== undefined) req.body.piso = String(req.body.piso || '').trim();
+      await validarCatalogosPersona(req.body, old, req.body.oficina_id !== undefined ? req.body.oficina_id : old.oficina_id);
       const campos = ['nombre', 'area', 'equipo', 'jerarquia', 'nota', 'piso', 'nombre_interno'].filter(c => req.body[c] !== undefined && String(req.body[c]).trim() !== String(old[c]));
       for (const c of campos) {
         const nuevo = String(req.body[c]).trim();
@@ -625,7 +643,10 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
         }
       }
       res.json({ ok: true, cambios: n });
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.msg });
+      error500(res, err);
+    }
   });
 
   // POST /personas/ubicar-lote { ids, oficina_id, piso } — reparte de una vez
@@ -635,12 +656,13 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
   r.post('/personas/ubicar-lote', async (req, res) => {
     const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger);
     const of = parseInt(req.body.oficina_id);
-    const piso = String(req.body.piso || '').trim().toUpperCase();
+    let piso = String(req.body.piso || '').trim();
     if (!ids.length) return res.status(400).json({ error: 'No hay personas para mover' });
     const client = await pool.connect();
     try {
-      const { rows: [oficina] } = await client.query('SELECT id, nombre FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [of]);
+      const { rows: [oficina] } = await client.query('SELECT id, nombre, edificio_id FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [of]);
       if (!oficina) return res.status(400).json({ error: 'Elige un edificio del sistema' });
+      piso = await catalogos.validarValor(client, 'piso', piso, { padre: String(oficina.edificio_id) });
       await client.query('BEGIN');
       const { rows: personas } = await client.query(
         `SELECT p.* FROM correo_personas p WHERE p.id = ANY($1::int[])
@@ -652,7 +674,11 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       }
       await client.query('COMMIT');
       res.json({ ok: true, movidas: personas.length });
-    } catch (err) { await client.query('ROLLBACK').catch(() => {}); error500(res, err); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (err.status) return res.status(err.status).json({ error: err.msg });
+      error500(res, err);
+    }
     finally { client.release(); }
   });
 
@@ -935,13 +961,14 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
   const catalogo = (tabla, validar, columnas) => {
     r.post(`/${tabla}`, async (req, res) => {
       try {
-        const v = validar(req.body);
+        const v = await validar(req.body, null);
         if (typeof v === 'string') return res.status(400).json({ error: v });
         const { rows: [fila] } = await pool.query(
           `INSERT INTO correo_${tabla} (${columnas.join(',')}) VALUES (${columnas.map((_, i) => `$${i + 1}`).join(',')}) RETURNING *`,
           columnas.map(c => v[c]));
         res.status(201).json(fila);
       } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.msg });
         if (err.code === '23505') return res.status(400).json({ error: 'Ya existe en la lista' });
         if (err.code === '23503') return res.status(400).json({ error: 'El elemento relacionado (oficina, edificio o cuenta Zoho) ya no existe. Recarga la página.' });
         error500(res, err);
@@ -949,7 +976,9 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
     });
     r.put(`/${tabla}/:id`, async (req, res) => {
       try {
-        const v = validar(req.body);
+        const { rows: [old] } = await pool.query(`SELECT * FROM correo_${tabla} WHERE id = $1`, [req.params.id]);
+        if (!old) return res.status(404).json({ error: 'No encontrado' });
+        const v = await validar(req.body, old);
         if (typeof v === 'string') return res.status(400).json({ error: v });
         const { rowCount } = await pool.query(
           `UPDATE correo_${tabla} SET ${columnas.map((c, i) => `${c} = $${i + 1}`).join(', ')} WHERE id = $${columnas.length + 1}`,
@@ -957,6 +986,7 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
         if (!rowCount) return res.status(404).json({ error: 'No encontrado' });
         res.json({ ok: true });
       } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.msg });
         if (err.code === '23505') return res.status(400).json({ error: 'Ya existe en la lista' });
         if (err.code === '23503') return res.status(400).json({ error: 'El elemento relacionado (oficina, edificio o cuenta Zoho) ya no existe. Recarga la página.' });
         error500(res, err);
@@ -970,18 +1000,20 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       } catch (err) { error500(res, err); }
     });
   };
-  catalogo('oficinas', (b) => {
+  catalogo('oficinas', async (b, old) => {
     const nombre = String(b.nombre || '').trim();
     if (!nombre) return 'El nombre de la oficina es obligatorio';
     const edificio_id = b.edificio_id === '' || b.edificio_id == null ? null : parseInt(b.edificio_id);
-    return { nombre, pais: String(b.pais || '').trim(), ubicacion: String(b.ubicacion || '').trim(), edificio_id };
+    const pais = await catalogos.validarValor(pool, 'pais', String(b.pais || '').trim(), { anterior: old?.pais });
+    return { nombre, pais, ubicacion: String(b.ubicacion || '').trim(), edificio_id };
   }, ['nombre', 'pais', 'ubicacion', 'edificio_id']);
-  catalogo('servicios', (b) => {
+  catalogo('servicios', async (b, old) => {
     const dominio = String(b.dominio || '').trim().replace(/^@/, '').toLowerCase();
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dominio)) return 'El dominio no es válido (ejemplo: empresa.com)';
     const proveedor = PROVEEDORES.includes(b.proveedor) ? b.proveedor : 'Otro';
     const zoho_cuenta_id = b.zoho_cuenta_id === '' || b.zoho_cuenta_id == null ? null : parseInt(b.zoho_cuenta_id);
-    return { nombre: String(b.nombre || '').trim() || proveedor, dominio, proveedor, pais: String(b.pais || '').trim(),
+    const pais = await catalogos.validarValor(pool, 'pais', String(b.pais || '').trim(), { anterior: old?.pais });
+    return { nombre: String(b.nombre || '').trim() || proveedor, dominio, proveedor, pais,
              zoho_cuenta_id, notas: String(b.notas || '').trim(), tipo: TIPOS_ADMIN.includes(b.tipo) ? b.tipo : '' };
   }, ['nombre', 'dominio', 'proveedor', 'pais', 'zoho_cuenta_id', 'notas', 'tipo']);
 
@@ -1002,11 +1034,14 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
   });
 
   // ── Equipos: oficina + área, con su Slack y Telegram ─────────────────────
-  catalogo('equipos', (b) => {
+  catalogo('equipos', async (b, old) => {
     const oficina_id = parseInt(b.oficina_id);
-    const area = String(b.area || '').trim();
-    if (!Number.isInteger(oficina_id) || !area) return 'Oficina y área son obligatorias';
-    return { oficina_id, piso: String(b.piso || '').trim().toUpperCase(), area, proyecto: String(b.proyecto || '').trim(),
+    if (!Number.isInteger(oficina_id) || !String(b.area || '').trim()) return 'Oficina y área son obligatorias';
+    // Área, proyecto y piso salen de sus catálogos (el piso, del edificio)
+    const c = { area: String(b.area || '').trim(), proyecto: String(b.proyecto || '').trim(), piso: String(b.piso || '').trim() };
+    await catalogos.validarCampos(pool, c, [['area', 'area'], ['proyecto', 'proyecto'], ['piso', 'piso', await edificioDeOficina(pool, oficina_id)]], old);
+    const { area, proyecto, piso } = c;
+    return { oficina_id, piso, area, proyecto,
              slack: String(b.slack || '').trim(), telegram: String(b.telegram || '').trim(), notas: String(b.notas || '').trim() };
   }, ['oficina_id', 'piso', 'area', 'proyecto', 'slack', 'telegram', 'notas']);
 
@@ -1324,8 +1359,13 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       const oficinaPorNombre = new Map(oficinas.map(o => [normNombre(o.nombre), o]));
       let orden = Math.max(0, ...personas.map(p => p.orden));
 
-      const resumen = { formato, filas: registros.length, personasNuevas: [], correosNuevos: [], actualizados: [], sinCambios: 0, errores: [], serviciosNuevos: [], oficinasNuevas: [] };
+      const resumen = { formato, filas: registros.length, personasNuevas: [], correosNuevos: [], actualizados: [], sinCambios: 0, errores: [], serviciosNuevos: [], oficinasNuevas: [], fueraDeCatalogo: [] };
       const vistos = new Set();
+      // Valores de área, mesa y piso que no están en los catálogos: no frenan
+      // la importación, se informan en la vista previa para que el admin los
+      // agregue a la lista (o corrija el archivo).
+      const aRevisar = [];
+      const edificioOficina = new Map(oficinas.map(o => [o.id, o.edificio_id != null ? String(o.edificio_id) : '']));
 
       async function servicioPara(dominio, reg) {
         if (!dominio) return null;
@@ -1426,10 +1466,15 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
             }
           }
         }
+        const padrePiso = edificioOficina.get(oficina?.id ?? persona.oficina_id) ?? '';
+        aRevisar.push({ campo: 'area', tipo: 'area', valor: reg.area, fila },
+                      { campo: 'equipo', tipo: 'mesa', valor: reg.equipo, fila },
+                      { campo: 'piso', tipo: 'piso', valor: reg.piso, padre: padrePiso, fila });
         if (cambios.length) resumen.actualizados.push({ nombre: persona.nombre, correo: reg.direccion, cambios });
         else if (persona.id && cuenta?.id) resumen.sinCambios++;
       }
 
+      resumen.fueraDeCatalogo = await catalogos.desconocidos(client, aRevisar);
       if (aplicar) await client.query('COMMIT'); else await client.query('ROLLBACK');
       res.json({ ...resumen, aplicado: !!aplicar });
     } catch (err) {

@@ -206,3 +206,15 @@ export const probarTelegramDestino = (id)      => api.post(`/telegram/destinos/$
 export const detectarTelegramChats = ()        => api.get('/telegram/detectar').then(r => r.data);
 export const enviarTelegramResumen = ()        => api.post('/telegram/resumen/enviar').then(r => r.data);
 export const getTelegramMensajes  = (params)   => api.get('/telegram/mensajes', { params }).then(r => r.data);
+// Catálogos de opciones (listas para las entradas de datos)
+export const getCatalogos          = (tipo)      => api.get('/catalogos', { params: tipo ? { tipo } : undefined }).then(r => r.data);
+export const crearValorCatalogo    = (data)      => api.post('/catalogos', data).then(r => r.data);
+export const editarValorCatalogo   = (id, data)  => api.put(`/catalogos/${id}`, data).then(r => r.data);
+export const borrarValorCatalogo   = (id)        => api.delete(`/catalogos/${id}`).then(r => r.data);
+export const usosValorCatalogo     = (id)        => api.get(`/catalogos/${id}/usos`).then(r => r.data);
+export const ordenarCatalogo       = (ids)       => api.put('/catalogos/orden', { ids }).then(r => r.data);
+export const revisarCatalogo       = (tipo)      => api.get('/catalogos/revision', { params: { tipo } }).then(r => r.data);
+export const unificarCatalogo      = (tipo, grupos) => api.post('/catalogos/unificar', { tipo, grupos }).then(r => r.data);
+export const getSolicitudesCatalogo = (estado)   => api.get('/catalogos/solicitudes', { params: estado ? { estado } : undefined }).then(r => r.data);
+export const pedirValorCatalogo    = (data)      => api.post('/catalogos/solicitudes', data).then(r => r.data);
+export const resolverSolicitudCatalogo = (id, data) => api.put(`/catalogos/solicitudes/${id}`, data).then(r => r.data);

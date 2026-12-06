@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Pencil, Trash2, X, Check, Bluetooth, Usb } from 'lucide-react';
 import { IconoEdificio } from '../semantica';
 import { getAccesorios, crearAccesorio, actualizarAccesorio, eliminarAccesorio } from '../api';
+import CampoCatalogo from './CampoCatalogo';
 import './AccesorioCard.css';
 
 // Se usa tanto en el Dashboard como en la pestaña de Inventario, una
@@ -113,13 +114,10 @@ export default function AccesorioCard({ categoria, titulo, Icono, atributoOption
 
   const renderFormulario = (form, setForm, onGuardar, onCancelar, esNuevo) => (
     <div className={`accesorio-fila accesorio-fila-edit ${esNuevo ? 'accesorio-fila-nueva' : ''}`}>
-      <input
-        className="form-input"
-        value={form.modelo}
-        onChange={e => setForm(f => ({ ...f, modelo: e.target.value }))}
-        placeholder={esNuevo ? 'Modelo (ej. Logitech H390)' : 'Modelo'}
-        autoFocus={esNuevo}
-      />
+      {/* El modelo sale del catálogo de modelos de esta categoría */}
+      <CampoCatalogo tipo="accesorio_modelo" padre={categoria} value={form.modelo}
+        placeholder="Modelo" ariaLabel="Modelo" contexto={`Stock de ${titulo.toLowerCase()}`}
+        onChange={v => setForm(f => ({ ...f, modelo: v }))} />
       {tieneAtributo && (
         <select
           className="form-input"

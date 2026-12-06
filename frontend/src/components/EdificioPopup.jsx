@@ -7,6 +7,7 @@ import EdificioIso from './EdificioIso';
 import { metaEstado, ESTADOS_EQUIPO } from '../semantica';
 import { LeyendaEstados, IconoUbicacion } from './Etiquetas';
 import './EdificioPopup.css';
+import CampoCatalogo from './CampoCatalogo';
 
 function iniciales(nombre) {
   return nombre.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
@@ -338,7 +339,7 @@ function TrasladoDialog({ traslado, origen, onClose, onHecho }) {
     : [];
 
   const confirmar = async () => {
-    if (!piso.trim()) { setError('Elige o escribe el piso de destino.'); return; }
+    if (!piso.trim()) { setError('Elige el piso de destino.'); return; }
     if (modo === 'intercambiar' && !conQuien) { setError('Elige con qué agente intercambiar.'); return; }
     setGuardando(true);
     setError('');
@@ -391,7 +392,9 @@ function TrasladoDialog({ traslado, origen, onClose, onHecho }) {
                 {pisosDestino.map(p => <option key={p} value={p}>{p}</option>)}
               </select>
             ) : (
-              <input id="traslado-piso" className="form-input" value={piso} onChange={e => setPiso(e.target.value)} placeholder="Ej: PISO 1" />
+              // Edificio sin agentes todavía: el piso se elige del catálogo de pisos del destino
+              <CampoCatalogo id="traslado-piso" tipo="piso" padre={destino.id} value={piso} ariaLabel="Piso de destino"
+                contexto={`Traslado de ${agente} a ${destino.nombre}`} onChange={setPiso} />
             )}
           </div>
 

@@ -10,6 +10,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from 'recharts';
 import ConfirmModal from './ConfirmModal';
+import CampoCatalogo from './CampoCatalogo';
 import './Gastos.css';
 
 const PERIODICIDADES = [
@@ -420,7 +421,8 @@ function GastoModal({ mode, data, esGlobal, edificios, onClose, onSaved }) {
 
               <div className="form-group">
                 <label className="form-label">Proveedor (opcional)</label>
-                <input className="form-input" value={form.proveedor} onChange={e => set('proveedor', e.target.value)} />
+                <CampoCatalogo tipo="gasto_proveedor" value={form.proveedor || ''} ariaLabel="Proveedor"
+                  contexto={`Gasto ${form.concepto || 'nuevo'}`} onChange={v => set('proveedor', v)} />
               </div>
 
               <div className="form-group">
