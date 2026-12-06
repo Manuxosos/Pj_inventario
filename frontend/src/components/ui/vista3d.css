@@ -1,0 +1,32 @@
+/* Modelos 3D del recorrido: quietos, tocables, color = estado */
+.v3d { width: 100%; max-height: 460px; display: block; overflow: visible; animation: v3d-acercar .3s ease-out both; }
+.v3d-mesa { max-height: 380px; }
+/* Una sola transición corta al entrar a un nivel: sensación de "acercarse" */
+@keyframes v3d-acercar { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .v3d { animation: none; } }
+
+.v3d-suelo { fill: color-mix(in srgb, var(--neon-cyan) 4%, transparent); stroke: color-mix(in srgb, var(--neon-cyan) 22%, transparent); stroke-width: 1; stroke-dasharray: 5 5; }
+
+.v3d polygon { stroke-width: 1; stroke-linejoin: round; }
+.v3d-sup { fill: color-mix(in srgb, var(--t, var(--neon-cyan)) 34%, var(--surface)); stroke: color-mix(in srgb, var(--t, var(--neon-cyan)) 70%, transparent); }
+.v3d-izq { fill: color-mix(in srgb, var(--t, var(--neon-cyan)) 18%, var(--surface)); stroke: color-mix(in srgb, var(--t, var(--neon-cyan)) 45%, transparent); }
+.v3d-der { fill: color-mix(in srgb, var(--t, var(--neon-cyan)) 10%, var(--surface)); stroke: color-mix(in srgb, var(--t, var(--neon-cyan)) 45%, transparent); }
+
+/* El escritorio es neutro; el color lo llevan los puestos (las personas) */
+.v3d-escritorio .v3d-sup { fill: color-mix(in srgb, var(--neon-cyan) 12%, var(--surface)); stroke: color-mix(in srgb, var(--neon-cyan) 35%, transparent); }
+.v3d-escritorio .v3d-izq, .v3d-escritorio .v3d-der { fill: color-mix(in srgb, var(--neon-cyan) 6%, var(--surface)); stroke: color-mix(in srgb, var(--neon-cyan) 25%, transparent); }
+
+.v3d-pieza, .v3d-puesto[role="button"] { cursor: pointer; outline: none; }
+.v3d-pieza:hover .v3d-sup, .v3d-pieza:focus-visible .v3d-sup,
+.v3d-puesto[role="button"]:hover .v3d-sup, .v3d-puesto[role="button"]:focus-visible .v3d-sup { fill: color-mix(in srgb, var(--t, var(--neon-cyan)) 60%, var(--surface)); stroke: #fff; stroke-width: 1.5; }
+.v3d-isla.v3d-pieza:hover .v3d-escritorio .v3d-sup, .v3d-isla.v3d-pieza:focus-visible .v3d-escritorio .v3d-sup { stroke: #fff; stroke-width: 1.5; }
+
+.v3d text { font-family: var(--font-body); pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+.v3d-etq { fill: var(--text); font-size: 13px; font-weight: 700; }
+.v3d-etq-sub { fill: var(--text-muted); font-size: 11px; }
+.v3d-etq-centro { text-anchor: middle; font-size: 11.5px; }
+.v3d-sigla { fill: var(--text); font-size: 10px; font-weight: 700; text-anchor: middle; }
+
+/* Modelo + lista lado a lado; en pantallas angostas, uno debajo del otro */
+.v3d-con-lista { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 18px; align-items: start; }
+@media (max-width: 900px) { .v3d-con-lista { grid-template-columns: 1fr; } }

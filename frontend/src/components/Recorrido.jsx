@@ -10,6 +10,7 @@ import EdificioIso from './EdificioIso';
 import { getRecorridoEdificios, getRecorridoEdificio, getRecorridoPiso, getRecorridoMesa } from '../api';
 import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha, Indicador, Pagina, Progreso, Checks } from './ui';
 import AlertasRegistro from './AlertasRegistro';
+import { TorrePisos, PlantaIso } from './ui/Vista3D';
 import { migasDe, rutaEdificio, rutaPiso, rutaMesa, rutaAgente } from '../recorrido';
 
 const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
@@ -17,6 +18,12 @@ const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(p 
 const urgencia = (e) => (!e.resumen.agentes && !e.resumen.candidatos ? 0
   : e.pendientes.some(p => p.tono === 'rojo') ? 3 : e.pendientes.length ? 2 : 1);
 const LEYENDA = 'Íconos: equipo · correo · sistemas · tickets. Verde = listo · ámbar = a medias · rojo = falta.';
+// Color de una persona en los modelos 3D: listo / a medias / falta / candidato
+const tonoAgente = (a) => (a.estado === 'candidato' ? 'neutro'
+  : a.equipos > 0 && a.correo === 'ok' ? 'ok' : a.equipos > 0 || a.correo === 'ok' ? 'ambar' : 'rojo');
+const tonoResumen = (r) => (!r.agentes ? 'neutro' : r.listos >= r.agentes ? 'ok' : r.listos >= r.agentes * 0.6 ? 'ambar' : 'rojo');
+const puestoDe = (a) => ({ key: a.id, tono: tonoAgente(a), sigla: iniciales(a.nombre),
+  titulo: `${a.nombre} (${a.codigo}) · ${a.equipos ? 'con equipo' : 'sin equipo'} · ${a.correo === 'ok' ? 'con correo' : 'sin correo'}` });
 const ESTADO_AGENTE = { candidato: ['Candidato', 'neutro'], tomado: ['En ingreso', 'ambar'], activo: ['Activo', 'ok'] };
 
 // Fila de un agente con sus indicadores: equipo, correo, sistemas, tickets
@@ -144,7 +151,11 @@ export default function Recorrido({ refresh, puedeCorreos }) {
         <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
         {listaPendiente}
         <TarjetasResumen items={resumenTarjetas(datos.resumen, datos.equipos, navigate, ed.id)} />
-        <Seccion icono={Layers} titulo="Pisos" contador={datos.pisos.length}>
+        <Seccion icono={Layers} titulo="Pisos" contador={datos.pisos.length} ayuda="Toca un piso del edificio para entrar. El color dice cuántos agentes están listos.">
+          <div className="v3d-con-lista">
+          <TorrePisos onElegir={(k) => navigate(rutaPiso(ed.id, k))}
+            pisos={[...datos.pisos].filter(p => p.piso !== 'SIN PISO').reverse().map(p => ({
+              key: p.piso, nombre: p.piso, tono: tonoResumen(p.resumen), detalle: `${p.resumen.listos} de ${p.resumen.agentes} listos` }))} />
           <div className="ui-lista">
             {datos.pisos.map(p => (
               <FilaFicha key={p.piso} to={rutaPiso(ed.id, p.piso)} icono={<Layers size={16} />} titulo={p.piso}
@@ -152,6 +163,7 @@ export default function Recorrido({ refresh, puedeCorreos }) {
                 <Progreso compacto valor={p.resumen.listos} total={p.resumen.agentes} />
               </FilaFicha>
             ))}
+          </div>
           </div>
         </Seccion>
       </Pagina>
@@ -168,6 +180,11 @@ export default function Recorrido({ refresh, puedeCorreos }) {
         <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
         {listaPendiente}
         <TarjetasResumen items={resumenTarjetas(datos.resumen, datos.equipos, navigate, ed.id)} />
+        <Seccion icono={Armchair} titulo="Plano del piso" ayuda="Cada bloque es un puesto con su agente. Toca una mesa para entrar.">
+          <PlantaIso onGrupo={(k) => navigate(rutaMesa(ed.id, piso, k))}
+            grupos={datos.mesas.map(m => ({ key: m.mesa, nombre: m.mesa, tono: tonoResumen(m.resumen),
+              puestos: datos.agentes.filter(a => (a.mesa || 'Sin mesa') === m.mesa).map(puestoDe) }))} />
+        </Seccion>
         <Seccion icono={Armchair} titulo="Mesas" contador={datos.mesas.length}>
           <div className="ui-lista">
             {datos.mesas.map(m => (
@@ -190,6 +207,10 @@ export default function Recorrido({ refresh, puedeCorreos }) {
         subtitulo={`${ed.nombre} · ${piso} · ${datos.resumen.agentes} agentes${datos.resumen.candidatos ? ` · ${datos.resumen.candidatos} candidatos` : ''}`} />
       <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
       {listaPendiente}
+      <Seccion icono={Armchair} titulo="La mesa" ayuda="Cada puesto es un agente. Tócalo para abrir su ficha.">
+        <PlantaIso onPuesto={(id) => navigate(rutaAgente(id))}
+          grupos={[{ key: mesa, nombre: mesa, tono: tonoResumen(datos.resumen), puestos: datos.agentes.map(puestoDe) }]} />
+      </Seccion>
       <Seccion icono={Users} titulo="Agentes" contador={datos.agentes.length} ayuda={LEYENDA}>
         <div className="ui-lista">{datos.agentes.map(a => <FilaAgente key={a.id} a={a} />)}</div>
       </Seccion>
