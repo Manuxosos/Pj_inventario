@@ -261,3 +261,11 @@ export const cambiarTicket       = (id, data)     => api.patch(`/cola/${id}`, da
 export const comentarTicket      = (id, texto)    => api.post(`/cola/${id}/comentarios`, { texto }).then(r => r.data);
 // Agentes y equipos elegibles para un ticket (sin limitar al edificio activo)
 export const getElegiblesTicket  = ()             => api.get('/tickets/catalogo', { params: { edificio: undefined } }).then(r => r.data);
+// ── Gobernanza (rediseño) ──
+export const getGobernanzaResumen   = ()         => api.get('/gobernanza/resumen').then(r => r.data);
+export const getPlanAcciones        = ()         => api.get('/gobernanza/acciones').then(r => r.data);
+export const actualizarPlanAccion   = (id, d)    => api.put(`/gobernanza/acciones/${id}`, d).then(r => r.data);
+export const getEvidenciaControles  = ()         => api.get('/gobernanza/controles/evidencia').then(r => r.data);
+export const guardarEvidenciaControl = (id, d)   => api.put(`/gobernanza/controles/${encodeURIComponent(id)}/evidencia`, d).then(r => r.data);
+export const getSistemaResumen      = ()         => api.get('/gobernanza/sistema').then(r => r.data);
+export const getRegistroEventos     = (params)   => api.get('/gobernanza/registro/eventos', { params }).then(r => r.data);

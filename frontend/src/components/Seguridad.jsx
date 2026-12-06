@@ -44,7 +44,7 @@ const FASE_META = {
 };
 const TIPO_ACTIVO = { informacion: 'Información', aplicacion: 'Aplicación' };
 
-function Badge({ color, label }) {
+export function Badge({ color, label }) {
   return <span className="seg-badge" style={{ '--c': color }}>{label}</span>;
 }
 
@@ -91,7 +91,7 @@ function ActorPicker({ actores, value, onChange }) {
 }
 
 // Selector genérico de varios ítems (riesgos o controles relacionados a una acción).
-function RefPicker({ label, opciones, value, onChange }) {
+export function RefPicker({ label, opciones, value, onChange }) {
   const [abierto, setAbierto] = useState(false);
   const ids = value || [];
   const toggle = (id) => onChange(ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]);
@@ -247,7 +247,7 @@ function AccionForm({ cat, riesgos, controles, inicial, onGuardar, onCancelar })
 
 // ═══════════════════════════════════ Pestañas de gestión ═══════════════════
 
-function RiesgosTab({ cat, riesgos, controles, recargar, showToast }) {
+export function RiesgosTab({ cat, riesgos, controles, recargar, showToast }) {
   const [nuevo, setNuevo] = useState(false);
   const [editando, setEditando] = useState(null);
   const [borrando, setBorrando] = useState(null);
@@ -305,7 +305,7 @@ function RiesgosTab({ cat, riesgos, controles, recargar, showToast }) {
   );
 }
 
-function ControlesTab({ cat, riesgos, controles, recargar, showToast }) {
+export function ControlesTab({ cat, riesgos, controles, recargar, showToast }) {
   const [nuevo, setNuevo] = useState(false);
   const [editando, setEditando] = useState(null);
   const [borrando, setBorrando] = useState(null);
@@ -372,7 +372,7 @@ function ControlesTab({ cat, riesgos, controles, recargar, showToast }) {
   );
 }
 
-function ActivosTab({ cat, activos, recargar, showToast }) {
+export function ActivosTab({ cat, activos, recargar, showToast }) {
   const [nuevo, setNuevo] = useState(false);
   const [editando, setEditando] = useState(null);
   const [borrando, setBorrando] = useState(null);
@@ -509,7 +509,7 @@ const NIVEL_SEG_META = {
   bajo:  { label: 'Bajo control',       color: 'var(--seg-verde)' },
 };
 
-function EdificiosView({ cat, riesgos, controles }) {
+export function EdificiosView({ cat, riesgos, controles }) {
   const grupos = [{ id: null, nombre: 'Toda la empresa', global: true }, ...cat.edificios];
   return (
     <div className="seg-edificios-grid">
@@ -592,7 +592,7 @@ function KanbanView({ riesgos, controles, recargar, showToast }) {
   );
 }
 
-function FlujoView({ riesgos, controles, acciones }) {
+export function FlujoView({ riesgos, controles, acciones }) {
   return (
     <div className="seg-flujo">
       {riesgos.map(rie => {
