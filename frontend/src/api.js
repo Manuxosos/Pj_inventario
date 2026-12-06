@@ -239,3 +239,13 @@ export const unificarCatalogo      = (tipo, grupos) => api.post('/catalogos/unif
 export const getSolicitudesCatalogo = (estado)   => api.get('/catalogos/solicitudes', { params: estado ? { estado } : undefined }).then(r => r.data);
 export const pedirValorCatalogo    = (data)      => api.post('/catalogos/solicitudes', data).then(r => r.data);
 export const resolverSolicitudCatalogo = (id, data) => api.put(`/catalogos/solicitudes/${id}`, data).then(r => r.data);
+
+// Recorrido: Edificio › Piso › Mesa › Agente (ver docs/DISENO_UX.md)
+const enc = encodeURIComponent;
+export const getRecorridoEdificios = ()               => api.get('/recorrido/edificios').then(r => r.data);
+export const getRecorridoEdificio  = (id)             => api.get(`/recorrido/edificios/${id}`).then(r => r.data);
+export const getRecorridoPiso      = (id, piso)       => api.get(`/recorrido/edificios/${id}/pisos/${enc(piso)}`).then(r => r.data);
+export const getRecorridoMesa      = (id, piso, mesa) => api.get(`/recorrido/edificios/${id}/pisos/${enc(piso)}/mesas/${enc(mesa)}`).then(r => r.data);
+export const getUbicacionAgente    = (id)             => api.get(`/recorrido/ubicacion/agente/${id}`).then(r => r.data);
+export const getUbicacionEquipo    = (id)             => api.get(`/recorrido/ubicacion/equipo/${id}`).then(r => r.data);
+export const buscarTodo            = (q)              => api.get('/recorrido/buscar', { params: { q } }).then(r => r.data);

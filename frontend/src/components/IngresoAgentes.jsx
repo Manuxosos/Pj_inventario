@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { UserPlus, Search, X, IdCard } from 'lucide-react';
 import { getFichas, getFichaCatalogos, crearCandidato, buscarAntecedente } from '../api';
 import { EstadoAgente, Antecedente } from './EnlaceFicha';
@@ -18,11 +18,12 @@ const GRUPOS = [
 
 export default function IngresoAgentes({ rol, refresh, showToast }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [grupo, setGrupo] = useState('candidato,tomado');
   const [q, setQ] = useState('');
   const [datos, setDatos] = useState({ personas: [], conteo: {} });
   const [cargando, setCargando] = useState(true);
-  const [nuevo, setNuevo] = useState(false);
+  const [nuevo, setNuevo] = useState(!!location.state?.nuevo);
   const puedeEditar = rol === 'admin' || rol === 'it';
 
   const cargar = useCallback(() => getFichas({ estado: grupo || undefined, q: q.trim() || undefined })

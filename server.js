@@ -1781,6 +1781,7 @@ app.use('/api/correos', require('./correos')({ pool, error500, usuarioActual, ni
 
 // Ficha única del agente: identidad, ciclo de vida, RRHH, perfiles, documentos
 app.use('/api/fichas', fichaAgente({ pool, error500, esSuperAdmin, scopeEdificio }));
+app.use('/api/recorrido', require('./recorrido')({ pool, error500 }));
 
 // ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
 app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));

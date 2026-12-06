@@ -1,15 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Laptop, User, CheckSquare, X } from 'lucide-react';
-import { getEquipos, getFichas, getTareas } from '../api';
-import { EstadoAgente } from './EnlaceFicha';
-import { rutaFicha } from '../fichaAgente';
+import { Search, Laptop, User, CheckSquare, X, Ticket } from 'lucide-react';
+import { buscarTodo, getTareas } from '../api';
 import './GlobalSearch.css';
 
 export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
   const [query, setQuery] = useState('');
-  const [equiposRes, setEquiposRes] = useState([]);
-  const [agentesRes, setAgentesRes] = useState([]);
+  const [resultados, setResultados] = useState([]);
   const navigate = useNavigate();
   const [tareasTodos, setTareasTodos] = useState([]);
   const inputRef = useRef(null);
@@ -28,9 +25,9 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
   useEffect(() => {
     if (!query.trim()) return;
     const t = setTimeout(() => {
-      getEquipos({ search: query.trim() }).then(d => setEquiposRes(d.slice(0, 6)));
-      // Agentes del registro (nombre, nombre real, nombre interno, AG-0000)
-      getFichas({ q: query.trim() }).then(d => setAgentesRes(d.personas.slice(0, 6))).catch(() => setAgentesRes([]));
+      // Búsqueda universal: cédula, nombre, AG-0000, correo, ID de activo,
+      // serie o #ticket. Cada resultado lleva a su ficha dentro del recorrido.
+      buscarTodo(query.trim()).then(setResultados).catch(() => setResultados([]));
     }, 200);
     return () => clearTimeout(t);
   }, [query]);
@@ -43,7 +40,16 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
       ).slice(0, 6)
     : [];
 
-  const sinResultados = q && equiposRes.length === 0 && agentesRes.length === 0 && tareasRes.length === 0;
+  const agentesRes = resultados.filter(r => r.tipo === 'agente');
+  const equiposRes = resultados.filter(r => r.tipo === 'equipo');
+  const ticketsRes = resultados.filter(r => r.tipo === 'ticket');
+  const ir = (r) => {
+    if (r.tipo === 'equipo') onOpenEquipo(r.id, r.ruta);
+    else if (r.tipo === 'ticket') navigate('/tickets', { state: { ticket: r.id } });
+    else navigate(r.ruta);
+    onClose();
+  };
+  const sinResultados = q && resultados.length === 0 && tareasRes.length === 0;
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -53,7 +59,7 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
           <input
             ref={inputRef}
             className="global-search-input"
-            placeholder="Buscar equipos, agentes o tareas..."
+            placeholder="Cédula, nombre, AG-0000, correo, ID de activo, serie o #ticket…"
             value={query}
             onChange={e => setQuery(e.target.value)}
           />
@@ -67,37 +73,21 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
             <p className="global-search-hint">Sin resultados para "{query}".</p>
           ) : (
             <>
-              {equiposRes.length > 0 && (
-                <div className="global-search-grupo">
-                  <span className="global-search-grupo-titulo">Equipos</span>
-                  {equiposRes.map(eq => (
-                    <div key={eq.id} className="global-search-item"
-                      onClick={() => { onOpenEquipo(eq.id); onClose(); }}>
-                      <Laptop size={14} className="global-search-item-icon" />
+              {[['Agentes', agentesRes, User], ['Equipos', equiposRes, Laptop], ['Tickets', ticketsRes, Ticket]].map(([titulo, lista, Icono]) => lista.length > 0 && (
+                <div key={titulo} className="global-search-grupo">
+                  <span className="global-search-grupo-titulo">{titulo}</span>
+                  {lista.map(r => (
+                    <div key={`${r.tipo}-${r.id}`} className="global-search-item" role="button" tabIndex={0}
+                      onClick={() => ir(r)} onKeyDown={e => e.key === 'Enter' && ir(r)}>
+                      <Icono size={14} className="global-search-item-icon" />
                       <span className="global-search-item-texto">
-                        {eq.marca_modelo || 'Sin modelo'} <span className="global-search-item-sub">· {eq.id_activo || eq.numero_serie || '—'} · {eq.piso || 'Sin piso'}</span>
+                        {r.codigo && <span className="sa-codigo">{r.codigo}</span>} {r.titulo}{' '}
+                        <span className="global-search-item-sub">· {r.detalle || '—'}</span>
                       </span>
                     </div>
                   ))}
                 </div>
-              )}
-
-              {agentesRes.length > 0 && (
-                <div className="global-search-grupo">
-                  <span className="global-search-grupo-titulo">Agentes</span>
-                  {agentesRes.map(a => (
-                    <div key={a.id} className="global-search-item"
-                      onClick={() => { navigate(rutaFicha(a.id)); onClose(); }}>
-                      <User size={14} className="global-search-item-icon" />
-                      <span className="global-search-item-texto">
-                        <span className="sa-codigo">{a.codigo}</span> {a.nombre}{' '}
-                        <span className="global-search-item-sub">· {[a.edificio, a.piso, a.area].filter(Boolean).join(' · ') || 'Sin ubicación'}</span>{' '}
-                        {a.estado !== 'activo' && <EstadoAgente estado={a.estado} />}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              ))}
 
               {tareasRes.length > 0 && (
                 <div className="global-search-grupo">

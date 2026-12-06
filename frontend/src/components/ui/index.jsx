@@ -1,0 +1,179 @@
+// Kit de pantalla común (ver docs/DISENO_UX.md §4). Toda pantalla de
+// Operación se arma con estas piezas para que todo se vea y se use igual:
+// migas arriba, cabecera de la ficha, el siguiente paso, tarjetas de resumen,
+// "qué falta aquí" y secciones apiladas. Los flujos de más de un paso usan
+// FlujoGuiado.
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronRight, ArrowRight, AlertTriangle, CheckCircle2, X, ChevronLeft } from 'lucide-react';
+import './ui.css';
+
+// Migas: [{ label, to }]; la última es donde estás (sin enlace)
+export function Migas({ items }) {
+  const lista = items.filter(Boolean);
+  return (
+    <nav className="ui-migas" aria-label="Dónde estás">
+      {lista.map((it, i) => {
+        const ultima = i === lista.length - 1;
+        return (
+          <span key={`${it.label}-${i}`} className="ui-miga">
+            {ultima || !it.to
+              ? <span className={ultima ? 'ui-miga-actual' : ''} aria-current={ultima ? 'page' : undefined}>{it.icono}{it.label}</span>
+              : <Link to={it.to}>{it.icono}{it.label}</Link>}
+            {!ultima && <ChevronRight size={13} className="ui-miga-sep" aria-hidden="true" />}
+          </span>
+        );
+      })}
+    </nav>
+  );
+}
+
+// Cabecera de una ficha (agente, equipo, edificio, piso, mesa)
+export function CabeceraFicha({ avatar, icono: Icono, titulo, codigo, chips, subtitulo, acciones, tono }) {
+  return (
+    <header className="card ui-cabecera">
+      {avatar != null
+        ? <span className="ui-avatar" data-tono={tono}>{avatar}</span>
+        : Icono && <span className="ui-avatar ui-avatar-icono" data-tono={tono}><Icono size={22} /></span>}
+      <div className="ui-cab-datos">
+        <h2>{titulo} {codigo && <span className="ui-codigo">{codigo}</span>} {chips}</h2>
+        {subtitulo && <div className="ui-cab-sub">{subtitulo}</div>}
+      </div>
+      {acciones && <div className="ui-cab-acciones">{acciones}</div>}
+    </header>
+  );
+}
+
+// El próximo paso del flujo en curso, resuelto ahí mismo
+export function SiguientePaso({ etiqueta = 'Siguiente paso', texto, detalle, paso, total, accion, tono = 'ambar', hecho }) {
+  if (hecho) {
+    return (
+      <div className="ui-siguiente ui-siguiente-ok">
+        <CheckCircle2 size={18} /><span className="ui-sig-txt"><b>{texto}</b>{detalle && <small>{detalle}</small>}</span>
+      </div>
+    );
+  }
+  return (
+    <div className={`ui-siguiente ui-siguiente-${tono}`}>
+      <ArrowRight size={18} />
+      <span className="ui-sig-txt">
+        <small>{etiqueta}{paso ? ` · ${paso} de ${total}` : ''}</small>
+        <b>{texto}</b>
+        {detalle && <small>{detalle}</small>}
+      </span>
+      {accion && <button className="btn btn-primary btn-sm" onClick={accion.onClick}>{accion.label}</button>}
+    </div>
+  );
+}
+
+// Tarjetas de resumen: [{ key, icono, etiqueta, valor, tono: ok|ambar|rojo|neutro, onClick }]
+export function TarjetasResumen({ items }) {
+  return (
+    <div className="ui-tarjetas">
+      {items.map(({ key, icono: Icono, etiqueta, valor, tono = 'neutro', onClick }) => (
+        <button key={key} type="button" className={`ui-tarjeta ui-tono-${tono}`} onClick={onClick} disabled={!onClick}>
+          <span className="ui-tarjeta-etq">{Icono && <Icono size={14} />} {etiqueta}</span>
+          <b>{valor}</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Sección de una ficha (apiladas, en una sola columna)
+export function Seccion({ id, icono: Icono, titulo, contador, acciones, ayuda, children }) {
+  return (
+    <section id={id} className="card ui-seccion">
+      <div className="ui-sec-cab">
+        <h3>{Icono && <Icono size={16} />} {titulo}{contador != null && <span className="ui-contador">{contador}</span>}</h3>
+        {acciones && <div className="ui-sec-acciones">{acciones}</div>}
+      </div>
+      {ayuda && <p className="ui-ayuda">{ayuda}</p>}
+      {children}
+    </section>
+  );
+}
+
+// "Qué falta aquí": [{ key, tono, titulo, accion }] → onElegir(item)
+export function ListaPendientes({ items, activo, onElegir, vacio = 'Todo en orden aquí.' }) {
+  if (!items?.length) return <div className="ui-pendientes-ok"><CheckCircle2 size={16} /> {vacio}</div>;
+  return (
+    <div className="ui-pendientes" role="list">
+      {items.map(it => (
+        <button key={it.key} type="button" role="listitem" className={`ui-pendiente ui-tono-${it.tono} ${activo === it.key ? 'activo' : ''}`}
+          onClick={() => onElegir?.(it)} aria-pressed={activo === it.key}>
+          <AlertTriangle size={15} />
+          <span>{it.titulo}</span>
+          {it.accion && <em>{it.accion} <ChevronRight size={13} /></em>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Fila de una lista que lleva a una ficha
+export function FilaFicha({ to, onClick, icono, titulo, codigo, detalle, estado, children }) {
+  const contenido = (
+    <>
+      {icono && <span className="ui-fila-icono">{icono}</span>}
+      <span className="ui-fila-txt">
+        <b>{titulo}{codigo && <span className="ui-codigo">{codigo}</span>}</b>
+        {detalle && <small>{detalle}</small>}
+      </span>
+      {children && <span className="ui-fila-extra">{children}</span>}
+      {estado}
+      <ChevronRight size={16} className="ui-fila-ir" aria-hidden="true" />
+    </>
+  );
+  return to
+    ? <Link to={to} className="ui-fila">{contenido}</Link>
+    : <button type="button" className="ui-fila" onClick={onClick}>{contenido}</button>;
+}
+
+// Indicador compacto (punto + texto) para estados en filas
+export function Indicador({ tono = 'neutro', children, title }) {
+  return <span className={`ui-indicador ui-tono-${tono}`} title={title}><i aria-hidden="true" />{children}</span>;
+}
+
+// Flujo guiado: pasos numerados, uno por pantalla, con resumen final.
+// pasos: [{ titulo, render: () => JSX, valido: bool }]
+export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal = 'Confirmar', resumen }) {
+  const [i, setI] = useState(0);
+  const [enviando, setEnviando] = useState(false);
+  const total = pasos.length + (resumen ? 1 : 0);
+  const enResumen = resumen && i === pasos.length;
+  const actual = pasos[i];
+  const ultimo = i === total - 1;
+  const siguiente = async () => {
+    if (!ultimo) { setI(i + 1); return; }
+    setEnviando(true);
+    try { await onFinalizar(); } finally { setEnviando(false); }
+  };
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onCerrar()}>
+      <div className="modal-box ui-flujo" role="dialog" aria-label={titulo}>
+        <div className="modal-header">
+          <h2>{titulo}</h2>
+          <button className="modal-close" onClick={onCerrar} aria-label="Cerrar"><X size={16} /></button>
+        </div>
+        <ol className="ui-flujo-pasos">
+          {[...pasos.map(p => p.titulo), ...(resumen ? ['Confirmar'] : [])].map((t, k) => (
+            <li key={t} className={k === i ? 'actual' : k < i ? 'hecho' : ''}><span>{k + 1}</span>{t}</li>
+          ))}
+        </ol>
+        <div className="modal-body">{enResumen ? resumen() : actual.render()}</div>
+        <div className="modal-footer">
+          {i > 0 ? <button className="btn btn-ghost" onClick={() => setI(i - 1)}><ChevronLeft size={14} /> Atrás</button> : <button className="btn btn-ghost" onClick={onCerrar}>Cancelar</button>}
+          <button className="btn btn-primary" disabled={enviando || (!enResumen && actual?.valido === false)} onClick={siguiente}>
+            {enviando ? 'Guardando…' : ultimo ? textoFinal : 'Siguiente'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Página de Operación con su ancho y separación estándar
+export function Pagina({ children }) {
+  return <div className="ui-pagina">{children}</div>;
+}

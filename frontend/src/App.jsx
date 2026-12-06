@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home, Layers, Send, ListChecks } from 'lucide-react';
+import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Layers, Send, ListChecks, UserPlus } from 'lucide-react';
 import Login from './components/Login';
 import { getEquipo, getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo } from './api';
 import Toast from './components/Toast';
@@ -33,7 +33,8 @@ const EquiposList  = lazy(() => import('./components/EquiposList'));
 const EquipoModal  = lazy(() => import('./components/EquipoModal'));
 const Hoy          = lazy(() => import('./components/Hoy'));
 const Procesos     = lazy(() => import('./components/Procesos'));
-const Entrada      = lazy(() => import('./components/Entrada'));
+const Recorrido    = lazy(() => import('./components/Recorrido'));
+const IngresoAgentes = lazy(() => import('./components/IngresoAgentes'));
 const SGSI         = lazy(() => import('./components/SGSI'));
 const Dashboard    = lazy(() => import('./components/Dashboard'));
 const Usuarios     = lazy(() => import('./components/Usuarios'));
@@ -41,7 +42,6 @@ const Tareas       = lazy(() => import('./components/Tareas'));
 const Tickets      = lazy(() => import('./components/Tickets'));
 const Gastos       = lazy(() => import('./components/Gastos'));
 const Bajas        = lazy(() => import('./components/Bajas'));
-const Agentes      = lazy(() => import('./components/Agentes'));
 const FichaAgente  = lazy(() => import('./components/FichaAgente'));
 const Correos      = lazy(() => import('./components/Correos'));
 const Seguridad    = lazy(() => import('./components/Seguridad'));
@@ -53,7 +53,6 @@ const INACTIVIDAD_MS = 15 * 60 * 1000;
 // El edificio elegido se recuerda en la pestaña del navegador para que
 // recargar una sección (F5) no vuelva a "Todos los edificios".
 const EDIFICIO_KEY = 'edificioSel';
-const ENTRO_KEY = 'entroEdificio'; // ya pasó por la pantalla de edificios en esta pestaña
 
 function iniciales(nombre) {
   return nombre.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
@@ -132,15 +131,6 @@ export default function App() {
     }
   };
 
-  const handleEditEquipo = async (equipoId) => {
-    try {
-      const equipo = await getEquipo(equipoId);
-      setModal({ mode: 'edit', equipo });
-    } catch {
-      showToast('No se pudo abrir el equipo', 'error');
-    }
-  };
-
   // Al entrar a una sección, sus bloques se arman como holograma (también los
   // que llegan después, cuando responde el servidor).
   useLayoutEffect(() => vigilarArmado(document.querySelector('.app-main')), [location.key]);
@@ -182,6 +172,17 @@ export default function App() {
     getEdificios().then(setEdificios).catch(() => {});
   }, [esGlobal]);
 
+  // El edificio que se recorre pasa a ser el edificio en foco: Inventario,
+  // Tickets, Reportes y Gastos se abren filtrados por él.
+  const edificioEnRuta = /^\/edificios\/(\d+)/.exec(location.pathname)?.[1];
+  const idEnRuta = esGlobal && edificioEnRuta != null ? parseInt(edificioEnRuta) : null;
+  if (idEnRuta != null && idEnRuta !== edificioSel) setEdificioSel(idEnRuta);
+  useEffect(() => {
+    if (idEnRuta == null) return;
+    setEdificioActivo(idEnRuta);
+    sessionStorage.setItem(EDIFICIO_KEY, String(idEnRuta));
+  }, [idEnRuta]);
+
   // Logout automático por inactividad (15 min sin mouse/teclado/scroll).
   useEffect(() => {
     if (!autenticado) return;
@@ -206,22 +207,12 @@ export default function App() {
 
   // Al iniciar sesión siempre se entra por la página de Inicio.
   if (!autenticado) {
-    return <Login onLogin={() => { setAutenticado(true); navigate(getUserInfo()?.edificio_id == null ? '/entrada' : '/inicio', { replace: true }); }} />;
+    return <Login onLogin={() => { setAutenticado(true); navigate('/edificios', { replace: true }); }} />;
   }
-
-  const handleEdificioChange = (valor) => {
-    const id = valor === '' ? null : parseInt(valor);
-    setEdificioSel(id);
-    setEdificioActivo(id);
-    if (id == null) sessionStorage.removeItem(EDIFICIO_KEY);
-    else sessionStorage.setItem(EDIFICIO_KEY, String(id));
-    setRefresh(r => r + 1);
-  };
 
   const handleLogout = () => {
     localStorage.removeItem('token');
     sessionStorage.removeItem(EDIFICIO_KEY);
-    sessionStorage.removeItem(ENTRO_KEY);
     setEdificioActivo(null);
     setEdificioSel(null);
     setAutenticado(false);
@@ -265,11 +256,38 @@ export default function App() {
     </div>
   );
 
+  // Tres espacios de trabajo (docs/DISENO_UX.md §1). Operación es la
+  // administración de agentes; Gobernanza y Sistema son aparte.
+  const ESPACIOS = [
+    { titulo: 'Operación', items: [
+      { to: '/inicio', icono: Sun, label: 'Hoy' },
+      { to: '/edificios', icono: Building2, label: 'Edificios y agentes' },
+      { to: '/ingresos', icono: UserPlus, label: 'Ingresos y bajas' },
+      { to: '/inventario', icono: ClipboardList, label: 'Inventario' },
+      { to: '/tickets', icono: Ticket, label: 'Tickets' },
+      { to: '/tareas', icono: CheckSquare, label: 'Tareas', badge: tareasAbiertas },
+      { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
+      { to: '/bajas', icono: Ban, label: 'Equipos de baja' },
+      { to: '/dashboard', icono: LayoutDashboard, label: 'Reportes' },
+    ] },
+    { titulo: 'Gobernanza', items: [
+      { to: '/sgsi', icono: Layers, label: 'Organización y políticas', ver: esAdmin },
+      { to: '/procesos', icono: RouteIcon, label: 'Procesos', ver: esAdmin },
+      { to: '/seguridad', icono: ShieldCheck, label: 'Riesgos y controles', ver: esAdmin },
+      { to: '/usuarios', icono: Users, label: 'Accesos', ver: esAdmin },
+      { to: '/gastos', icono: Wallet, label: 'Gastos' },
+    ] },
+    { titulo: 'Sistema', items: [
+      { to: '/integraciones', icono: Send, label: 'Integraciones', ver: esAdmin },
+      { to: '/catalogos', icono: ListChecks, label: 'Catálogos', ver: esAdmin, badge: pedidosCatalogo },
+    ] },
+  ];
+
   const sidebar = (
     <>
       <aside className={`app-sidebar ${colapsado ? 'colapsada' : ''} ${menuAbierto ? 'app-sidebar-abierta' : ''}`}>
         <div className="sidebar-cabeza">
-          <Link to="/inicio" className="sidebar-brand" onClick={cerrarMenu} title="OfficeTech">
+          <Link to="/edificios" className="sidebar-brand" onClick={cerrarMenu} title="OfficeTech">
             <Monitor size={24} color="#60a5fa" />
             <h1>OfficeTech</h1>
           </Link>
@@ -280,86 +298,22 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav">
-          {esGlobal && (
-            <NavLink to="/entrada" className={navClass} title="Edificios" onClick={navegar3D}>
-              <Home size={16} /> <span className="nav-txt">Edificios</span>
-            </NavLink>
-          )}
-          <NavLink to="/inicio" className={navClass} title="Hoy" onClick={navegar3D}>
-            <Sun size={16} /> <span className="nav-txt">Hoy</span>
-          </NavLink>
-
-          <div className="sidebar-grupo">
-            <span className="sidebar-grupo-label">Atender</span>
-            <NavLink to="/tareas" className={navClass} title="Tareas" onClick={navegar3D}>
-              <CheckSquare size={16} /> <span className="nav-txt">Tareas</span>
-              {tareasAbiertas > 0 && <span className="nav-badge" aria-label={`${tareasAbiertas} abiertas`}>{tareasAbiertas}</span>}
-            </NavLink>
-            <NavLink to="/tickets" className={navClass} title="Tickets" onClick={navegar3D}>
-              <Ticket size={16} /> <span className="nav-txt">Tickets</span>
-            </NavLink>
-          </div>
-
-          <div className="sidebar-grupo">
-            <span className="sidebar-grupo-label">Lo que cuidamos</span>
-            <NavLink to="/agentes" className={navClass} title="Agentes y edificios" onClick={navegar3D}>
-              <Armchair size={16} /> <span className="nav-txt">Agentes y edificios</span>
-            </NavLink>
-            <NavLink to="/inventario" state={{ filtros: null }} className={navClass} title="Inventario" onClick={navegar3D}>
-              <ClipboardList size={16} /> <span className="nav-txt">Inventario</span>
-            </NavLink>
-            {puedeCorreos && (
-              <NavLink to="/correos" className={navClass} title="Correos" onClick={navegar3D}>
-                <Mail size={16} /> <span className="nav-txt">Correos</span>
-              </NavLink>
-            )}
-            <NavLink to="/bajas" className={navClass} title="Bajas" onClick={navegar3D}>
-              <Ban size={16} /> <span className="nav-txt">Bajas</span>
-            </NavLink>
-          </div>
-
-          <div className="sidebar-grupo">
-            <span className="sidebar-grupo-label">Controlar</span>
-            <NavLink to="/dashboard" className={navClass} title="Dashboard" onClick={navegar3D}>
-              <LayoutDashboard size={16} /> <span className="nav-txt">Dashboard</span>
-            </NavLink>
-            <NavLink to="/gastos" className={navClass} title="Gastos" onClick={navegar3D}>
-              <Wallet size={16} /> <span className="nav-txt">Gastos</span>
-            </NavLink>
-            {esAdmin && (
-              <NavLink to="/seguridad" className={navClass} title="Seguridad" onClick={navegar3D}>
-                <ShieldCheck size={16} /> <span className="nav-txt">Seguridad</span>
-              </NavLink>
-            )}
-            {esAdmin && (
-              <NavLink to="/catalogos" className={navClass} title="Catálogos" onClick={navegar3D}>
-                <ListChecks size={16} /> <span className="nav-txt">Catálogos</span>
-                {pedidosCatalogo > 0 && <span className="nav-badge" aria-label={`${pedidosCatalogo} pedidos de valores`}>{pedidosCatalogo}</span>}
-              </NavLink>
-            )}
-            {esAdmin && (
-              <NavLink to="/usuarios" className={navClass} title="Usuarios" onClick={navegar3D}>
-                <Users size={16} /> <span className="nav-txt">Usuarios</span>
-              </NavLink>
-            )}
-            {esAdmin && (
-              <NavLink to="/integraciones" className={navClass} title="Integraciones" onClick={navegar3D}>
-                <Send size={16} /> <span className="nav-txt">Integraciones</span>
-              </NavLink>
-            )}
-          </div>
-
-          {esAdmin && (
-            <div className="sidebar-grupo">
-              <span className="sidebar-grupo-label">Cómo se hace</span>
-              <NavLink to="/sgsi" className={navClass} title="SGSI" onClick={navegar3D}>
-                <Layers size={16} /> <span className="nav-txt">SGSI</span>
-              </NavLink>
-              <NavLink to="/procesos" className={navClass} title="Procesos" onClick={navegar3D}>
-                <RouteIcon size={16} /> <span className="nav-txt">Procesos</span>
-              </NavLink>
-            </div>
-          )}
+          {ESPACIOS.map(esp => {
+            const items = esp.items.filter(it => it.ver !== false);
+            if (!items.length) return null;
+            return (
+              <div key={esp.titulo} className="sidebar-grupo sidebar-espacio">
+                <span className="sidebar-grupo-label">{esp.titulo}</span>
+                {items.map(({ to, icono: Icono, label, badge }) => (
+                  <NavLink key={to} to={to} end={to === '/edificios' ? false : undefined} className={navClass} title={label} onClick={navegar3D}
+                    state={to === '/inventario' ? { filtros: null } : undefined}>
+                    <Icono size={16} /> <span className="nav-txt">{label}</span>
+                    {badge > 0 && <span className="nav-badge" aria-label={`${badge} pendientes`}>{badge}</span>}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
       </aside>
       {menuAbierto && <div className="sidebar-overlay" onClick={cerrarMenu} />}
@@ -367,29 +321,25 @@ export default function App() {
   );
 
   const SECCIONES = {
-    '/inicio': [Sun, 'Hoy'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
-    '/agentes': [Armchair, 'Agentes y edificios'], '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
-    '/bajas': [Ban, 'Bajas'], '/dashboard': [LayoutDashboard, 'Dashboard'], '/gastos': [Wallet, 'Gastos'],
-    '/seguridad': [ShieldCheck, 'Seguridad'], '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Usuarios'], '/integraciones': [Send, 'Integraciones'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'SGSI'],
+    '/inicio': [Sun, 'Hoy'], '/edificios': [Building2, 'Edificios y agentes'], '/ingresos': [UserPlus, 'Ingresos y bajas'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
+    '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
+    '/bajas': [Ban, 'Equipos de baja'], '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'],
+    '/seguridad': [ShieldCheck, 'Riesgos y controles'], '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Accesos'], '/integraciones': [Send, 'Integraciones'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'Organización y políticas'],
   };
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
-    || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente'] : [Sun, '']);
+    || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente']
+      : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios y agentes'] : [Sun, '']);
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
 
   const topbar = (
     <header className="app-topbar">
       <div className="topbar-izq">
-        {esGlobal && (
-          <button className="topbar-home" onClick={() => navigate('/entrada')} title="Volver a todos los edificios" aria-label="Volver a todos los edificios">
-            <Home size={17} />
-          </button>
-        )}
         <span className="topbar-seccion"><IconoSeccion size={16} /> {nombreSeccion}</span>
       </div>
 
       <button className="topbar-buscar" onClick={() => setBuscadorAbierto(true)} aria-label="Buscar (Ctrl+K)">
         <Search size={15} />
-        <span>Buscar equipo, persona o correo…</span>
+        <span>Buscar cédula, agente, equipo o correo…</span>
         <kbd>Ctrl K</kbd>
       </button>
 
@@ -400,7 +350,7 @@ export default function App() {
           </button>
         )}
         {esGlobal && (
-          <button className="topbar-edificio" onClick={() => navigate('/entrada')} title="Cambiar de edificio">
+          <button className="topbar-edificio" onClick={() => navigate(edificioSel != null ? `/edificios/${edificioSel}` : '/edificios')} title="Ir al edificio en foco">
             <Building2 size={14} /> <span>{nombreEdificio}</span>
           </button>
         )}
@@ -435,15 +385,17 @@ export default function App() {
   return (
     <div className="app">
       <Routes>
-        <Route path="/entrada" element={esGlobal ? (
-          <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
-            <Entrada esSuperAdmin={puedeCorreos} nombre={userInfo?.nombre || userInfo?.usuario} onElegir={(id) => { sessionStorage.setItem(ENTRO_KEY, '1'); handleEdificioChange(id == null ? '' : String(id)); navigate('/inicio'); }} />
-          </Suspense>
-        ) : <Navigate to="/inicio" replace />} />
+        {/* Recorrido: Edificios › Edificio › Piso › Mesa (la ficha del agente es /agentes/:id) */}
+        {['/edificios', '/edificios/:edificioId', '/edificios/:edificioId/pisos/:piso', '/edificios/:edificioId/pisos/:piso/mesas/:mesa'].map(path => (
+          <Route key={path} path={path} element={seccion(<Recorrido refresh={refresh} puedeCorreos={puedeCorreos} />)} />
+        ))}
+        <Route path="/ingresos" element={seccion(<IngresoAgentes rol={rol} refresh={refresh} showToast={showToast} />)} />
+        <Route path="/entrada" element={<Navigate to="/edificios" replace />} />
+        <Route path="/agentes" element={<Navigate to="/edificios" replace />} />
         <Route path="/inicio" element={seccion(
           <Hoy userInfo={userInfo} rol={rol} esAdmin={esAdmin} puedeCorreos={puedeCorreos} refresh={refresh} showToast={showToast}
             edificioNombre={edificios.find(e => e.id === edificioSel)?.nombre}
-            onCambiarEdificio={esGlobal ? () => navigate('/entrada') : undefined} />
+            onCambiarEdificio={esGlobal ? () => navigate('/edificios') : undefined} />
         )} />
         <Route path="/dashboard" element={seccion(
           <Dashboard
@@ -476,17 +428,6 @@ export default function App() {
         <Route path="/bajas" element={seccion(
           <Bajas rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
-        <Route path="/agentes" element={seccion(
-          <Agentes esSuperAdmin={puedeCorreos}
-            rol={rol}
-            esGlobal={esGlobal}
-            showToast={showToast}
-            onOpenEquipo={handleOpenEquipo}
-            onEditEquipo={puedeEditar ? handleEditEquipo : undefined}
-            onGoToInventario={() => irA('inventario')}
-            refresh={refresh}
-          />
-        )} />
         <Route path="/agentes/:id" element={seccion(
           <FichaAgente showToast={showToast} onOpenEquipo={handleOpenEquipo} puedeCorreos={puedeCorreos} />
         )} />
@@ -511,8 +452,8 @@ export default function App() {
         <Route path="/procesos" element={
           esAdmin ? seccion(<Procesos />) : <Navigate to="/inicio" replace />
         } />
-        {/* Al abrir el sistema, quien ve todos los edificios elige primero a cuál entrar */}
-        <Route path="*" element={<Navigate to={esGlobal && !sessionStorage.getItem(ENTRO_KEY) ? '/entrada' : '/inicio'} replace />} />
+        {/* Se entra siempre por el recorrido de edificios */}
+        <Route path="*" element={<Navigate to="/edificios" replace />} />
       </Routes>
 
       {modal && (
