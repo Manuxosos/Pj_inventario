@@ -128,9 +128,9 @@ module.exports = function seguridadRouter({ pool, error500 }) {
         `UPDATE seguridad_riesgos SET
            titulo = COALESCE($2, titulo), nivel = COALESCE($3, nivel),
            accion = COALESCE($4, accion), estado = COALESCE($5, estado),
-           edificio_id = $6, updated_at = NOW()
+           edificio_id = CASE WHEN $7::boolean THEN edificio_id ELSE $6 END, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
-        [req.params.id, titulo, nivel, accion, estado, edificio_id === undefined ? null : edificio_id]
+        [req.params.id, titulo, nivel, accion, estado, edificio_id, edificio_id === undefined]
       );
       if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
       if (actor_ids !== undefined) await setActores(client, 'seguridad_riesgos_actores', 'riesgo_id', req.params.id, actor_ids);
@@ -198,11 +198,10 @@ module.exports = function seguridadRouter({ pool, error500 }) {
       const { rows } = await client.query(
         `UPDATE seguridad_controles SET
            nombre = COALESCE($2, nombre), categoria_id = COALESCE($3, categoria_id),
-           frecuencia_id = $4, estado = COALESCE($5, estado),
-           riesgo_relacionado = $6, edificio_id = $7, updated_at = NOW()
+           frecuencia_id = CASE WHEN $8::boolean THEN frecuencia_id ELSE $4 END, estado = COALESCE($5, estado),
+           riesgo_relacionado = CASE WHEN $9::boolean THEN riesgo_relacionado ELSE $6 END, edificio_id = CASE WHEN $10::boolean THEN edificio_id ELSE $7 END, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
-        [req.params.id, nombre, categoria_id, frecuencia_id === undefined ? null : frecuencia_id, estado,
-         riesgo_relacionado === undefined ? null : riesgo_relacionado, edificio_id === undefined ? null : edificio_id]
+        [req.params.id, nombre, categoria_id, frecuencia_id, estado, riesgo_relacionado, edificio_id, frecuencia_id === undefined, riesgo_relacionado === undefined, edificio_id === undefined]
       );
       if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
       if (actor_ids !== undefined) await setActores(client, 'seguridad_controles_actores', 'control_id', req.params.id, actor_ids);
@@ -260,11 +259,10 @@ module.exports = function seguridadRouter({ pool, error500 }) {
       const { rows } = await pool.query(
         `UPDATE seguridad_activos SET
            nombre = COALESCE($2, nombre), tipo = COALESCE($3, tipo),
-           ubicacion = COALESCE($4, ubicacion), dueno_actor_id = $5, dueno_nota = COALESCE($6, dueno_nota),
-           clasificacion = COALESCE($7, clasificacion), edificio_id = $8, updated_at = NOW()
+           ubicacion = COALESCE($4, ubicacion), dueno_actor_id = CASE WHEN $9::boolean THEN dueno_actor_id ELSE $5 END, dueno_nota = COALESCE($6, dueno_nota),
+           clasificacion = COALESCE($7, clasificacion), edificio_id = CASE WHEN $10::boolean THEN edificio_id ELSE $8 END, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
-        [req.params.id, nombre, tipo, ubicacion, dueno_actor_id === undefined ? null : dueno_actor_id, dueno_nota,
-         clasificacion, edificio_id === undefined ? null : edificio_id]
+        [req.params.id, nombre, tipo, ubicacion, dueno_actor_id, dueno_nota, clasificacion, edificio_id, dueno_actor_id === undefined, edificio_id === undefined]
       );
       if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
       res.json(rows[0]);
@@ -327,9 +325,9 @@ module.exports = function seguridadRouter({ pool, error500 }) {
         `UPDATE seguridad_acciones SET
            descripcion = COALESCE($2, descripcion), nota_referencia = COALESCE($3, nota_referencia),
            fase = COALESCE($4, fase), completado = COALESCE($5, completado),
-           orden = COALESCE($6, orden), edificio_id = $7
+           orden = COALESCE($6, orden), edificio_id = CASE WHEN $8::boolean THEN edificio_id ELSE $7 END
          WHERE id = $1 RETURNING *`,
-        [req.params.id, descripcion, nota_referencia, fase, completado, orden, edificio_id === undefined ? null : edificio_id]
+        [req.params.id, descripcion, nota_referencia, fase, completado, orden, edificio_id, edificio_id === undefined]
       );
       if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
       if (actor_ids !== undefined) await setActores(client, 'seguridad_acciones_actores', 'accion_id', req.params.id, actor_ids);
@@ -388,7 +386,8 @@ module.exports = function seguridadRouter({ pool, error500 }) {
     try {
       const { rows } = await pool.query(
         `UPDATE seguridad_procedimientos SET titulo=$1, contenido=$2, tipo=$3, codigo=$4, estado=$5, version=$6, objetivo=$7,
-           responsable_rol_id=$8, padre_id=$9, updated_at=NOW() WHERE id=$10 RETURNING *`, [...d.v, req.params.id]);
+           responsable_rol_id=$8, padre_id=$9, updated_at=NOW() WHERE id=$10 RETURNING *`,
+        [...d.v, req.params.id]);
       if (!rows.length) return res.status(404).json({ error: 'No existe' });
       res.json(rows[0]);
     } catch (err) { error500(res, err); }
@@ -440,7 +439,8 @@ module.exports = function seguridadRouter({ pool, error500 }) {
     try {
       const { rows } = await pool.query(
         `UPDATE sgsi_roles SET nombre=$1, mision=$2, funciones=$3, reporta_a=$4, informacion=$5, accesos=$6, sensibilidad=$7,
-           nota=$8, nuevo=$9, area=$10, titulares=$11, updated_at=NOW() WHERE id=$12 RETURNING *`, [...d.v, req.params.id]);
+           nota=$8, nuevo=$9, area=$10, titulares=$11, updated_at=NOW() WHERE id=$12 RETURNING *`,
+        [...d.v, req.params.id]);
       if (!rows.length) return res.status(404).json({ error: 'No existe' });
       res.json(rows[0]);
     } catch (err) {

@@ -223,7 +223,7 @@ export default function Correos({ showToast }) {
 
   const ctx = { datos, limitado, modo, esGerente, abrirPanel: setPanel, servicioPorId, oficinaPorId, guardar, toast, fueraDeRegla, usoDominio, procesos,
     abrirHistorial: (p) => setPanel({ historial: p }),
-    abrirProceso: (pr) => navigate('/procesos', { state: { proc: pr.id } }) };
+    abrirProceso: (pr) => navigate('/gobernanza/procesos', { state: { proc: pr.id } }) };
 
   // Tres tarjetas de atención en vez de doce números: tocar una muestra solo eso
   const nEstado = (e) => personas.filter(p => estadoPersona(p, { fueraDeRegla }) === e).length;

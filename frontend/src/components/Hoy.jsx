@@ -80,12 +80,12 @@ const GRUPOS_MODULOS = [
   { titulo: 'Controlar', tono: 'verde', modulos: [
     { to: '/dashboard', Icono: LayoutDashboard, nombre: 'Dashboard', desc: 'Números del parque' },
     { to: '/gastos', Icono: Wallet, nombre: 'Gastos', desc: 'Compras y costos' },
-    { to: '/seguridad', Icono: ShieldCheck, nombre: 'Seguridad', desc: 'Controles y políticas', solo: 'admin' },
+    { to: '/gobernanza/riesgos', Icono: ShieldCheck, nombre: 'Riesgos y controles', desc: 'Riesgos, controles y evidencia', solo: 'admin' },
     { to: '/usuarios', Icono: Users, nombre: 'Usuarios', desc: 'Accesos al sistema', solo: 'admin' },
   ] },
   { titulo: 'Cómo se hace', tono: 'morado', modulos: [
-    { to: '/sgsi', Icono: Layers, nombre: 'SGSI', desc: 'Roles, políticas y procesos', solo: 'admin' },
-    { to: '/procesos', Icono: RouteIcon, nombre: 'Procesos', desc: 'Guías paso a paso', solo: 'admin' },
+    { to: '/gobernanza', Icono: Layers, nombre: 'Gobernanza', desc: 'Organización, políticas y riesgos', solo: 'admin' },
+    { to: '/gobernanza/procesos', Icono: RouteIcon, nombre: 'Procesos', desc: 'Guías paso a paso', solo: 'admin' },
   ] },
 ];
 
@@ -158,7 +158,7 @@ export default function Hoy({ userInfo, rol, esAdmin, puedeCorreos, refresh, sho
         titulo: `${ahora.length} ${ahora.length === 1 ? 'acción de seguridad' : 'acciones de seguridad'} para ahora`,
         detalle: ahora[0].descripcion, puntaje: 65,
         guia: guiaDe('incidente de seguridad'),
-        ir: () => navigate('/seguridad'),
+        ir: () => navigate('/gobernanza/riesgos'),
       });
     }
     lista.sort((a, b) => b.puntaje - a.puntaje);
@@ -193,7 +193,7 @@ export default function Hoy({ userInfo, rol, esAdmin, puedeCorreos, refresh, sho
   };
 
   const ahoraNo = (key) => setSaltados(s => [...s.filter(k => k !== key), key]);
-  const abrirGuia = (proc) => navigate('/procesos', { state: { proc: proc.id } });
+  const abrirGuia = (proc) => navigate('/gobernanza/procesos', { state: { proc: proc.id } });
 
   const fecha = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
   const nombre = (userInfo?.nombre || userInfo?.usuario || '').split(' ')[0];
