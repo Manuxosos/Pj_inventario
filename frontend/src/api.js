@@ -83,6 +83,27 @@ export const getAlertasRegistro = () => api.get('/registro/alertas').then(r => r
 export const getAgentesRegistro = () => api.get('/agentes-registro').then(r => r.data);
 export const registrarAgente    = (responsable, nombre) => api.post('/agentes-registro', { responsable, nombre }).then(r => r.data);
 export const getCatalogoTickets = () => api.get('/tickets/catalogo').then(r => r.data);
+// Ficha única del agente: identidad, ciclo de vida, RRHH, perfiles, documentos
+export const getFichas          = (params)        => api.get('/fichas', { params }).then(r => r.data);
+export const getFichaCatalogos  = ()              => api.get('/fichas/catalogos').then(r => r.data);
+export const getFicha           = (id)            => api.get(`/fichas/${id}`).then(r => r.data);
+export const crearCandidato     = (data)          => api.post('/fichas', data).then(r => r.data);
+export const editarFicha        = (id, data)      => api.put(`/fichas/${id}`, data).then(r => r.data);
+export const cambiarEstadoFicha = (id, data)      => api.post(`/fichas/${id}/estado`, data).then(r => r.data);
+export const marcarPasoIngreso  = (id, paso, data) => api.put(`/fichas/${id}/ingreso/${paso}`, data).then(r => r.data);
+export const crearEventoFicha   = (id, data)      => api.post(`/fichas/${id}/eventos`, data).then(r => r.data);
+export const borrarEventoFicha  = (id, ev)        => api.delete(`/fichas/${id}/eventos/${ev}`).then(r => r.data);
+export const crearPertenencia   = (id, data)      => api.post(`/fichas/${id}/pertenencias`, data).then(r => r.data);
+export const editarPertenencia  = (id, pid, data) => api.put(`/fichas/${id}/pertenencias/${pid}`, data).then(r => r.data);
+export const borrarPertenencia  = (id, pid)       => api.delete(`/fichas/${id}/pertenencias/${pid}`).then(r => r.data);
+export const crearPerfil        = (id, data)      => api.post(`/fichas/${id}/perfiles`, data).then(r => r.data);
+export const editarPerfil       = (id, pid, data) => api.put(`/fichas/${id}/perfiles/${pid}`, data).then(r => r.data);
+export const borrarPerfil       = (id, pid)       => api.delete(`/fichas/${id}/perfiles/${pid}`).then(r => r.data);
+export const subirDocumentoFicha = (id, data)     => api.post(`/fichas/${id}/documentos`, data).then(r => r.data);
+export const verDocumentoFicha  = (id, doc)       => api.get(`/fichas/${id}/documentos/${doc}`, { responseType: 'blob' }).then(r => r.data);
+export const borrarDocumentoFicha = (id, doc)     => api.delete(`/fichas/${id}/documentos/${doc}`).then(r => r.data);
+export const buscarAntecedente  = (numero, excluir) => api.get('/fichas/antecedente', { params: { numero, excluir } }).then(r => r.data);
+export const resolverAgente     = (nombre)        => api.get('/fichas/resolver', { params: { nombre } }).then(r => r.data);
 export const crearTipoTicket    = (data) => api.post('/tickets/tipos', data).then(r => r.data);
 export const editarTipoTicket   = (id, data) => api.put(`/tickets/tipos/${id}`, data).then(r => r.data);
 

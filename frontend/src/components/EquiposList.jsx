@@ -11,6 +11,7 @@ import { AUDIFONO_TIPOS } from '../accesorioConfig';
 import './EquiposList.css';
 import { codigoAgente } from '../agente';
 import { useCatalogo, edificioEnFoco } from '../catalogos';
+import EnlaceFicha from './EnlaceFicha';
 import EstandarizarIds from './EstandarizarIds';
 
 const VISTAS_ACCESORIO = {
@@ -453,7 +454,7 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
                     {eq.responsable || '—'}
                     {eq.persona_nombre && (
                       <small className="eq-persona" title={eq.persona_correo || 'Persona enlazada en Correos'}>
-                        {codigoAgente(eq.persona_id)} · {eq.persona_nombre}{eq.persona_area ? ` · ${eq.persona_area}` : ''}
+                        <EnlaceFicha id={eq.persona_id}>{codigoAgente(eq.persona_id)}</EnlaceFicha> · {eq.persona_nombre}{eq.persona_area ? ` · ${eq.persona_area}` : ''}
                       </small>
                     )}
                   </td>

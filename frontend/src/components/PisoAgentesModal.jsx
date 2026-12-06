@@ -1,7 +1,18 @@
+import { useNavigate } from 'react-router-dom';
 import { Users, User } from 'lucide-react';
+import { resolverAgente } from '../api';
+import { rutaFicha } from '../fichaAgente';
 import './PisoAgentesModal.css';
 
 export default function PisoAgentesModal({ piso, agentes, onClose }) {
+  const navigate = useNavigate();
+  // Cada nombre lleva a la ficha del agente (si está en el registro)
+  const abrir = async (nombre) => {
+    try {
+      const { id } = await resolverAgente(nombre);
+      if (id) { onClose(); navigate(rutaFicha(id)); }
+    } catch { /* sin ficha: no hace nada */ }
+  };
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal-box piso-agentes-box">
@@ -19,7 +30,8 @@ export default function PisoAgentesModal({ piso, agentes, onClose }) {
           ) : (
             <ul className="piso-agentes-list">
               {agentes.map((nombre, i) => (
-                <li key={i} className="piso-agentes-item">
+                <li key={i} className="piso-agentes-item" role="button" tabIndex={0} style={{ cursor: 'pointer' }} title="Abrir ficha del agente"
+                  onClick={() => abrir(nombre)} onKeyDown={e => e.key === 'Enter' && abrir(nombre)}>
                   <User size={14} />
                   <span>{nombre}</span>
                 </li>

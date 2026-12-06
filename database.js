@@ -1182,6 +1182,104 @@ async function initSchema() {
   `);
   // Siembra idempotente desde los valores que ya hay en la base (no toca los registros)
   await require('./catalogos').sembrar(pool);
+  // ── Ficha única del agente (ver fichaAgente.js) ─────────────────────────
+  // Ciclo de vida: candidato → tomado → activo, o no_tomado, y baja. Las
+  // personas que ya existían quedan como 'activo' (valor por defecto).
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS estado TEXT NOT NULL DEFAULT 'activo'`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS estado_fecha DATE`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS estado_motivo TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS estado_nota TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS estado_usuario TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS nombre_real TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS doc_tipo TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS doc_numero TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE correo_personas ADD COLUMN IF NOT EXISTS team_leader_id INTEGER REFERENCES correo_personas(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE correo_personas DROP CONSTRAINT IF EXISTS correo_personas_estado_check`);
+  await pool.query(`ALTER TABLE correo_personas ADD CONSTRAINT correo_personas_estado_check CHECK (estado IN ('candidato','tomado','activo','no_tomado','baja'))`);
+  // El número de documento (normalizado) no se repite entre personas
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS correo_personas_doc_unico ON correo_personas (doc_numero) WHERE doc_numero <> ''`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS correo_personas_estado_idx ON correo_personas (estado)`);
+  // Línea de tiempo de RRHH de cada persona
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS persona_eventos (
+      id             SERIAL PRIMARY KEY,
+      persona_id     INTEGER NOT NULL REFERENCES correo_personas(id) ON DELETE CASCADE,
+      tipo           TEXT NOT NULL,
+      fecha          DATE NOT NULL DEFAULT CURRENT_DATE,
+      titulo         TEXT NOT NULL DEFAULT '',
+      valor_ant      TEXT NOT NULL DEFAULT '',
+      valor_nuevo    TEXT NOT NULL DEFAULT '',
+      nota           TEXT NOT NULL DEFAULT '',
+      manual         BOOLEAN NOT NULL DEFAULT FALSE,
+      usuario_id     INTEGER,
+      usuario_nombre TEXT NOT NULL DEFAULT '',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS persona_eventos_persona_idx ON persona_eventos (persona_id, fecha)`);
+  // Checklist de ingreso (PRO-01) de cada persona tomada
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS persona_ingreso (
+      persona_id     INTEGER NOT NULL REFERENCES correo_personas(id) ON DELETE CASCADE,
+      paso           TEXT NOT NULL,
+      estado         TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','hecho','no_aplica')),
+      automatico     BOOLEAN NOT NULL DEFAULT FALSE,
+      usuario_nombre TEXT NOT NULL DEFAULT '',
+      hecho_en       TIMESTAMPTZ,
+      nota           TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (persona_id, paso)
+    )
+  `);
+  // Pertenencia a oficinas/edificios (historial; puede haber más de una a la vez)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS persona_pertenencias (
+      id             SERIAL PRIMARY KEY,
+      persona_id     INTEGER NOT NULL REFERENCES correo_personas(id) ON DELETE CASCADE,
+      oficina_id     INTEGER REFERENCES correo_oficinas(id) ON DELETE SET NULL,
+      desde          DATE NOT NULL DEFAULT CURRENT_DATE,
+      hasta          DATE,
+      jerarquia      TEXT NOT NULL DEFAULT '',
+      nota           TEXT NOT NULL DEFAULT '',
+      usuario_nombre TEXT NOT NULL DEFAULT '',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS persona_pertenencias_persona_idx ON persona_pertenencias (persona_id)`);
+  // Perfiles en sistemas (CRM, Voiso, CROCO, Telegram). Sin contraseñas.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS persona_perfiles (
+      id          SERIAL PRIMARY KEY,
+      persona_id  INTEGER NOT NULL REFERENCES correo_personas(id) ON DELETE CASCADE,
+      sistema     TEXT NOT NULL,
+      usuario     TEXT NOT NULL DEFAULT '',
+      extension   TEXT NOT NULL DEFAULT '',
+      marca       TEXT NOT NULL DEFAULT '',
+      rol         TEXT NOT NULL DEFAULT '',
+      estado      TEXT NOT NULL DEFAULT 'pedido' CHECK (estado IN ('pedido','activo','suspendido','revocado')),
+      pedido_en   DATE,
+      activo_en   DATE,
+      revocado_en DATE,
+      nota        TEXT NOT NULL DEFAULT '',
+      created_at  TIMESTAMPTZ DEFAULT NOW(),
+      updated_at  TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS persona_perfiles_persona_idx ON persona_perfiles (persona_id)`);
+  // Foto/escaneo del documento de identidad, CIFRADO (cifrado.js)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS persona_documentos (
+      id             SERIAL PRIMARY KEY,
+      persona_id     INTEGER NOT NULL REFERENCES correo_personas(id) ON DELETE CASCADE,
+      lado           TEXT NOT NULL DEFAULT 'frente',
+      nombre_archivo TEXT NOT NULL DEFAULT '',
+      mime           TEXT NOT NULL,
+      tamano         INTEGER NOT NULL DEFAULT 0,
+      datos          BYTEA NOT NULL,
+      subido_por     TEXT NOT NULL DEFAULT '',
+      subido_en      TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS persona_documentos_persona_idx ON persona_documentos (persona_id)`);
 
   console.log('Schema listo.');
 }

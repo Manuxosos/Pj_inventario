@@ -42,6 +42,7 @@ const Tickets      = lazy(() => import('./components/Tickets'));
 const Gastos       = lazy(() => import('./components/Gastos'));
 const Bajas        = lazy(() => import('./components/Bajas'));
 const Agentes      = lazy(() => import('./components/Agentes'));
+const FichaAgente  = lazy(() => import('./components/FichaAgente'));
 const Correos      = lazy(() => import('./components/Correos'));
 const Seguridad    = lazy(() => import('./components/Seguridad'));
 const Telegram     = lazy(() => import('./components/Telegram'));
@@ -371,7 +372,8 @@ export default function App() {
     '/bajas': [Ban, 'Bajas'], '/dashboard': [LayoutDashboard, 'Dashboard'], '/gastos': [Wallet, 'Gastos'],
     '/seguridad': [ShieldCheck, 'Seguridad'], '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Usuarios'], '/integraciones': [Send, 'Integraciones'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'SGSI'],
   };
-  const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname] || [Sun, ''];
+  const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
+    || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente'] : [Sun, '']);
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
 
   const topbar = (
@@ -484,6 +486,9 @@ export default function App() {
             onGoToInventario={() => irA('inventario')}
             refresh={refresh}
           />
+        )} />
+        <Route path="/agentes/:id" element={seccion(
+          <FichaAgente showToast={showToast} onOpenEquipo={handleOpenEquipo} puedeCorreos={puedeCorreos} />
         )} />
         <Route path="/correos" element={
           puedeCorreos ? seccion(<Correos showToast={showToast} />) : <Navigate to="/inicio" replace />

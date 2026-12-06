@@ -25,6 +25,7 @@ import './Correos.css';
 import './SelectorAgente.css';
 import { codigoAgente } from '../agente';
 import CampoCatalogo from './CampoCatalogo';
+import EnlaceFicha from './EnlaceFicha';
 
 // Estado de una cuenta de correo. Usa los colores de estado de la marca con
 // su icono y su palabra, igual que los estados de equipo.
@@ -814,6 +815,8 @@ function FichaPersona({ p, ctx, onClose }) {
       <div className="cm-ficha-acciones">
         <button className="btn btn-secondary btn-sm" onClick={agregarCorreo}><Plus size={13} /> {p.cuentas.length ? 'Otro correo' : 'Pedir correo'}</button>
         <button className="btn btn-ghost btn-sm" onClick={() => ctx.abrirHistorial(p)}><History size={13} /> Historial</button>
+        {/* Identidad, ingreso, RRHH, sistemas y equipos: en la ficha única del agente */}
+        <EnlaceFicha id={p.id} boton>Ficha completa</EnlaceFicha>
       </div>
 
       <div className="cm-guias">

@@ -1,0 +1,874 @@
+// ── Ficha única del agente ────────────────────────────────────────────────────
+// Todo lo de una persona del registro (correo_personas) en un solo lugar:
+// identidad (nombre real, documento y su foto cifrada), ciclo de vida
+// (candidato → tomado → activo, no tomado, baja y reingreso) con el checklist
+// de ingreso del proceso PRO-01, línea de tiempo de RRHH (unida con el
+// historial de Correos, de sus equipos y sus tickets), pertenencia a
+// oficinas, perfiles en sistemas (CRM, Voiso, CROCO, Telegram), correos,
+// equipos y tickets.
+//
+// Permisos: admin todo; IT solo personas de su edificio (por su oficina, sus
+// equipos o una pertenencia vigente); observador solo lectura, sin ver
+// documentos y con el número de documento enmascarado.
+const express = require('express');
+const personasReg = require('./personas');
+const cat = require('./catalogosAgente');
+const { emitir } = require('./eventos');
+const { cifrarBuffer, descifrarBuffer } = require('./cifrado');
+
+const CONTEXTO_DOC = 'agentes-documentos';
+const MAX_DOC = 5 * 1024 * 1024;
+const JER_LIDER = ['Team Leader', 'Responsable de área', 'Head'];
+// Estados en los que la persona no debe recibir correo, perfiles ni equipos
+const SIN_RECURSOS = ['candidato', 'no_tomado'];
+
+const quien = (req) => req.user.nombre || req.user.usuario;
+const usuarioDe = (req) => ({ id: req.user.id, nombre: quien(req) });
+// Documento: mayúsculas, sin espacios, puntos ni guiones
+const normDoc = (n) => String(n || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+const mascarar = (n) => (n ? `${'•'.repeat(Math.max(0, n.length - 3))}${n.slice(-3)}` : '');
+const fechaValida = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || '')) ? String(f) : null);
+// Fecha local (YYYY-MM-DD) del servidor: con toISOString saldría la de UTC
+const fechaLocal = (d) => { const f = new Date(d); return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`; };
+const hoy = () => fechaLocal(new Date());
+const txt = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
+const tituloNombre = (s) => String(s || '').toLowerCase().replace(/(^|[\s'.-])\p{L}/gu, m => m.toUpperCase()).trim();
+
+class ErrorFicha extends Error {
+  constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; }
+}
+
+// ── Línea de tiempo ──────────────────────────────────────────────────────────
+async function registrarEvento(db, persona_id, { tipo, titulo = '', ant = '', nuevo = '', nota = '', fecha = null, manual = false }, usuario = {}) {
+  await db.query(
+    `INSERT INTO persona_eventos (persona_id, tipo, fecha, titulo, valor_ant, valor_nuevo, nota, manual, usuario_id, usuario_nombre)
+     VALUES ($1,$2,COALESCE($3::date, CURRENT_DATE),$4,$5,$6,$7,$8,$9,$10)`,
+    [persona_id, tipo, fecha, titulo, String(ant ?? ''), String(nuevo ?? ''), nota, manual, usuario.id ?? null, usuario.nombre || 'Sistema']);
+}
+
+async function registrarHistorial(db, p, campo, ant, nuevo, usuario) {
+  await db.query(
+    `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [p.id, p.nombre, usuario.id ?? null, usuario.nombre || 'Sistema', campo, String(ant ?? ''), String(nuevo ?? '')]);
+}
+
+// Pertenencia: al cambiar de oficina se cierra la vigente y se abre la nueva.
+// Si no había historial, se deja constancia de la oficina anterior.
+async function moverPertenencia(db, persona, oficinaNueva, usuario, fecha = null) {
+  const f = fecha || hoy();
+  const { rows: abiertas } = await db.query('SELECT id, oficina_id FROM persona_pertenencias WHERE persona_id = $1 AND hasta IS NULL', [persona.id]);
+  const { rows: [{ n }] } = await db.query('SELECT COUNT(*)::int AS n FROM persona_pertenencias WHERE persona_id = $1', [persona.id]);
+  if (n === 0 && persona.oficina_id != null && persona.oficina_id !== oficinaNueva) {
+    await db.query(
+      `INSERT INTO persona_pertenencias (persona_id, oficina_id, desde, hasta, jerarquia, nota, usuario_nombre)
+       VALUES ($1,$2,COALESCE($3::date, CURRENT_DATE),$4,$5,'Ubicación anterior (registrada al cambiar)',$6)`,
+      [persona.id, persona.oficina_id, persona.created_at ? fechaLocal(persona.created_at) : null, f, persona.jerarquia || '', usuario.nombre || 'Sistema']);
+  }
+  for (const a of abiertas) {
+    if (persona.oficina_id != null && a.oficina_id === persona.oficina_id && a.oficina_id !== oficinaNueva) {
+      await db.query('UPDATE persona_pertenencias SET hasta = $1 WHERE id = $2', [f, a.id]);
+    }
+  }
+  if (oficinaNueva != null && !abiertas.some(a => a.oficina_id === oficinaNueva)) {
+    await db.query(
+      `INSERT INTO persona_pertenencias (persona_id, oficina_id, desde, jerarquia, usuario_nombre) VALUES ($1,$2,$3,$4,$5)`,
+      [persona.id, oficinaNueva, f, persona.jerarquia || '', usuario.nombre || 'Sistema']);
+  }
+}
+
+// Al unir dos personas duplicadas (Correos → unir): lo de la ficha de `otra`
+// pasa a `id` antes de borrarla.
+async function unirFichas(db, id, otra) {
+  for (const t of ['persona_eventos', 'persona_pertenencias', 'persona_perfiles', 'persona_documentos']) {
+    await db.query(`UPDATE ${t} SET persona_id = $1 WHERE persona_id = $2`, [id, otra]);
+  }
+  await db.query('DELETE FROM persona_ingreso WHERE persona_id = $1', [otra]);
+  await db.query('UPDATE correo_personas SET team_leader_id = $1 WHERE team_leader_id = $2 AND id <> $1', [id, otra]);
+  const { rows } = await db.query('SELECT id, nombre_real, doc_tipo, doc_numero, team_leader_id FROM correo_personas WHERE id = ANY($1)', [[id, otra]]);
+  const queda = rows.find(x => x.id === id), sale = rows.find(x => x.id === otra);
+  if (!queda || !sale) return;
+  if (!queda.doc_numero && sale.doc_numero) {
+    await db.query(`UPDATE correo_personas SET doc_numero = '' WHERE id = $1`, [otra]);
+    await db.query('UPDATE correo_personas SET doc_numero = $1, doc_tipo = $2 WHERE id = $3', [sale.doc_numero, sale.doc_tipo, id]);
+  }
+  if (!queda.nombre_real && sale.nombre_real) await db.query('UPDATE correo_personas SET nombre_real = $1 WHERE id = $2', [sale.nombre_real, id]);
+  if (queda.team_leader_id == null && sale.team_leader_id != null && sale.team_leader_id !== id) {
+    await db.query('UPDATE correo_personas SET team_leader_id = $1 WHERE id = $2', [sale.team_leader_id, id]);
+  }
+}
+
+// ── Router ───────────────────────────────────────────────────────────────────
+function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
+  const r = express.Router();
+  const puedeGestionar = (req) => req.user.rol === 'admin' || req.user.rol === 'it';
+
+  // Edificios a los que pertenece la persona: su oficina, sus equipos y sus
+  // pertenencias vigentes.
+  async function edificiosDe(db, id) {
+    const { rows } = await db.query(
+      `SELECT o.edificio_id FROM correo_personas p JOIN correo_oficinas o ON o.id = p.oficina_id WHERE p.id = $1 AND o.edificio_id IS NOT NULL
+       UNION SELECT edificio_id FROM equipos WHERE persona_id = $1 AND eliminado_en IS NULL AND edificio_id IS NOT NULL
+       UNION SELECT o.edificio_id FROM persona_pertenencias pp JOIN correo_oficinas o ON o.id = pp.oficina_id
+              WHERE pp.persona_id = $1 AND pp.hasta IS NULL AND o.edificio_id IS NOT NULL`, [id]);
+    return new Set(rows.map(x => x.edificio_id));
+  }
+  // Mismo criterio en SQL, para listas (p = alias de correo_personas)
+  const condAlcance = (ref) => `(
+    EXISTS (SELECT 1 FROM correo_oficinas o1 WHERE o1.id = p.oficina_id AND o1.edificio_id = ${ref})
+    OR EXISTS (SELECT 1 FROM equipos q1 WHERE q1.persona_id = p.id AND q1.eliminado_en IS NULL AND q1.edificio_id = ${ref})
+    OR EXISTS (SELECT 1 FROM persona_pertenencias pp1 JOIN correo_oficinas o2 ON o2.id = pp1.oficina_id
+               WHERE pp1.persona_id = p.id AND pp1.hasta IS NULL AND o2.edificio_id = ${ref}))`;
+
+  // Qué puede hacer el usuario con esta persona
+  async function acceso(req, id, db = pool) {
+    const { rows: [p] } = await db.query('SELECT * FROM correo_personas WHERE id = $1', [id]);
+    if (!p) throw new ErrorFicha(404, 'La persona no existe');
+    const fijo = req.user.edificio_id;
+    const rol = req.user.rol;
+    let ver = false, editar = false, documento = false;
+    if (rol === 'admin') { ver = editar = documento = true; }
+    else {
+      const dentro = fijo == null || (await edificiosDe(db, id)).has(fijo);
+      ver = dentro;
+      if (rol === 'it') editar = documento = dentro;
+    }
+    if (!ver) throw new ErrorFicha(403, 'Esta persona no es de tu edificio');
+    return { p, editar, documento, superAdmin: esSuperAdmin(req.user.usuario, rol) };
+  }
+  async function paraEditar(req, id, db = pool) {
+    const a = await acceso(req, id, db);
+    if (!a.editar) throw new ErrorFicha(403, 'No tienes permisos para modificar esta ficha');
+    return a;
+  }
+
+  const idDe = (req) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw new ErrorFicha(404, 'La persona no existe');
+    return id;
+  };
+  const manejar = (fn) => async (req, res) => {
+    try { await fn(req, res); } catch (err) {
+      if (err instanceof ErrorFicha) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
+      if (err.code === '23505' && /doc/.test(err.constraint || '')) return res.status(409).json({ error: 'Ese número de documento ya está registrado en otra persona' });
+      error500(res, err);
+    }
+  };
+  // Transacción con un cliente; los eventos para Telegram salen al confirmar
+  async function enTransaccion(fn) {
+    const client = await pool.connect();
+    const avisos = [];
+    try {
+      await client.query('BEGIN');
+      const out = await fn(client, (tipo, payload) => avisos.push([tipo, payload]));
+      await client.query('COMMIT');
+      for (const [t, pl] of avisos) emitir(t, pl);
+      return out;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally { client.release(); }
+  }
+
+  // Edificio principal de la persona: el de su oficina, o el de sus equipos
+  async function ubicacion(db, p) {
+    const { rows: [u] } = await db.query(
+      `SELECT o.nombre AS oficina, o.edificio_id, e.nombre AS edificio FROM correo_oficinas o
+         LEFT JOIN edificios e ON e.id = o.edificio_id WHERE o.id = $1`, [p.oficina_id]);
+    if (u?.edificio_id) return { oficina: u.oficina, edificio_id: u.edificio_id, edificio: u.edificio, piso: p.piso || '' };
+    const { rows: [q] } = await db.query(
+      `SELECT q.edificio_id, e.nombre AS edificio, MODE() WITHIN GROUP (ORDER BY q.piso) AS piso
+         FROM equipos q JOIN edificios e ON e.id = q.edificio_id
+        WHERE q.persona_id = $1 AND q.eliminado_en IS NULL GROUP BY 1, 2 ORDER BY COUNT(*) DESC LIMIT 1`, [p.id]);
+    return { oficina: u?.oficina || '', edificio_id: q?.edificio_id ?? null, edificio: q?.edificio || '', piso: p.piso || q?.piso || '' };
+  }
+  async function payloadBase(db, p, req) {
+    const u = await ubicacion(db, p);
+    return { persona_id: p.id, nombre: p.nombre, codigo: personasReg.codigoAgente(p.id), edificio_id: u.edificio_id, edificio: u.edificio, piso: u.piso, usuario: quien(req) };
+  }
+
+  // ── Checklist de ingreso ─────────────────────────────────────────────────
+  // Crea los pasos que falten, marca solos los que se detectan y, si todo
+  // está hecho, pasa la persona a activo. `avisar(tipo, payload)` junta los
+  // eventos para emitirlos al final.
+  async function sincronizarIngreso(db, id, req, avisar) {
+    const { rows: [p] } = await db.query('SELECT * FROM correo_personas WHERE id = $1', [id]);
+    if (!p || p.estado !== 'tomado') return;
+    for (const paso of cat.PASOS_INGRESO) {
+      await db.query('INSERT INTO persona_ingreso (persona_id, paso) VALUES ($1,$2) ON CONFLICT DO NOTHING', [id, paso.id]);
+    }
+    const { rows: [d] } = await db.query(
+      `SELECT EXISTS (SELECT 1 FROM correo_cuentas WHERE persona_id = $1 AND estado IN ('Creado','Activo')) AS correo,
+              EXISTS (SELECT 1 FROM equipos WHERE persona_id = $1 AND eliminado_en IS NULL) AS equipos,
+              ARRAY(SELECT DISTINCT sistema FROM persona_perfiles WHERE persona_id = $1 AND estado = 'activo') AS sistemas`, [id]);
+    const listos = [];
+    if (personasReg.internos(p.nombre_interno).length) listos.push('nombre_interno');
+    if (p.team_leader_id != null) listos.push('team_leader');
+    if (d.correo) listos.push('correo');
+    if (d.equipos) listos.push('equipos');
+    for (const s of ['crm', 'croco', 'voiso']) if (d.sistemas.includes(s)) listos.push(s);
+    if (listos.length) {
+      const { rows: marcados } = await db.query(
+        `UPDATE persona_ingreso SET estado = 'hecho', automatico = TRUE, usuario_nombre = 'Automático', hecho_en = NOW()
+          WHERE persona_id = $1 AND paso = ANY($2) AND estado = 'pendiente' RETURNING paso`, [id, listos]);
+      if (marcados.length) {
+        const base = await payloadBase(db, p, req);
+        for (const m of marcados) {
+          const nombre = cat.nombreDe(cat.PASOS_INGRESO, m.paso);
+          await registrarEvento(db, id, { tipo: 'paso_ingreso', titulo: `${nombre} (detectado solo)`, nuevo: 'Hecho' }, { nombre: 'Automático' });
+          avisar('agente_paso_completado', { ...base, paso: nombre, usuario: 'Automático' });
+        }
+      }
+    }
+    await quizasActivar(db, p, req, avisar);
+  }
+  async function quizasActivar(db, p, req, avisar) {
+    const { rows: [{ faltan }] } = await db.query(
+      `SELECT COUNT(*)::int AS faltan FROM persona_ingreso WHERE persona_id = $1 AND estado = 'pendiente'`, [p.id]);
+    if (faltan > 0) return;
+    const { rowCount } = await db.query(
+      `UPDATE correo_personas SET estado = 'activo', estado_fecha = CURRENT_DATE, estado_usuario = $2, updated_at = NOW()
+        WHERE id = $1 AND estado = 'tomado'`, [p.id, quien(req)]);
+    if (!rowCount) return;
+    await registrarEvento(db, p.id, { tipo: 'ingreso', titulo: 'Ingreso completo: agente activo', ant: 'Tomado', nuevo: 'Activo' }, usuarioDe(req));
+    const base = await payloadBase(db, p, req);
+    avisar('agente_listo', { persona_id: base.persona_id, nombre: base.nombre, codigo: base.codigo, edificio_id: base.edificio_id, usuario: base.usuario });
+  }
+
+  // ── Catálogos ────────────────────────────────────────────────────────────
+  r.get('/catalogos', manejar(async (req, res) => {
+    const fijo = req.user.edificio_id;
+    const [{ rows: areas }, { rows: mesas }, { rows: oficinas }, { rows: proyectos }, { rows: pisos }, { rows: lideres }] = await Promise.all([
+      pool.query(`SELECT DISTINCT area FROM correo_personas WHERE TRIM(area) <> '' UNION SELECT DISTINCT area FROM correo_equipos WHERE TRIM(area) <> ''`),
+      pool.query(`SELECT DISTINCT equipo FROM correo_personas WHERE TRIM(equipo) <> ''`),
+      pool.query(`SELECT o.id, o.nombre, o.edificio_id, e.nombre AS edificio FROM correo_oficinas o LEFT JOIN edificios e ON e.id = o.edificio_id ORDER BY o.nombre`),
+      pool.query(`SELECT DISTINCT proyecto FROM correo_equipos WHERE TRIM(proyecto) <> ''`),
+      pool.query(`SELECT DISTINCT edificio_id, piso FROM equipos WHERE eliminado_en IS NULL AND piso IS NOT NULL AND piso NOT IN ('', 'BODEGA') AND edificio_id IS NOT NULL
+                  UNION SELECT DISTINCT o.edificio_id, p.piso FROM correo_personas p JOIN correo_oficinas o ON o.id = p.oficina_id WHERE p.piso <> '' AND o.edificio_id IS NOT NULL`),
+      pool.query(`SELECT p.id, p.nombre, p.jerarquia, p.oficina_id FROM correo_personas p
+                   WHERE p.jerarquia = ANY($1) AND p.estado IN ('activo','tomado')
+                   ${fijo != null ? `AND ${condAlcance('$2')}` : ''} ORDER BY p.nombre`, fijo != null ? [JER_LIDER, fijo] : [JER_LIDER]),
+    ]);
+    const unir = (base, extra) => {
+      const vistos = new Set(base.map(x => x.id));
+      return [...base, ...extra.filter(v => !vistos.has(v)).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(v => ({ id: v, nombre: v }))];
+    };
+    const porEdificio = {};
+    for (const x of pisos) (porEdificio[x.edificio_id] ||= new Set()).add(x.piso);
+    res.json({
+      tiposDocumento: cat.TIPOS_DOCUMENTO, ladosDocumento: cat.LADOS_DOCUMENTO, estados: cat.ESTADOS_AGENTE,
+      motivosNoTomado: cat.MOTIVOS_NO_TOMADO, motivosBaja: cat.MOTIVOS_BAJA, pasosIngreso: cat.PASOS_INGRESO,
+      estadosPaso: cat.ESTADOS_PASO, sistemas: cat.SISTEMAS, estadosPerfil: cat.ESTADOS_PERFIL, rolesCrm: cat.ROLES_CRM,
+      marcasCrm: unir(cat.MARCAS_CRM, proyectos.map(x => x.proyecto)), jerarquias: cat.JERARQUIAS,
+      areas: unir(cat.AREAS, areas.map(x => x.area)), mesas: unir([], mesas.map(x => x.equipo)),
+      tiposEvento: cat.TIPOS_EVENTO, fuentesLinea: cat.FUENTES_LINEA,
+      // Oficinas: `propia` = donde este usuario puede ubicar a alguien
+      oficinas: oficinas.map(o => ({ ...o, propia: o.edificio_id != null && (fijo == null || o.edificio_id === fijo) })),
+      pisos: Object.fromEntries(Object.entries(porEdificio).map(([k, v]) => [k, [...v].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))])),
+      lideres: lideres.map(l => ({ ...l, codigo: personasReg.codigoAgente(l.id) })),
+    });
+  }));
+
+  // ── Antecedente por documento ────────────────────────────────────────────
+  // ¿Ya hay alguien con ese número? Avisa aunque sea de otro edificio
+  // (solo lo necesario para no volver a tomar a quien ya pasó por acá).
+  async function antecedente(db, numero, excluirId = null) {
+    const n = normDoc(numero);
+    if (!n) return null;
+    const { rows: [p] } = await db.query(
+      `SELECT p.id, p.nombre, p.nombre_real, p.estado, p.estado_fecha, p.estado_motivo, p.estado_nota, p.estado_usuario, e.nombre AS edificio
+         FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id LEFT JOIN edificios e ON e.id = o.edificio_id
+        WHERE p.doc_numero = $1 AND ($2::int IS NULL OR p.id <> $2)`, [n, excluirId]);
+    if (!p) return null;
+    const motivos = p.estado === 'baja' ? cat.MOTIVOS_BAJA : cat.MOTIVOS_NO_TOMADO;
+    return { ...p, codigo: personasReg.codigoAgente(p.id), estado_nombre: cat.nombreDe(cat.ESTADOS_AGENTE, p.estado),
+      motivo_nombre: p.estado_motivo ? cat.nombreDe(motivos, p.estado_motivo) : '' };
+  }
+  r.get('/antecedente', manejar(async (req, res) => {
+    if (!puedeGestionar(req)) throw new ErrorFicha(403, 'No tienes permisos para esta acción');
+    res.json({ antecedente: await antecedente(pool, req.query.numero, req.query.excluir ? Number(req.query.excluir) : null) });
+  }));
+
+  // Nombre del inventario (tablero de Agentes) → id de persona
+  r.get('/resolver', manejar(async (req, res) => {
+    const nombre = txt(req.query.nombre, 200);
+    if (!nombre) return res.json({ id: null });
+    const { rows: [q] } = await pool.query(
+      `SELECT persona_id FROM equipos WHERE persona_id IS NOT NULL AND eliminado_en IS NULL AND UPPER(TRIM(responsable)) = UPPER($1)
+       GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1`, [nombre]);
+    res.json({ id: q?.persona_id ?? (await personasReg.personaDeResponsable(pool, nombre)) });
+  }));
+
+  // ── Lista (ciclo de vida) ────────────────────────────────────────────────
+  // GET /api/fichas?estado=candidato,tomado&q=texto
+  r.get('/', manejar(async (req, res) => {
+    const scope = scopeEdificio(req);
+    const estados = String(req.query.estado || '').split(',').filter(e => cat.ids(cat.ESTADOS_AGENTE).includes(e));
+    const q = txt(req.query.q, 100);
+    const params = [];
+    const add = (v) => { params.push(v); return `$${params.length}`; };
+    const conds = [];
+    if (scope != null) conds.push(condAlcance(add(scope)));
+    const condsSinEstado = [...conds];
+    if (estados.length) conds.push(`p.estado = ANY(${add(estados)})`);
+    if (q) {
+      const s = add(`%${q}%`);
+      const doc = req.user.rol !== 'observador' && normDoc(q).length >= 4 ? ` OR p.doc_numero LIKE ${add(`%${normDoc(q)}%`)}` : '';
+      const cod = /^ag[-\s]?(\d+)$/i.exec(q);
+      conds.push(`(p.nombre ILIKE ${s} OR p.nombre_real ILIKE ${s} OR p.nombre_interno ILIKE ${s}${doc}${cod ? ` OR p.id = ${add(Number(cod[1]))}` : ''})`);
+    }
+    const where = (c) => (c.length ? `WHERE ${c.join(' AND ')}` : '');
+    const { rows } = await pool.query(
+      `SELECT p.id, p.nombre, p.nombre_real, p.estado, p.estado_fecha, p.estado_motivo, p.jerarquia, p.area, p.equipo, p.piso, p.doc_tipo, p.doc_numero,
+              p.nombre_interno, p.created_at, o.nombre AS oficina, e.id AS edificio_id, e.nombre AS edificio, tl.nombre AS team_leader,
+              (SELECT COUNT(*)::int FROM persona_ingreso i WHERE i.persona_id = p.id) AS pasos,
+              (SELECT COUNT(*)::int FROM persona_ingreso i WHERE i.persona_id = p.id AND i.estado <> 'pendiente') AS pasos_listos
+         FROM correo_personas p
+         LEFT JOIN correo_oficinas o ON o.id = p.oficina_id LEFT JOIN edificios e ON e.id = o.edificio_id
+         LEFT JOIN correo_personas tl ON tl.id = p.team_leader_id
+         ${where(conds)} ORDER BY COALESCE(p.estado_fecha, p.created_at::date) DESC, p.nombre LIMIT 300`, params);
+    const paramsConteo = params.slice(0, scope != null ? 1 : 0);
+    const { rows: conteo } = await pool.query(
+      `SELECT p.estado, COUNT(*)::int AS n FROM correo_personas p ${where(condsSinEstado)} GROUP BY 1`, paramsConteo);
+    const obs = req.user.rol === 'observador';
+    res.json({
+      personas: rows.map(x => ({ ...x, codigo: personasReg.codigoAgente(x.id), doc_numero: obs ? mascarar(x.doc_numero) : x.doc_numero })),
+      conteo: Object.fromEntries(conteo.map(c => [c.estado, c.n])),
+    });
+  }));
+
+  // ── Nuevo candidato ──────────────────────────────────────────────────────
+  r.post('/', manejar(async (req, res) => {
+    if (!puedeGestionar(req)) throw new ErrorFicha(403, 'No tienes permisos para esta acción');
+    const b = req.body || {};
+    const nombreReal = tituloNombre(txt(b.nombre_real, 200));
+    const nombre = tituloNombre(txt(b.nombre, 200)) || nombreReal;
+    const docTipo = txt(b.doc_tipo, 40);
+    const docNumero = normDoc(b.doc_numero);
+    const oficina = b.oficina_id ? Number(b.oficina_id) : null;
+    const jerarquia = b.jerarquia || 'Agente';
+    if (!nombreReal) throw new ErrorFicha(400, 'Falta el nombre real (como figura en el documento)');
+    if (!cat.ids(cat.TIPOS_DOCUMENTO).includes(docTipo)) throw new ErrorFicha(400, 'Elige el tipo de documento');
+    if (docNumero.length < 4) throw new ErrorFicha(400, 'Falta el número de documento');
+    if (!cat.ids(cat.JERARQUIAS).includes(jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');
+    if (!oficina) throw new ErrorFicha(400, 'Elige el edificio');
+    const { rows: [of] } = await pool.query('SELECT id, edificio_id FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [oficina]);
+    if (!of) throw new ErrorFicha(400, 'Elige un edificio del sistema');
+    if (req.user.edificio_id != null && of.edificio_id !== req.user.edificio_id) throw new ErrorFicha(403, 'Solo puedes registrar candidatos en tu edificio');
+    const previo = await antecedente(pool, docNumero);
+    if (previo) {
+      const msg = ['no_tomado', 'baja'].includes(previo.estado)
+        ? `Esta persona ya pasó por la empresa: ${previo.estado_nombre.toLowerCase()}${previo.motivo_nombre ? ` (${previo.motivo_nombre})` : ''}. Abre su ficha para volver a postularla.`
+        : `Ese documento ya está registrado (${previo.codigo} ${previo.nombre}, ${previo.estado_nombre.toLowerCase()}).`;
+      throw new ErrorFicha(409, msg, { antecedente: previo });
+    }
+    const fecha = fechaValida(b.fecha) || hoy();
+    const p = await enTransaccion(async (db) => {
+      const { rows: [p] } = await db.query(
+        `INSERT INTO correo_personas (orden, nombre, nombre_real, doc_tipo, doc_numero, area, equipo, jerarquia, nota, oficina_id, piso, estado, estado_fecha, estado_usuario)
+         VALUES ((SELECT COALESCE(MAX(orden),0)+1 FROM correo_personas),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'candidato',$11,$12) RETURNING *`,
+        [nombre, nombreReal, docTipo, docNumero, txt(b.area, 100), txt(b.equipo, 100), jerarquia, txt(b.nota), oficina,
+         txt(b.piso, 40).toUpperCase(), fecha, quien(req)]);
+      await registrarHistorial(db, p, 'creacion', '', `Candidato ${personasReg.codigoAgente(p.id)} registrado desde la ficha`, usuarioDe(req));
+      await registrarEvento(db, p.id, { tipo: 'postulacion', titulo: 'Postulación registrada', nuevo: 'Candidato', nota: txt(b.nota), fecha }, usuarioDe(req));
+      await moverPertenencia(db, { ...p, oficina_id: null }, oficina, usuarioDe(req), fecha);
+      return p;
+    });
+    res.status(201).json({ id: p.id, codigo: personasReg.codigoAgente(p.id) });
+  }));
+
+  // ── Ficha completa ───────────────────────────────────────────────────────
+  r.get('/:id', manejar(async (req, res) => {
+    const id = idDe(req);
+    let a = await acceso(req, id);
+    // Pasos que se detectan solos (también cuando el cambio vino de otro módulo)
+    if (a.p.estado === 'tomado') {
+      await enTransaccion((db, avisar) => sincronizarIngreso(db, id, req, avisar));
+      a = await acceso(req, id);
+    }
+    const p = a.p;
+    const obs = req.user.rol === 'observador';
+    const [u, { rows: [tl] }, { rows: ingreso }, { rows: pertenencias }, { rows: perfiles }, { rows: correos },
+      { rows: equipos }, { rows: tickets }, { rows: documentos }, { rows: equipoTl }] = await Promise.all([
+      ubicacion(pool, p),
+      pool.query('SELECT id, nombre, jerarquia FROM correo_personas WHERE id = $1', [p.team_leader_id]),
+      pool.query('SELECT * FROM persona_ingreso WHERE persona_id = $1', [id]),
+      pool.query(`SELECT pp.*, o.nombre AS oficina, o.edificio_id, e.nombre AS edificio FROM persona_pertenencias pp
+                    LEFT JOIN correo_oficinas o ON o.id = pp.oficina_id LEFT JOIN edificios e ON e.id = o.edificio_id
+                   WHERE pp.persona_id = $1 ORDER BY pp.hasta IS NULL DESC, pp.desde DESC, pp.id DESC`, [id]),
+      pool.query('SELECT * FROM persona_perfiles WHERE persona_id = $1 ORDER BY sistema, id', [id]),
+      pool.query(`SELECT c.id, c.direccion, c.estado, c.rol_servicio, c.ultimo_acceso, s.dominio, s.proveedor, c.updated_at
+                    FROM correo_cuentas c LEFT JOIN correo_servicios s ON s.id = c.servicio_id WHERE c.persona_id = $1 ORDER BY c.id`, [id]),
+      pool.query(`SELECT q.id, q.id_activo, q.marca_modelo, q.numero_serie, q.estado, q.piso, q.tipo, q.responsable, q.edificio_id, e.nombre AS edificio
+                    FROM equipos q LEFT JOIN edificios e ON e.id = q.edificio_id WHERE q.persona_id = $1 AND q.eliminado_en IS NULL ORDER BY q.id_activo`, [id]),
+      pool.query(`SELECT t.id, t.categoria, t.descripcion, t.resultado, t.nota, t.usuario_nombre, t.created_at, tt.nombre AS tipo_nombre,
+                         q.id_activo AS equipo_activo, ed.nombre AS edificio
+                    FROM tickets t LEFT JOIN ticket_tipos tt ON tt.id = t.tipo_id LEFT JOIN equipos q ON q.id = t.equipo_id
+                    LEFT JOIN edificios ed ON ed.id = t.edificio_id WHERE t.persona_id = $1 ORDER BY t.created_at DESC LIMIT 100`, [id]),
+      pool.query('SELECT id, lado, nombre_archivo, mime, tamano, subido_por, subido_en FROM persona_documentos WHERE persona_id = $1 ORDER BY id', [id]),
+      pool.query(`SELECT id, nombre, jerarquia, estado FROM correo_personas WHERE team_leader_id = $1 ORDER BY nombre`, [id]),
+    ]);
+    const pasos = cat.PASOS_INGRESO.map(paso => {
+      const i = ingreso.find(x => x.paso === paso.id);
+      return i ? { ...paso, ...i, paso: paso.id } : null;
+    }).filter(Boolean);
+    // Al estar de baja: lo que sigue activo y hay que revocar o recuperar
+    const pendientesBaja = p.estado === 'baja' ? {
+      correos: correos.filter(c => c.estado !== 'Dado de baja'),
+      perfiles: perfiles.filter(x => x.estado !== 'revocado'),
+      equipos,
+    } : null;
+    const motivos = p.estado === 'baja' ? cat.MOTIVOS_BAJA : cat.MOTIVOS_NO_TOMADO;
+    res.json({
+      persona: {
+        ...p,
+        codigo: personasReg.codigoAgente(p.id),
+        doc_numero: obs ? mascarar(p.doc_numero) : p.doc_numero,
+        doc_enmascarado: obs,
+        estado_nombre: cat.nombreDe(cat.ESTADOS_AGENTE, p.estado),
+        estado_motivo_nombre: p.estado_motivo ? cat.nombreDe(motivos, p.estado_motivo) : '',
+        oficina: u.oficina, edificio_id: u.edificio_id, edificio: u.edificio, piso: u.piso,
+        team_leader: tl ? { ...tl, codigo: personasReg.codigoAgente(tl.id) } : null,
+        // Edificio y piso salen del inventario si tiene equipos en un piso
+        ubicacion_por_inventario: equipos.some(e => e.piso && e.piso !== 'BODEGA'),
+      },
+      permisos: { editar: a.editar, documento: a.documento && !obs, admin: req.user.rol === 'admin', superAdmin: a.superAdmin },
+      ingreso: pasos,
+      pendientesBaja,
+      pertenencias,
+      perfiles,
+      correos,
+      equipos,
+      tickets,
+      documentos: a.documento && !obs ? documentos : [],
+      documentosCantidad: documentos.length,
+      equipoACargo: equipoTl.map(x => ({ ...x, codigo: personasReg.codigoAgente(x.id) })),
+      linea: await lineaDeTiempo(id, p.created_at),
+    });
+  }));
+
+  // Línea de tiempo unida: RRHH + registro/Correos + equipos + tickets
+  const TIPO_DE_CAMPO = { jerarquia: 'cambio_jerarquia', equipo: 'cambio_mesa', area: 'cambio_area', oficina_id: 'cambio_oficina', agente: 'cambio_oficina', piso: 'cambio_oficina', team_leader: 'cambio_tl' };
+  const TITULO_CAMPO = {
+    creacion: 'Alta en el registro', nombre: 'Cambio de nombre', nombre_interno: 'Nombres internos', nota: 'Nota del registro',
+    cuenta_creada: 'Correo pedido', cuenta_eliminada: 'Correo quitado', estado: 'Estado de correo', clave: 'Clave de correo cambiada',
+    clave_vista: 'Clave de correo vista', enlace: 'Enlace con el inventario', union: 'Unión de duplicados', importacion: 'Importación',
+    zoho: 'Acción en Zoho', direccion: 'Dirección de correo', servicio_id: 'Dominio de correo',
+  };
+  async function lineaDeTiempo(id, desde) {
+    const [{ rows: ev }, { rows: hist }, { rows: eqs }, { rows: tks }] = await Promise.all([
+      pool.query(`SELECT id, tipo, fecha, titulo, valor_ant, valor_nuevo, nota, manual, usuario_nombre,
+                         -- Fecha elegida a mano (otro día): se ubica a mediodía; si es el mismo día
+                         -- (±1 por zona horaria), vale la hora real de carga
+                         CASE WHEN ABS(fecha - created_at::date) <= 1 THEN created_at ELSE fecha::timestamptz + INTERVAL '12 hours' END AS cuando
+                    FROM persona_eventos WHERE persona_id = $1 ORDER BY cuando DESC LIMIT 500`, [id]),
+      pool.query(`SELECT id, campo, valor_ant, valor_nuevo, usuario_nombre, created_at AS cuando FROM correo_historial
+                   WHERE persona_id = $1 ORDER BY created_at DESC LIMIT 300`, [id]),
+      pool.query(`SELECT h.id, h.campo, h.valor_ant, h.valor_nuevo, h.nota, h.usuario_nombre, h.equipo_label, h.created_at AS cuando
+                    FROM historial_equipos h WHERE h.equipo_id IN (SELECT id FROM equipos WHERE persona_id = $1)
+                     AND h.created_at >= $2 ORDER BY h.created_at DESC LIMIT 300`, [id, desde || '1970-01-01']),
+      pool.query(`SELECT t.id, t.categoria, t.descripcion, t.resultado, t.nota, t.usuario_nombre, t.created_at AS cuando, tt.nombre AS tipo_nombre
+                    FROM tickets t LEFT JOIN ticket_tipos tt ON tt.id = t.tipo_id WHERE t.persona_id = $1 ORDER BY t.created_at DESC LIMIT 200`, [id]),
+    ]);
+    const linea = [
+      ...ev.map(e => ({ key: `rrhh-${e.id}`, id: e.id, fuente: 'rrhh', tipo: e.tipo, cuando: e.cuando, titulo: e.titulo || cat.nombreDe(cat.TIPOS_EVENTO, e.tipo),
+        ant: e.valor_ant, nuevo: e.valor_nuevo, nota: e.nota, manual: e.manual, usuario: e.usuario_nombre })),
+      ...hist.map(h => {
+        const tipo = TIPO_DE_CAMPO[h.campo] || 'registro';
+        return { key: `reg-${h.id}`, fuente: TIPO_DE_CAMPO[h.campo] ? 'rrhh' : 'registro', tipo, cuando: h.cuando,
+          titulo: TIPO_DE_CAMPO[h.campo] ? cat.nombreDe(cat.TIPOS_EVENTO, tipo) : (TITULO_CAMPO[h.campo] || h.campo),
+          ant: h.valor_ant, nuevo: h.valor_nuevo, usuario: h.usuario_nombre };
+      }),
+      ...eqs.map(h => ({ key: `eq-${h.id}`, fuente: 'equipos', tipo: 'equipo', cuando: h.cuando, titulo: `Equipo ${h.equipo_label}: ${h.campo}`,
+        ant: h.valor_ant, nuevo: h.valor_nuevo, nota: h.nota, usuario: h.usuario_nombre })),
+      ...tks.map(t => ({ key: `tk-${t.id}`, fuente: 'tickets', tipo: 'ticket', cuando: t.cuando, titulo: `Ticket: ${t.tipo_nombre || t.categoria}`,
+        nuevo: t.resultado, nota: [t.descripcion, t.nota].filter(Boolean).join(' · '), usuario: t.usuario_nombre })),
+    ];
+    return linea.sort((x, y) => new Date(y.cuando) - new Date(x.cuando));
+  }
+
+  // ── Editar identidad y puesto ────────────────────────────────────────────
+  r.put('/:id', manejar(async (req, res) => {
+    const id = idDe(req);
+    const b = req.body || {};
+    const out = await enTransaccion(async (db, avisar) => {
+      const { p } = await paraEditar(req, id, db);
+      const usuario = usuarioDe(req);
+      const cambios = [];
+      const nuevo = {};
+      // Campos simples
+      const texto = { nombre: 200, nombre_real: 200, nombre_interno: 500, area: 100, equipo: 100, nota: 2000 };
+      for (const [c, max] of Object.entries(texto)) {
+        if (b[c] === undefined) continue;
+        let v = txt(b[c], max);
+        if (c === 'nombre_real') v = tituloNombre(v);
+        if (c === 'nombre' && !v) throw new ErrorFicha(400, 'El nombre es obligatorio');
+        if (v !== p[c]) nuevo[c] = v;
+      }
+      if (b.jerarquia !== undefined && b.jerarquia !== p.jerarquia) {
+        if (!cat.ids(cat.JERARQUIAS).includes(b.jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');
+        nuevo.jerarquia = b.jerarquia;
+      }
+      if (b.doc_tipo !== undefined && b.doc_tipo !== p.doc_tipo) {
+        if (b.doc_tipo && !cat.ids(cat.TIPOS_DOCUMENTO).includes(b.doc_tipo)) throw new ErrorFicha(400, 'Tipo de documento inválido');
+        nuevo.doc_tipo = b.doc_tipo || '';
+      }
+      if (b.doc_numero !== undefined && normDoc(b.doc_numero) !== p.doc_numero) {
+        const n = normDoc(b.doc_numero);
+        if (n && n.length < 4) throw new ErrorFicha(400, 'Número de documento muy corto');
+        const previo = n && await antecedente(db, n, id);
+        if (previo) throw new ErrorFicha(409, `Ese documento ya es de ${previo.codigo} ${previo.nombre} (${previo.estado_nombre.toLowerCase()})`, { antecedente: previo });
+        nuevo.doc_numero = n;
+      }
+      if (b.team_leader_id !== undefined) {
+        const tl = b.team_leader_id === '' || b.team_leader_id == null ? null : Number(b.team_leader_id);
+        if (tl !== p.team_leader_id) {
+          if (tl != null) {
+            if (tl === id) throw new ErrorFicha(400, 'No puede ser su propio Team Leader');
+            const { rows: [x] } = await db.query('SELECT jerarquia FROM correo_personas WHERE id = $1', [tl]);
+            if (!x || !JER_LIDER.includes(x.jerarquia)) throw new ErrorFicha(400, 'Elige un Team Leader, Responsable de área o Head');
+          }
+          nuevo.team_leader_id = tl;
+        }
+      }
+      let oficinaCambia = false;
+      if (b.oficina_id !== undefined || b.piso !== undefined) {
+        const of = b.oficina_id === undefined ? p.oficina_id : (b.oficina_id === '' || b.oficina_id == null ? null : Number(b.oficina_id));
+        const piso = b.piso === undefined ? p.piso : txt(b.piso, 40).toUpperCase();
+        if (of !== p.oficina_id || piso !== p.piso) {
+          const { rowCount: conInv } = await db.query(
+            `SELECT 1 FROM equipos WHERE persona_id = $1 AND eliminado_en IS NULL AND piso IS NOT NULL AND piso NOT IN ('', 'BODEGA') LIMIT 1`, [id]);
+          if (conInv) throw new ErrorFicha(400, `${p.nombre} tiene equipos en el inventario: su edificio y piso salen de ahí (se cambian en Agentes / Inventario).`);
+          if (of != null) {
+            const { rows: [o] } = await db.query('SELECT edificio_id FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [of]);
+            if (!o) throw new ErrorFicha(400, 'Elige un edificio del sistema');
+            if (req.user.edificio_id != null && o.edificio_id !== req.user.edificio_id) throw new ErrorFicha(403, 'Solo puedes ubicar personas en tu edificio');
+          }
+          nuevo.oficina_id = of; nuevo.piso = piso;
+          oficinaCambia = of !== p.oficina_id;
+        }
+      }
+      const campos = Object.keys(nuevo);
+      if (!campos.length) return { cambios: 0 };
+      await db.query(
+        `UPDATE correo_personas SET ${campos.map((c, i) => `${c} = $${i + 1}`).join(', ')}, updated_at = NOW() WHERE id = $${campos.length + 1}`,
+        [...campos.map(c => nuevo[c]), id]);
+      const nombreOf = async (o) => (o == null ? 'Sin edificio' : (await db.query('SELECT nombre FROM correo_oficinas WHERE id = $1', [o])).rows[0]?.nombre || '');
+      const nombrePersona = async (x) => (x == null ? 'Sin Team Leader' : (await db.query('SELECT nombre FROM correo_personas WHERE id = $1', [x])).rows[0]?.nombre || '');
+      // RRHH (línea de tiempo) para puesto e identidad; el resto, al historial del registro
+      if ('team_leader_id' in nuevo) {
+        await registrarEvento(db, id, { tipo: 'cambio_tl', titulo: 'Cambio de Team Leader', ant: await nombrePersona(p.team_leader_id), nuevo: await nombrePersona(nuevo.team_leader_id) }, usuario);
+        cambios.push('team_leader_id');
+      }
+      if ('equipo' in nuevo) await registrarEvento(db, id, { tipo: 'cambio_mesa', titulo: 'Cambio de mesa', ant: p.equipo || '—', nuevo: nuevo.equipo || '—' }, usuario);
+      if ('area' in nuevo) await registrarEvento(db, id, { tipo: 'cambio_area', titulo: 'Cambio de área', ant: p.area || '—', nuevo: nuevo.area || '—' }, usuario);
+      if ('jerarquia' in nuevo) await registrarEvento(db, id, { tipo: 'cambio_jerarquia', titulo: 'Cambio de jerarquía', ant: p.jerarquia, nuevo: nuevo.jerarquia }, usuario);
+      if ('oficina_id' in nuevo) {
+        const ant = `${await nombreOf(p.oficina_id)}${p.piso ? ` · ${p.piso}` : ''}`;
+        const nue = `${await nombreOf(nuevo.oficina_id)}${nuevo.piso ? ` · ${nuevo.piso}` : ''}`;
+        await registrarEvento(db, id, { tipo: 'cambio_oficina', titulo: oficinaCambia ? 'Cambio de oficina / edificio' : 'Cambio de piso', ant, nuevo: nue }, usuario);
+        if (oficinaCambia) await moverPertenencia(db, p, nuevo.oficina_id, usuario);
+      }
+      if ('nombre_real' in nuevo) await registrarEvento(db, id, { tipo: 'identidad', titulo: 'Nombre real', ant: p.nombre_real || '—', nuevo: nuevo.nombre_real || '—' }, usuario);
+      if ('doc_tipo' in nuevo || 'doc_numero' in nuevo) {
+        // El número no se copia completo al historial
+        await registrarEvento(db, id, { tipo: 'identidad', titulo: 'Documento de identidad',
+          ant: p.doc_numero ? `${cat.nombreDe(cat.TIPOS_DOCUMENTO, p.doc_tipo)} ${mascarar(p.doc_numero)}` : '—',
+          nuevo: `${cat.nombreDe(cat.TIPOS_DOCUMENTO, nuevo.doc_tipo ?? p.doc_tipo)} ${mascarar(nuevo.doc_numero ?? p.doc_numero)}` }, usuario);
+      }
+      for (const c of ['nombre', 'nombre_interno', 'nota']) {
+        if (c in nuevo) await registrarHistorial(db, p, c, p[c], nuevo[c], usuario);
+      }
+      await sincronizarIngreso(db, id, req, avisar);
+      return { cambios: campos.length };
+    });
+    res.json({ ok: true, ...out });
+  }));
+
+  // ── Ciclo de vida ────────────────────────────────────────────────────────
+  // POST /:id/estado { accion, motivo, nota, fecha }
+  const TRANSICIONES = {
+    tomar: ['candidato'], no_tomar: ['candidato'], baja: ['tomado', 'activo'],
+    reingreso: ['baja'], repostular: ['no_tomado', 'baja'],
+  };
+  r.post('/:id/estado', manejar(async (req, res) => {
+    const id = idDe(req);
+    const b = req.body || {};
+    const accion = b.accion;
+    if (!TRANSICIONES[accion]) throw new ErrorFicha(400, 'Acción inválida');
+    const fecha = fechaValida(b.fecha) || hoy();
+    const nota = txt(b.nota);
+    const out = await enTransaccion(async (db, avisar) => {
+      const { p } = await paraEditar(req, id, db);
+      if (!TRANSICIONES[accion].includes(p.estado)) {
+        throw new ErrorFicha(400, `No se puede ${accion.replace('_', ' ')} a alguien que está ${cat.nombreDe(cat.ESTADOS_AGENTE, p.estado).toLowerCase()}`);
+      }
+      const usuario = usuarioDe(req);
+      const base = await payloadBase(db, p, req);
+      const estadoAnt = cat.nombreDe(cat.ESTADOS_AGENTE, p.estado);
+      const fijar = (estado, motivo = '') => db.query(
+        `UPDATE correo_personas SET estado = $1, estado_fecha = $2, estado_motivo = $3, estado_nota = $4, estado_usuario = $5, updated_at = NOW() WHERE id = $6`,
+        [estado, fecha, motivo, nota, usuario.nombre, id]);
+      const nuevoIngreso = async () => {
+        await db.query('DELETE FROM persona_ingreso WHERE persona_id = $1', [id]);
+        for (const paso of cat.PASOS_INGRESO) await db.query('INSERT INTO persona_ingreso (persona_id, paso) VALUES ($1,$2)', [id, paso.id]);
+      };
+      const tlNombre = async () => (p.team_leader_id ? (await db.query('SELECT nombre FROM correo_personas WHERE id = $1', [p.team_leader_id])).rows[0]?.nombre || '' : '');
+
+      if (accion === 'tomar' || accion === 'reingreso') {
+        if (!p.doc_numero) throw new ErrorFicha(400, 'Antes de tomarlo, carga su número de documento');
+        await fijar('tomado');
+        await nuevoIngreso();
+        await registrarEvento(db, id, { tipo: accion === 'tomar' ? 'tomado' : 'reingreso', titulo: accion === 'tomar' ? 'Tomado: empieza el ingreso' : 'Reingreso: empieza un nuevo ingreso',
+          ant: estadoAnt, nuevo: 'Tomado', nota, fecha }, usuario);
+        if (accion === 'reingreso' && p.oficina_id) await moverPertenencia(db, { ...p, oficina_id: null }, p.oficina_id, usuario, fecha);
+        avisar('agente_tomado', { ...base, team_leader: await tlNombre() });
+        await sincronizarIngreso(db, id, req, avisar);
+      } else if (accion === 'no_tomar') {
+        if (!cat.ids(cat.MOTIVOS_NO_TOMADO).includes(b.motivo)) throw new ErrorFicha(400, 'Elige el motivo');
+        if (b.motivo === 'otro' && !nota) throw new ErrorFicha(400, 'Con motivo "Otro", explica en la nota');
+        await fijar('no_tomado', b.motivo);
+        const motivo = cat.nombreDe(cat.MOTIVOS_NO_TOMADO, b.motivo);
+        await registrarEvento(db, id, { tipo: 'no_tomado', titulo: 'No tomado', ant: estadoAnt, nuevo: motivo, nota, fecha }, usuario);
+        await db.query('UPDATE persona_pertenencias SET hasta = $2 WHERE persona_id = $1 AND hasta IS NULL', [id, fecha]);
+        avisar('agente_no_tomado', { persona_id: id, nombre: p.nombre, edificio_id: base.edificio_id, motivo, usuario: usuario.nombre });
+      } else if (accion === 'baja') {
+        if (!cat.ids(cat.MOTIVOS_BAJA).includes(b.motivo)) throw new ErrorFicha(400, 'Elige el motivo de la baja');
+        if (b.motivo === 'otro' && !nota) throw new ErrorFicha(400, 'Con motivo "Otro", explica en la nota');
+        await fijar('baja', b.motivo);
+        const motivo = cat.nombreDe(cat.MOTIVOS_BAJA, b.motivo);
+        await registrarEvento(db, id, { tipo: 'baja', titulo: 'Baja', ant: estadoAnt, nuevo: motivo, nota, fecha }, usuario);
+        await db.query('UPDATE persona_pertenencias SET hasta = $2 WHERE persona_id = $1 AND hasta IS NULL', [id, fecha]);
+        avisar('agente_baja', { persona_id: id, nombre: p.nombre, codigo: base.codigo, edificio_id: base.edificio_id, motivo, usuario: usuario.nombre });
+      } else if (accion === 'repostular') {
+        const antes = `${estadoAnt}${p.estado_motivo ? ` (${cat.nombreDe(p.estado === 'baja' ? cat.MOTIVOS_BAJA : cat.MOTIVOS_NO_TOMADO, p.estado_motivo)})` : ''}${p.estado_fecha ? ` el ${fechaLocal(p.estado_fecha)}` : ''}`;
+        await fijar('candidato');
+        await registrarEvento(db, id, { tipo: 'postulacion', titulo: 'Vuelve a postular', ant: antes, nuevo: 'Candidato', nota, fecha }, usuario);
+        if (p.oficina_id) await moverPertenencia(db, { ...p, oficina_id: null }, p.oficina_id, usuario, fecha);
+      }
+      return { estado: (await db.query('SELECT estado FROM correo_personas WHERE id = $1', [id])).rows[0].estado };
+    });
+    res.json({ ok: true, ...out });
+  }));
+
+  // PUT /:id/ingreso/:paso { estado, nota }
+  r.put('/:id/ingreso/:paso', manejar(async (req, res) => {
+    const id = idDe(req);
+    const paso = cat.PASOS_INGRESO.find(x => x.id === req.params.paso);
+    if (!paso) throw new ErrorFicha(404, 'Paso desconocido');
+    const estado = req.body?.estado;
+    if (!cat.ids(cat.ESTADOS_PASO).includes(estado)) throw new ErrorFicha(400, 'Estado inválido');
+    const nota = txt(req.body?.nota, 500);
+    const out = await enTransaccion(async (db, avisar) => {
+      const { p } = await paraEditar(req, id, db);
+      if (p.estado !== 'tomado') throw new ErrorFicha(400, 'El checklist de ingreso solo se usa mientras la persona está tomada (en ingreso)');
+      await sincronizarIngreso(db, id, req, avisar);
+      if (paso.id === 'verificacion_final' && estado === 'hecho') {
+        const { rows: [{ faltan }] } = await db.query(
+          `SELECT COUNT(*)::int AS faltan FROM persona_ingreso WHERE persona_id = $1 AND paso <> 'verificacion_final' AND estado = 'pendiente'`, [id]);
+        if (faltan) throw new ErrorFicha(400, `La verificación final va al último: faltan ${faltan} ${faltan === 1 ? 'paso' : 'pasos'}`);
+      }
+      const { rows: [antes] } = await db.query('SELECT estado FROM persona_ingreso WHERE persona_id = $1 AND paso = $2', [id, paso.id]);
+      await db.query(
+        `UPDATE persona_ingreso SET estado = $3, automatico = FALSE, usuario_nombre = $4, hecho_en = CASE WHEN $3 = 'pendiente' THEN NULL ELSE NOW() END, nota = $5
+          WHERE persona_id = $1 AND paso = $2`, [id, paso.id, estado, quien(req), nota]);
+      if (antes?.estado !== estado) {
+        await registrarEvento(db, id, { tipo: 'paso_ingreso', titulo: paso.nombre, ant: cat.nombreDe(cat.ESTADOS_PASO, antes?.estado), nuevo: cat.nombreDe(cat.ESTADOS_PASO, estado), nota }, usuarioDe(req));
+        if (estado === 'hecho') {
+          const base = await payloadBase(db, p, req);
+          avisar('agente_paso_completado', { persona_id: id, nombre: p.nombre, codigo: base.codigo, edificio_id: base.edificio_id, paso: paso.nombre, usuario: quien(req) });
+        }
+      }
+      await quizasActivar(db, p, req, avisar);
+      return { estado: (await db.query('SELECT estado FROM correo_personas WHERE id = $1', [id])).rows[0].estado };
+    });
+    res.json({ ok: true, persona_estado: out.estado });
+  }));
+
+  // ── Línea de tiempo: entradas manuales ───────────────────────────────────
+  r.post('/:id/eventos', manejar(async (req, res) => {
+    const id = idDe(req);
+    const b = req.body || {};
+    const tipo = cat.TIPOS_EVENTO.find(t => t.id === b.tipo && t.manual);
+    if (!tipo) throw new ErrorFicha(400, 'Elige el tipo de entrada');
+    const nota = txt(b.nota);
+    if (!nota) throw new ErrorFicha(400, 'Escribe el detalle');
+    await paraEditar(req, id);
+    await registrarEvento(pool, id, { tipo: tipo.id, titulo: tipo.nombre, nota, fecha: fechaValida(b.fecha), manual: true }, usuarioDe(req));
+    res.status(201).json({ ok: true });
+  }));
+  r.delete('/:id/eventos/:evento', manejar(async (req, res) => {
+    const id = idDe(req);
+    if (req.user.rol !== 'admin') throw new ErrorFicha(403, 'Solo un administrador puede borrar entradas');
+    const { rowCount } = await pool.query('DELETE FROM persona_eventos WHERE id = $1 AND persona_id = $2 AND manual', [Number(req.params.evento), id]);
+    if (!rowCount) throw new ErrorFicha(404, 'Solo se pueden borrar entradas manuales');
+    res.json({ ok: true });
+  }));
+
+  // ── Pertenencia a oficinas ───────────────────────────────────────────────
+  async function datosPertenencia(db, b) {
+    const oficina = Number(b.oficina_id);
+    const { rows: [o] } = await db.query('SELECT id, nombre FROM correo_oficinas WHERE id = $1', [oficina]);
+    if (!o) throw new ErrorFicha(400, 'Elige la oficina');
+    const desde = fechaValida(b.desde);
+    if (!desde) throw new ErrorFicha(400, 'Indica desde cuándo');
+    const hasta = b.hasta ? fechaValida(b.hasta) : null;
+    if (b.hasta && !hasta) throw new ErrorFicha(400, 'Fecha "hasta" inválida');
+    if (hasta && hasta < desde) throw new ErrorFicha(400, '"Hasta" no puede ser antes que "desde"');
+    if (b.jerarquia && !cat.ids(cat.JERARQUIAS).includes(b.jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');
+    return { oficina: o, desde, hasta, jerarquia: b.jerarquia || '', nota: txt(b.nota, 500) };
+  }
+  r.post('/:id/pertenencias', manejar(async (req, res) => {
+    const id = idDe(req);
+    await paraEditar(req, id);
+    const d = await datosPertenencia(pool, req.body || {});
+    await pool.query(
+      `INSERT INTO persona_pertenencias (persona_id, oficina_id, desde, hasta, jerarquia, nota, usuario_nombre) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, d.oficina.id, d.desde, d.hasta, d.jerarquia, d.nota, quien(req)]);
+    await registrarEvento(pool, id, { tipo: 'pertenencia', titulo: `Pertenencia a ${d.oficina.nombre}`, nuevo: `${d.desde} → ${d.hasta || 'vigente'}${d.jerarquia ? ` · ${d.jerarquia}` : ''}`, nota: d.nota }, usuarioDe(req));
+    res.status(201).json({ ok: true });
+  }));
+  r.put('/:id/pertenencias/:pid', manejar(async (req, res) => {
+    const id = idDe(req);
+    await paraEditar(req, id);
+    const d = await datosPertenencia(pool, req.body || {});
+    const { rows: [ant] } = await pool.query('SELECT * FROM persona_pertenencias WHERE id = $1 AND persona_id = $2', [Number(req.params.pid), id]);
+    if (!ant) throw new ErrorFicha(404, 'No encontrado');
+    await pool.query('UPDATE persona_pertenencias SET oficina_id = $1, desde = $2, hasta = $3, jerarquia = $4, nota = $5 WHERE id = $6',
+      [d.oficina.id, d.desde, d.hasta, d.jerarquia, d.nota, ant.id]);
+    await registrarEvento(pool, id, { tipo: 'pertenencia', titulo: `Pertenencia a ${d.oficina.nombre} modificada`, nuevo: `${d.desde} → ${d.hasta || 'vigente'}${d.jerarquia ? ` · ${d.jerarquia}` : ''}`, nota: d.nota }, usuarioDe(req));
+    res.json({ ok: true });
+  }));
+  r.delete('/:id/pertenencias/:pid', manejar(async (req, res) => {
+    const id = idDe(req);
+    if (req.user.rol !== 'admin') throw new ErrorFicha(403, 'Solo un administrador puede borrar una pertenencia (para cerrarla, ponle fecha "hasta")');
+    const { rows: [x] } = await pool.query(
+      `DELETE FROM persona_pertenencias pp USING correo_oficinas o WHERE pp.id = $1 AND pp.persona_id = $2 AND o.id = pp.oficina_id RETURNING o.nombre, pp.desde`, [Number(req.params.pid), id]);
+    if (!x) throw new ErrorFicha(404, 'No encontrado');
+    await registrarEvento(pool, id, { tipo: 'pertenencia', titulo: `Pertenencia a ${x.nombre} borrada` }, usuarioDe(req));
+    res.json({ ok: true });
+  }));
+
+  // ── Perfiles en sistemas ─────────────────────────────────────────────────
+  function datosPerfil(b, previo = {}) {
+    const sistema = cat.SISTEMAS.find(s => s.id === (b.sistema ?? previo.sistema));
+    if (!sistema) throw new ErrorFicha(400, 'Elige el sistema');
+    const estado = b.estado ?? previo.estado ?? 'pedido';
+    if (!cat.ids(cat.ESTADOS_PERFIL).includes(estado)) throw new ErrorFicha(400, 'Estado inválido');
+    let usuario = txt(b.usuario ?? previo.usuario, 120);
+    if (sistema.id === 'telegram' && usuario) usuario = `@${usuario.replace(/^@+/, '')}`;
+    const rol = b.rol ?? previo.rol ?? '';
+    if (rol && !cat.ids(cat.ROLES_CRM).includes(rol)) throw new ErrorFicha(400, 'Rol inválido');
+    return {
+      sistema: sistema.id, estado, usuario,
+      extension: sistema.campos.includes('extension') ? txt(b.extension ?? previo.extension, 30) : '',
+      marca: sistema.campos.includes('marca') ? txt(b.marca ?? previo.marca, 120) : '',
+      rol: sistema.campos.includes('rol') ? rol : '',
+      nota: txt(b.nota ?? previo.nota, 500),
+    };
+  }
+  const describirPerfil = (d) => [cat.nombreDe(cat.ESTADOS_PERFIL, d.estado), d.usuario, d.extension && `ext. ${d.extension}`, d.marca, d.rol && cat.nombreDe(cat.ROLES_CRM, d.rol)].filter(Boolean).join(' · ');
+  r.post('/:id/perfiles', manejar(async (req, res) => {
+    const id = idDe(req);
+    await enTransaccion(async (db, avisar) => {
+      const { p } = await paraEditar(req, id, db);
+      if (SIN_RECURSOS.includes(p.estado)) throw new ErrorFicha(400, `Está ${cat.nombreDe(cat.ESTADOS_AGENTE, p.estado).toLowerCase()}: no se le piden accesos hasta que sea tomado`);
+      if (p.estado === 'baja') throw new ErrorFicha(400, 'Está de baja: no se le crean accesos nuevos');
+      const d = datosPerfil(req.body || {});
+      await db.query(
+        `INSERT INTO persona_perfiles (persona_id, sistema, usuario, extension, marca, rol, estado, nota, pedido_en, activo_en, revocado_en)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_DATE,$9,$10)`,
+        [id, d.sistema, d.usuario, d.extension, d.marca, d.rol, d.estado, d.nota,
+         d.estado === 'activo' ? hoy() : null, d.estado === 'revocado' ? hoy() : null]);
+      await registrarEvento(db, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, d.sistema)}`, nuevo: describirPerfil(d), nota: d.nota }, usuarioDe(req));
+      await sincronizarIngreso(db, id, req, avisar);
+    });
+    res.status(201).json({ ok: true });
+  }));
+  r.put('/:id/perfiles/:pid', manejar(async (req, res) => {
+    const id = idDe(req);
+    await enTransaccion(async (db, avisar) => {
+      const { p } = await paraEditar(req, id, db);
+      const { rows: [ant] } = await db.query('SELECT * FROM persona_perfiles WHERE id = $1 AND persona_id = $2', [Number(req.params.pid), id]);
+      if (!ant) throw new ErrorFicha(404, 'No encontrado');
+      const d = datosPerfil({ ...(req.body || {}), sistema: ant.sistema }, ant);
+      if (p.estado === 'baja' && d.estado === 'activo' && ant.estado !== 'activo') throw new ErrorFicha(400, 'Está de baja: no se reactivan accesos');
+      await db.query(
+        `UPDATE persona_perfiles SET usuario = $1, extension = $2, marca = $3, rol = $4, estado = $5, nota = $6,
+                activo_en = CASE WHEN $5 = 'activo' AND estado <> 'activo' THEN CURRENT_DATE ELSE activo_en END,
+                revocado_en = CASE WHEN $5 = 'revocado' AND estado <> 'revocado' THEN CURRENT_DATE WHEN $5 <> 'revocado' THEN NULL ELSE revocado_en END,
+                updated_at = NOW()
+          WHERE id = $7`, [d.usuario, d.extension, d.marca, d.rol, d.estado, d.nota, ant.id]);
+      await registrarEvento(db, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, d.sistema)}`, ant: describirPerfil(ant), nuevo: describirPerfil(d), nota: d.nota }, usuarioDe(req));
+      await sincronizarIngreso(db, id, req, avisar);
+    });
+    res.json({ ok: true });
+  }));
+  r.delete('/:id/perfiles/:pid', manejar(async (req, res) => {
+    const id = idDe(req);
+    if (req.user.rol !== 'admin') throw new ErrorFicha(403, 'Solo un administrador puede borrar un perfil (para quitar el acceso, márcalo Revocado)');
+    const { rows: [x] } = await pool.query('DELETE FROM persona_perfiles WHERE id = $1 AND persona_id = $2 RETURNING *', [Number(req.params.pid), id]);
+    if (!x) throw new ErrorFicha(404, 'No encontrado');
+    await registrarEvento(pool, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, x.sistema)} borrado`, ant: describirPerfil(x) }, usuarioDe(req));
+    res.json({ ok: true });
+  }));
+
+  // ── Documento de identidad (foto / escaneo, cifrado) ─────────────────────
+  // POST /:id/documentos { lado, nombre, base64 } — jpg, png o pdf, máx. 5 MB
+  const TIPOS_ARCHIVO = [
+    { mime: 'image/jpeg', firma: [0xff, 0xd8, 0xff] },
+    { mime: 'image/png', firma: [0x89, 0x50, 0x4e, 0x47] },
+    { mime: 'application/pdf', firma: [0x25, 0x50, 0x44, 0x46] },
+  ];
+  r.post('/:id/documentos', express.json({ limit: '8mb' }), manejar(async (req, res) => {
+    const id = idDe(req);
+    const { p, documento } = await acceso(req, id);
+    if (!documento || req.user.rol === 'observador') throw new ErrorFicha(403, 'No puedes cargar documentos de esta persona');
+    const b = req.body || {};
+    if (!cat.ids(cat.LADOS_DOCUMENTO).includes(b.lado)) throw new ErrorFicha(400, 'Elige qué parte del documento es');
+    const datos = Buffer.from(String(b.base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
+    if (!datos.length) throw new ErrorFicha(400, 'Falta el archivo');
+    if (datos.length > MAX_DOC) throw new ErrorFicha(413, 'El archivo pesa más de 5 MB');
+    const tipo = TIPOS_ARCHIVO.find(t => t.firma.every((x, i) => datos[i] === x));
+    if (!tipo) throw new ErrorFicha(400, 'Solo se aceptan imágenes JPG o PNG, o un PDF');
+    const nombre = txt(b.nombre, 150).replace(/[^\p{L}\p{N} ._-]/gu, '_') || 'documento';
+    const { rows: [doc] } = await pool.query(
+      `INSERT INTO persona_documentos (persona_id, lado, nombre_archivo, mime, tamano, datos, subido_por) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [id, b.lado, nombre, tipo.mime, datos.length, cifrarBuffer(datos, CONTEXTO_DOC), quien(req)]);
+    await registrarEvento(pool, id, { tipo: 'documento', titulo: 'Documento de identidad subido', nuevo: `${cat.nombreDe(cat.LADOS_DOCUMENTO, b.lado)} (${Math.round(datos.length / 1024)} KB)` }, usuarioDe(req));
+    res.status(201).json({ id: doc.id, persona: p.id });
+  }));
+  // GET /:id/documentos/:doc — devuelve el archivo; cada vista queda registrada
+  r.get('/:id/documentos/:doc', manejar(async (req, res) => {
+    const id = idDe(req);
+    const { documento } = await acceso(req, id);
+    if (!documento || req.user.rol === 'observador') throw new ErrorFicha(403, 'No puedes ver documentos de esta persona');
+    const { rows: [d] } = await pool.query('SELECT * FROM persona_documentos WHERE id = $1 AND persona_id = $2', [Number(req.params.doc), id]);
+    if (!d) throw new ErrorFicha(404, 'Documento no encontrado');
+    const datos = descifrarBuffer(d.datos, CONTEXTO_DOC);
+    await registrarEvento(pool, id, { tipo: 'documento', titulo: 'Documento de identidad visto', nuevo: cat.nombreDe(cat.LADOS_DOCUMENTO, d.lado) }, usuarioDe(req));
+    res.set({
+      'Content-Type': d.mime,
+      'Content-Disposition': `inline; filename="${encodeURIComponent(d.nombre_archivo)}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.send(datos);
+  }));
+  r.delete('/:id/documentos/:doc', manejar(async (req, res) => {
+    const id = idDe(req);
+    if (req.user.rol !== 'admin') throw new ErrorFicha(403, 'Solo un administrador puede quitar un documento');
+    const { rows: [d] } = await pool.query('DELETE FROM persona_documentos WHERE id = $1 AND persona_id = $2 RETURNING lado', [Number(req.params.doc), id]);
+    if (!d) throw new ErrorFicha(404, 'Documento no encontrado');
+    await registrarEvento(pool, id, { tipo: 'documento', titulo: 'Documento de identidad quitado', ant: cat.nombreDe(cat.LADOS_DOCUMENTO, d.lado) }, usuarioDe(req));
+    res.json({ ok: true });
+  }));
+
+  return r;
+}
+
+module.exports = fichaRouter;
+module.exports.registrarEvento = registrarEvento;
+module.exports.moverPertenencia = moverPertenencia;
+module.exports.unirFichas = unirFichas;
+module.exports.SIN_RECURSOS = SIN_RECURSOS;

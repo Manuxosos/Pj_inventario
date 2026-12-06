@@ -5,6 +5,7 @@ import EdificioIso from './EdificioIso';
 import EdificioPopup from './EdificioPopup';
 import './Agentes.css';
 import AlertasRegistro from './AlertasRegistro';
+import IngresoAgentes from './IngresoAgentes';
 
 // Vista de Agentes: un icono 3D por edificio. Al hacer click se abre su
 // ventana con los pisos y, dentro de cada piso, las mesas y agentes.
@@ -76,6 +77,8 @@ export default function Agentes({ esSuperAdmin, rol, esGlobal, onOpenEquipo, onE
           ))}
         </div>
       )}
+
+      <IngresoAgentes rol={rol} refresh={refresh} showToast={showToast} />
 
       {abierto && (
         <EdificioPopup

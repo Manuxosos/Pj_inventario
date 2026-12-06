@@ -8,9 +8,10 @@ const { ipKeyGenerator } = rateLimit;
 require('dotenv').config();
 
 const { pool, initPromise } = require('./database');
-const { login, verificarToken, PERMISOS_AREA, permisoDef, nivelCorreos, usuarioActual } = require('./auth');
+const { login, verificarToken, esSuperAdmin, PERMISOS_AREA, permisoDef, nivelCorreos, usuarioActual } = require('./auth');
 const { construirWorkbookInventario } = require('./excelInventario');
 const personasReg = require('./personas');
+const fichaAgente = require('./fichaAgente');
 const activos = require('./activos');
 const catalogos = require('./catalogos');
 const { construirWorkbookGastos } = require('./excelGastos');
@@ -23,7 +24,11 @@ const app = express();
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
   .split(',').map(s => s.trim());
 app.use(cors({ origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins }));
-app.use(express.json({ limit: '1mb' }));
+// La foto del documento de identidad (ficha del agente) se sube en base64 y
+// tiene su propio límite (8 MB), que se aplica en esa ruta después del login.
+const jsonNormal = express.json({ limit: '1mb' });
+const RUTA_DOCUMENTO = /^\/api\/fichas\/\d+\/documentos\/?$/;
+app.use((req, res, next) => (req.method === 'POST' && RUTA_DOCUMENTO.test(req.path) ? next() : jsonNormal(req, res, next)));
 
 // ── Middleware de roles ───────────────────────────────────────────────────────
 function requireRol(...roles) {
@@ -163,7 +168,7 @@ app.get('/api/registro/alertas', async (req, res) => {
       `SELECT COALESCE(o.nombre, 'Sin edificio') AS oficina, COUNT(*)::int AS n,
               COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM correo_cuentas c WHERE c.persona_id = p.id))::int AS con_correo
          FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id
-        WHERE o.edificio_id IS NULL
+        WHERE o.edificio_id IS NULL AND p.estado NOT IN ('candidato', 'no_tomado')
           AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)
         GROUP BY 1 ORDER BY 2 DESC`);
     const { rows: [{ libres }] } = await pool.query('SELECT COUNT(*)::int AS libres FROM correo_cuentas WHERE persona_id IS NULL');
@@ -195,7 +200,7 @@ app.get('/api/agentes-registro', async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const { rows: personas } = await pool.query(
-      'SELECT id, nombre, area, jerarquia, nombre_interno FROM correo_personas ORDER BY nombre');
+      'SELECT id, nombre, area, jerarquia, nombre_interno, estado FROM correo_personas ORDER BY nombre');
     const params = [];
     let qe = `SELECT id, id_activo, marca_modelo, numero_serie, responsable, persona_id, piso, edificio_id, estado
                 FROM equipos WHERE eliminado_en IS NULL`;
@@ -688,7 +693,7 @@ app.get('/api/tickets/catalogo', async (req, res) => {
     if (scope != null) { params.push(scope); qe += ` AND edificio_id = $1`; }
     const { rows: equipos } = await pool.query(qe + ' ORDER BY id_activo', params);
     const { rows: personasDb } = await pool.query(
-      'SELECT id, nombre, area, jerarquia, nombre_interno FROM correo_personas ORDER BY nombre');
+      'SELECT id, nombre, area, jerarquia, nombre_interno, estado FROM correo_personas ORDER BY nombre');
     const personas = personasDb.map(p => ({ ...p, codigo: personasReg.codigoAgente(p.id) }));
     const { rows: procedimientos } = req.user.rol === 'admin'
       ? await pool.query('SELECT id, titulo, codigo FROM seguridad_procedimientos ORDER BY orden, id')
@@ -1404,6 +1409,15 @@ app.put('/api/agentes/trasladar', requireRol('admin', 'it'), async (req, res) =>
           [nombre.trim(), key, mesaNueva, hacia]
         );
       }
+      // Línea de tiempo de RRHH de la persona dueña de esos equipos
+      const { rows: duenos } = await client.query(
+        'SELECT DISTINCT p.* FROM equipos q JOIN correo_personas p ON p.id = q.persona_id WHERE q.id = ANY($1::int[])', [equipos.map(e => e.id)]);
+      const { rows: [ofDestino] } = await client.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [hacia]);
+      for (const p of duenos) {
+        await fichaAgente.registrarEvento(client, p.id, { tipo: 'cambio_oficina', titulo: 'Traslado de edificio',
+          ant: `${nombreEd.get(desde)}${pisoAnterior ? ` · ${pisoAnterior}` : ''}`, nuevo: `${nombreEd.get(hacia)} · ${pisoNuevo}`, nota }, { id: req.user.id, nombre: usuarioNombre });
+        if (ofDestino) await fichaAgente.moverPertenencia(client, p, ofDestino.id, { id: req.user.id, nombre: usuarioNombre });
+      }
       return { piso: pisoAnterior, mesa: asiento?.mesa ?? null, equipos: equipos.length };
     }
 
@@ -1764,6 +1778,9 @@ app.use('/api/catalogos', catalogos.catalogosRouter({ pool, error500, requireRol
 
 // ── Correos corporativos (personas, cuentas, claves cifradas, importación) ──
 app.use('/api/correos', require('./correos')({ pool, error500, usuarioActual, nivelCorreos }));
+
+// Ficha única del agente: identidad, ciclo de vida, RRHH, perfiles, documentos
+app.use('/api/fichas', fichaAgente({ pool, error500, esSuperAdmin, scopeEdificio }));
 
 // ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
 app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));

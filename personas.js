@@ -73,8 +73,12 @@ const etiquetaInventario = (p) => internos(p.nombre_interno)[0] || p.nombre;
 async function agenteElegido(db, personaId, textoResponsable) {
   if (personaId === undefined) return undefined;          // el formulario no lo manda: no se toca
   if (personaId === null || personaId === '') return null; // se quitó el agente
-  const { rows: [p] } = await db.query('SELECT id, nombre, nombre_interno FROM correo_personas WHERE id = $1', [Number(personaId)]);
+  const { rows: [p] } = await db.query('SELECT id, nombre, nombre_interno, estado FROM correo_personas WHERE id = $1', [Number(personaId)]);
   if (!p) throw Object.assign(new Error('El agente no existe'), { status: 400 });
+  // Un candidato o alguien no tomado no recibe equipos (ver ficha del agente)
+  if (p.estado === 'candidato' || p.estado === 'no_tomado') {
+    throw Object.assign(new Error(`${p.nombre} está ${p.estado === 'candidato' ? 'como candidato' : 'como no tomado'}: no se le asignan equipos hasta que sea tomado`), { status: 400 });
+  }
   // Si el texto que vino ya es uno de sus nombres, se respeta; si no, se usa el suyo
   const responsable = textoResponsable && clavesPersona(p).includes(claveResponsable(textoResponsable))
     ? String(textoResponsable).trim() : etiquetaInventario(p);
@@ -88,7 +92,7 @@ async function agentesSinEquipo(db, edificioId) {
   const { rows } = await db.query(
     `SELECT p.id, p.nombre, p.nombre_interno, COALESCE(NULLIF(TRIM(p.piso), ''), 'SIN PISO') AS piso
        FROM correo_personas p JOIN correo_oficinas o ON o.id = p.oficina_id
-      WHERE o.edificio_id = $1
+      WHERE o.edificio_id = $1 AND p.estado IN ('activo', 'tomado')
         AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)`, [edificioId]);
   return rows.map(p => ({ id: p.id, nombre: etiquetaInventario(p), key: etiquetaInventario(p).trim().toUpperCase(), piso: p.piso }));
 }

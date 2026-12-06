@@ -1,26 +1,21 @@
 import { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search, Laptop, User, CheckSquare, X } from 'lucide-react';
-import { getEquipos, getAgentesTablero, getTareas } from '../api';
+import { getEquipos, getFichas, getTareas } from '../api';
+import { EstadoAgente } from './EnlaceFicha';
+import { rutaFicha } from '../fichaAgente';
 import './GlobalSearch.css';
 
 export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
   const [query, setQuery] = useState('');
   const [equiposRes, setEquiposRes] = useState([]);
-  const [agentesTodos, setAgentesTodos] = useState([]);
+  const [agentesRes, setAgentesRes] = useState([]);
+  const navigate = useNavigate();
   const [tareasTodos, setTareasTodos] = useState([]);
   const inputRef = useRef(null);
 
   useEffect(() => {
     inputRef.current?.focus();
-    getAgentesTablero().then(d => {
-      const flat = [];
-      Object.entries(d.tablero || {}).forEach(([piso, mesas]) => {
-        Object.values(mesas).forEach(lista => {
-          lista.forEach(a => flat.push({ nombre: a.nombre, piso }));
-        });
-      });
-      setAgentesTodos(flat);
-    });
     getTareas().then(setTareasTodos);
   }, []);
 
@@ -31,17 +26,16 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
   }, [onClose]);
 
   useEffect(() => {
-    if (!query.trim()) { setEquiposRes([]); return; }
+    if (!query.trim()) return;
     const t = setTimeout(() => {
       getEquipos({ search: query.trim() }).then(d => setEquiposRes(d.slice(0, 6)));
+      // Agentes del registro (nombre, nombre real, nombre interno, AG-0000)
+      getFichas({ q: query.trim() }).then(d => setAgentesRes(d.personas.slice(0, 6))).catch(() => setAgentesRes([]));
     }, 200);
     return () => clearTimeout(t);
   }, [query]);
 
   const q = query.trim().toLowerCase();
-  const agentesRes = q
-    ? agentesTodos.filter(a => a.nombre.toLowerCase().includes(q)).slice(0, 6)
-    : [];
   const tareasRes = q
     ? tareasTodos.filter(t =>
         t.titulo.toLowerCase().includes(q) ||
@@ -92,11 +86,13 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
                 <div className="global-search-grupo">
                   <span className="global-search-grupo-titulo">Agentes</span>
                   {agentesRes.map(a => (
-                    <div key={a.nombre} className="global-search-item"
-                      onClick={() => { onGoToTab('agentes'); onClose(); }}>
+                    <div key={a.id} className="global-search-item"
+                      onClick={() => { navigate(rutaFicha(a.id)); onClose(); }}>
                       <User size={14} className="global-search-item-icon" />
                       <span className="global-search-item-texto">
-                        {a.nombre} <span className="global-search-item-sub">· {a.piso}</span>
+                        <span className="sa-codigo">{a.codigo}</span> {a.nombre}{' '}
+                        <span className="global-search-item-sub">· {[a.edificio, a.piso, a.area].filter(Boolean).join(' · ') || 'Sin ubicación'}</span>{' '}
+                        {a.estado !== 'activo' && <EstadoAgente estado={a.estado} />}
                       </span>
                     </div>
                   ))}

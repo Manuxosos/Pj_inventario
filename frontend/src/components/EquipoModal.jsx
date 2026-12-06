@@ -4,6 +4,7 @@ import CampoCatalogo from './CampoCatalogo';
 import { edificioEnFoco } from '../catalogos';
 import SelectorAgente from './SelectorAgente';
 import { codigoAgente } from '../agente';
+import EnlaceFicha from './EnlaceFicha';
 import { MessageSquare, MessageSquarePlus } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { CAMPO_LABEL } from '../campoLabel';
@@ -178,7 +179,7 @@ export default function EquipoModal({ mode, equipo, rol, onClose, onSaved }) {
                       <label className="form-label">{field.label}</label>
                       {isView && field.type === 'agente' ? (
                         <div className="view-value">
-                          {form.persona_id ? <><span className="sa-codigo">{codigoAgente(form.persona_id)}</span> {form.persona_nombre || form.responsable}</> : (form.responsable || <span className="text-muted">—</span>)}
+                          {form.persona_id ? <><EnlaceFicha id={form.persona_id} antes={onClose}>{codigoAgente(form.persona_id)}</EnlaceFicha> {form.persona_nombre || form.responsable}</> : (form.responsable || <span className="text-muted">—</span>)}
                           {!form.persona_id && form.responsable && <small className="text-muted"> · sin ID de agente</small>}
                         </div>
                       ) : field.type === 'idActivo' ? (
