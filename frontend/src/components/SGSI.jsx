@@ -157,7 +157,7 @@ function niveles(roles) {
   return filas.filter(Boolean);
 }
 
-function Organigrama({ roles, onAbrir }) {
+export function Organigrama({ roles, onAbrir }) {
   const caja = useRef(null);
   const [lineas, setLineas] = useState([]);
   const filas = useMemo(() => niveles(roles), [roles]);
@@ -222,7 +222,7 @@ function Chips({ texto, vacio = 'Por completar' }) {
   return <span className="sg-chips">{items.map(x => <span key={x} className={`sg-chip ${x.endsWith('?') ? 'duda' : ''}`} title={x.endsWith('?') ? 'Por confirmar' : undefined}>{x}</span>)}</span>;
 }
 
-function FichaRol({ rol, roles, areas, onClose, onGuardado, toast }) {
+export function FichaRol({ rol, roles, areas, onClose, onGuardado, toast }) {
   const nuevo = !rol.id;
   const [editando, setEditando] = useState(nuevo);
   const [f, setF] = useState({ nombre: '', area: '', titulares: '', mision: '', funciones: '', reporta_a: [], informacion: '', accesos: '', sensibilidad: '', nota: '', nuevo: false, ...rol });
@@ -334,7 +334,7 @@ function FichaRol({ rol, roles, areas, onClose, onGuardado, toast }) {
 }
 
 // ── Documentos ────────────────────────────────────────────────────────────
-function TextoDoc({ contenido }) {
+export function TextoDoc({ contenido }) {
   // Vista simple de texto: títulos, citas, viñetas y negritas
   return (
     <div className="sg-texto">
@@ -351,7 +351,7 @@ function TextoDoc({ contenido }) {
   );
 }
 
-function VisorDoc({ doc, docs, roles, onClose, onEditar }) {
+export function VisorDoc({ doc, docs, roles, onClose, onEditar }) {
   const t = TIPOS_DOC[doc.tipo] || TIPOS_DOC.procedimiento;
   const e = ESTADOS_DOC[doc.estado] || ESTADOS_DOC.borrador;
   const pasos = parseProcedimiento(doc.contenido).nodos.filter(n => !n.virtual).length;
@@ -402,7 +402,7 @@ function VisorDoc({ doc, docs, roles, onClose, onEditar }) {
   );
 }
 
-function EditorDoc({ doc, docs, roles, onClose, onGuardado, toast }) {
+export function EditorDoc({ doc, docs, roles, onClose, onGuardado, toast }) {
   const nuevo = !doc.id;
   const [f, setF] = useState({ tipo: 'procedimiento', titulo: '', codigo: '', estado: 'borrador', version: '1.0', objetivo: '', responsable_rol_id: '', padre_id: '', contenido: '', ...doc });
   const [borrar, setBorrar] = useState(false);

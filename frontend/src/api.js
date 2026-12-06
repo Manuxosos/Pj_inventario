@@ -249,3 +249,12 @@ export const getRecorridoMesa      = (id, piso, mesa) => api.get(`/recorrido/edi
 export const getUbicacionAgente    = (id)             => api.get(`/recorrido/ubicacion/agente/${id}`).then(r => r.data);
 export const getUbicacionEquipo    = (id)             => api.get(`/recorrido/ubicacion/equipo/${id}`).then(r => r.data);
 export const buscarTodo            = (q)              => api.get('/recorrido/buscar', { params: { q } }).then(r => r.data);
+
+// ── Gobernanza (rediseño) ──
+export const getGobernanzaResumen   = ()         => api.get('/gobernanza/resumen').then(r => r.data);
+export const getPlanAcciones        = ()         => api.get('/gobernanza/acciones').then(r => r.data);
+export const actualizarPlanAccion   = (id, d)    => api.put(`/gobernanza/acciones/${id}`, d).then(r => r.data);
+export const getEvidenciaControles  = ()         => api.get('/gobernanza/controles/evidencia').then(r => r.data);
+export const guardarEvidenciaControl = (id, d)   => api.put(`/gobernanza/controles/${encodeURIComponent(id)}/evidencia`, d).then(r => r.data);
+export const getSistemaResumen      = ()         => api.get('/gobernanza/sistema').then(r => r.data);
+export const getRegistroEventos     = (params)   => api.get('/gobernanza/registro/eventos', { params }).then(r => r.data);
