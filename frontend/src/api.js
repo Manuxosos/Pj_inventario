@@ -269,3 +269,17 @@ export const getEvidenciaControles  = ()         => api.get('/gobernanza/control
 export const guardarEvidenciaControl = (id, d)   => api.put(`/gobernanza/controles/${encodeURIComponent(id)}/evidencia`, d).then(r => r.data);
 export const getSistemaResumen      = ()         => api.get('/gobernanza/sistema').then(r => r.data);
 export const getRegistroEventos     = (params)   => api.get('/gobernanza/registro/eventos', { params }).then(r => r.data);
+// ── Inventario (rediseño) ──
+// Ciclo de vida del equipo (Bodega → Asignado → Reparación → Baja) y kit del
+// puesto del agente. `edificio` (opcional) fija el edificio de la lista.
+export const getInventario         = (edificio)       => api.get('/inventario/equipos', conEdificio(edificio)).then(r => r.data);
+export const getFichaEquipo        = (id)             => api.get(`/inventario/equipos/${id}`).then(r => r.data);
+export const asignarEquipo         = (id, data)       => api.post(`/inventario/equipos/${id}/asignar`, data).then(r => r.data);
+export const devolverEquipo        = (id, data)       => api.post(`/inventario/equipos/${id}/devolver`, data).then(r => r.data);
+export const enviarAReparacion     = (id, data)       => api.post(`/inventario/equipos/${id}/reparacion`, data).then(r => r.data);
+export const registrarReparacion   = (id, data)       => api.post(`/inventario/equipos/${id}/resultado`, data).then(r => r.data);
+export const darDeBajaEquipo       = (id, data)       => api.post(`/inventario/equipos/${id}/baja`, data).then(r => r.data);
+export const getKitAgente          = (personaId)      => api.get(`/inventario/agente/${personaId}`).then(r => r.data);
+export const entregarAccesorio     = (personaId, data) => api.post(`/inventario/agente/${personaId}/accesorios`, data).then(r => r.data);
+export const devolverAccesorio     = (id, data)       => api.post(`/inventario/accesorios/${id}/devolver`, data).then(r => r.data);
+export const getAccesoriosEntregados = (edificio)     => api.get('/inventario/accesorios-entregados', conEdificio(edificio)).then(r => r.data);

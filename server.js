@@ -1784,6 +1784,7 @@ app.use('/api/fichas', fichaAgente({ pool, error500, esSuperAdmin, scopeEdificio
 app.use('/api/recorrido', require('./recorrido')({ pool, error500 }));
 app.use('/api/cola', require('./tickets')({ pool, error500, scopeEdificio, requireRol }));
 app.use('/api/gobernanza', requireRol('admin'), require('./gobernanza')({ pool, error500 }));
+app.use('/api/inventario', require('./inventario')({ pool, error500, requireRol, scopeEdificio }));
 
 // ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
 app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));
