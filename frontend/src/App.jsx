@@ -1,8 +1,8 @@
 import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home, Layers } from 'lucide-react';
+import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home, Layers, ListChecks } from 'lucide-react';
 import Login from './components/Login';
-import { getEquipo, getEdificios, getTareas, setEdificioActivo } from './api';
+import { getEquipo, getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo } from './api';
 import Toast from './components/Toast';
 import { colorAgente } from './agenteColor';
 import { desarmar, vigilarArmado, PIEZAS_PAGINA } from './animacion3d';
@@ -44,6 +44,7 @@ const Bajas        = lazy(() => import('./components/Bajas'));
 const Agentes      = lazy(() => import('./components/Agentes'));
 const Correos      = lazy(() => import('./components/Correos'));
 const Seguridad    = lazy(() => import('./components/Seguridad'));
+const Catalogos    = lazy(() => import('./components/Catalogos'));
 const GlobalSearch = lazy(() => import('./components/GlobalSearch'));
 
 const INACTIVIDAD_MS = 15 * 60 * 1000;
@@ -163,6 +164,13 @@ export default function App() {
       .then(ts => setTareasAbiertas(ts.filter(t => t.estado === 'Pendiente' || t.estado === 'En curso').length))
       .catch(() => {});
   }, [autenticado, location.pathname, refresh, edificioSel]);
+
+  // Pedidos de valores nuevos para los catálogos (los hacen los IT)
+  const [pedidosCatalogo, setPedidosCatalogo] = useState(0);
+  useEffect(() => {
+    if (!autenticado || !esAdmin) return;
+    getSolicitudesCatalogo('pendiente').then(l => setPedidosCatalogo(l.length)).catch(() => {});
+  }, [autenticado, esAdmin, location.pathname, refresh]);
 
   useEffect(() => {
     if (!esGlobal) return;
@@ -319,6 +327,12 @@ export default function App() {
               </NavLink>
             )}
             {esAdmin && (
+              <NavLink to="/catalogos" className={navClass} title="Catálogos" onClick={navegar3D}>
+                <ListChecks size={16} /> <span className="nav-txt">Catálogos</span>
+                {pedidosCatalogo > 0 && <span className="nav-badge" aria-label={`${pedidosCatalogo} pedidos de valores`}>{pedidosCatalogo}</span>}
+              </NavLink>
+            )}
+            {esAdmin && (
               <NavLink to="/usuarios" className={navClass} title="Usuarios" onClick={navegar3D}>
                 <Users size={16} /> <span className="nav-txt">Usuarios</span>
               </NavLink>
@@ -346,7 +360,7 @@ export default function App() {
     '/inicio': [Sun, 'Hoy'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
     '/agentes': [Armchair, 'Agentes y edificios'], '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
     '/bajas': [Ban, 'Bajas'], '/dashboard': [LayoutDashboard, 'Dashboard'], '/gastos': [Wallet, 'Gastos'],
-    '/seguridad': [ShieldCheck, 'Seguridad'], '/usuarios': [Users, 'Usuarios'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'SGSI'],
+    '/seguridad': [ShieldCheck, 'Seguridad'], '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Usuarios'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'SGSI'],
   };
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname] || [Sun, ''];
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
@@ -467,6 +481,9 @@ export default function App() {
         } />
         <Route path="/usuarios" element={
           esAdmin ? seccion(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/inicio" replace />
+        } />
+        <Route path="/catalogos" element={
+          esAdmin ? seccion(<Catalogos showToast={showToast} />) : <Navigate to="/inicio" replace />
         } />
         <Route path="/seguridad" element={
           esAdmin ? seccion(<Seguridad showToast={showToast} />) : <Navigate to="/inicio" replace />

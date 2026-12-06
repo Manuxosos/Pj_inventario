@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { getTareas, createTarea, updateTarea, deleteTarea, getUsuariosAsign, getEdificioActivo } from '../api';
 import { PlusCircle, Pencil, Trash2, CheckCircle2, Clock, XCircle, PlayCircle, AlertTriangle } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
+import CampoCatalogo from './CampoCatalogo';
+import { edificioEnFoco } from '../catalogos';
 import './Tareas.css';
 
 const ESTADOS = ['Pendiente', 'En curso', 'Finalizado', 'Cancelado'];
@@ -260,10 +262,9 @@ function TareaModal({ mode, data, usuarios, onClose, onSaved }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Piso / Ubicación</label>
-                <input className="form-input" value={form.piso}
-                  onChange={e => set('piso', e.target.value)}
-                  placeholder="Ej: PISO 5" />
+                <label className="form-label">Piso</label>
+                <CampoCatalogo tipo="piso" padre={edificioEnFoco(form.edificio_id)} value={form.piso || ''}
+                  ariaLabel="Piso" contexto={`Tarea ${form.titulo || 'nueva'}`} onChange={v => set('piso', v)} />
               </div>
 
               <div className="form-group full-width">

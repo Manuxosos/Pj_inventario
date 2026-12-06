@@ -24,6 +24,7 @@ import './EdificioPopup.css';
 import './Correos.css';
 import './SelectorAgente.css';
 import { codigoAgente } from '../agente';
+import CampoCatalogo from './CampoCatalogo';
 
 // Estado de una cuenta de correo. Usa los colores de estado de la marca con
 // su icono y su palabra, igual que los estados de equipo.
@@ -470,7 +471,7 @@ export default function Correos({ showToast }) {
 
       {panel === 'zoho' && <PanelZoho datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
       {panel === 'catalogos' && <PanelCatalogos datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
-      {panel === 'persona' && <PanelPedido datos={datos} areas={areas} ctx={ctx} onClose={() => setPanel(null)} />}
+      {panel === 'persona' && <PanelPedido datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
       {panel === 'importar' && <PanelImportar onClose={() => setPanel(null)} onHecho={cargar} toast={toast} />}
       {panel?.historial !== undefined && <PanelHistorial persona={panel.historial} onClose={() => setPanel(null)} />}
     </div>
@@ -593,7 +594,6 @@ function UbicacionPersona({ p, ctx }) {
       <span className="correos-zoho-chip"><Link2 size={10} /> desde Agentes</span>
     </div>
   );
-  const idLista = `pisos-${p.id}`;
   return (
     <div className="correos-ubicacion">
       <select className={`form-input ${!p.oficina_id ? 'correos-vacio' : ''}`} value={p.oficina_id ?? ''}
@@ -605,10 +605,10 @@ function UbicacionPersona({ p, ctx }) {
           <option key={o.id} value={o.id} disabled={!o.edificio_id}>{etiquetaOficina(o)}{o.edificio_id ? '' : ' (no es un edificio del sistema)'}</option>
         ))}
       </select>
-      <input className={`form-input ${!p.piso ? 'correos-vacio' : ''}`} key={p.piso} defaultValue={p.piso} list={idLista} placeholder="Piso"
-        onBlur={e => e.target.value.trim().toUpperCase() !== p.piso && guardar(editarPersonaCorreo(p.id, { piso: e.target.value }))}
-        onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} aria-label="Piso" />
-      <datalist id={idLista}>{(of?.pisos || []).map(x => <option key={x} value={x} />)}</datalist>
+      {/* Piso: del catálogo de pisos del edificio */}
+      <CampoCatalogo tipo="piso" padre={of?.edificio_id ?? null} value={p.piso} placeholder="— piso —"
+        className={`form-input ${!p.piso ? 'correos-vacio' : ''}`} ariaLabel="Piso" contexto={`Persona ${p.nombre}`}
+        onChange={v => v !== p.piso && guardar(editarPersonaCorreo(p.id, { piso: v }))} />
     </div>
   );
 }
@@ -1044,7 +1044,8 @@ function RepartirEnBloque({ items, ctx }) {
               <option value="">— edificio —</option>
               {edificios.map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
             </select>
-            <input className="form-input" placeholder="Piso (opcional)" value={e.piso || ''} onChange={ev => set(g.k, 'piso', ev.target.value)} />
+            <CampoCatalogo tipo="piso" padre={edificios.find(o => String(o.id) === String(e.of))?.edificio_id ?? null} value={e.piso || ''}
+              placeholder="Piso (opcional)" ariaLabel={`Piso para ${g.area} ${g.equipo}`} onChange={v => set(g.k, 'piso', v)} />
             <button className="btn btn-primary btn-sm" disabled={!e.of}
               onClick={() => guardar(ubicarPersonasLote(g.personas.map(p => p.id), Number(e.of), e.piso || ''), `${g.personas.length} personas movidas`)}>
               Mover {g.personas.length}
@@ -1639,14 +1640,13 @@ function Modal({ titulo, onClose, children, ancho }) {
 function OficinaCatalogo({ o, ctx }) {
   const [eq, setEq] = useState({ piso: '', proyecto: '', area: '', slack: '', telegram: '' });
   const base = { nombre: o.nombre, pais: o.pais, ubicacion: o.ubicacion, edificio_id: o.edificio_id ?? '' };
-  const idLista = `pisos-cat-${o.id}`;
   return (
     <li className="correos-cat-oficina">
       <div className="correos-cat-fila">
         <span><b>{o.nombre}</b>{o.pais && <small> · {o.pais}</small>}{o.ubicacion && <small> · {o.ubicacion}</small>}</span>
         <small>{o.uso} personas · {o.pisos.length} pisos</small>
-        <input className="form-input" defaultValue={o.pais} placeholder="País" list="correos-paises" aria-label={`País de ${o.nombre}`}
-          onBlur={e => e.target.value !== o.pais && ctx.guardar(editarCatalogoCorreo('oficinas', o.id, { ...base, pais: e.target.value }))} />
+        <CampoCatalogo tipo="pais" value={o.pais} placeholder="País" ariaLabel={`País de ${o.nombre}`}
+          onChange={v => v !== o.pais && ctx.guardar(editarCatalogoCorreo('oficinas', o.id, { ...base, pais: v }))} />
         {o.edificio_id
           ? <span className="correos-zoho-chip" title="Este edificio existe en Inventario y Agentes; se vincula por nombre">También en Inventario</span>
           : <BotonBorrar titulo={`Quitar ${o.nombre}`} onConfirm={() => ctx.guardar(borrarCatalogoCorreo('oficinas', o.id), 'Edificio quitado')} />}
@@ -1662,10 +1662,12 @@ function OficinaCatalogo({ o, ctx }) {
         ))}
       </ul>
       <form className="correos-cat-form correos-cat-form-equipo" onSubmit={async e => { e.preventDefault(); await ctx.guardar(crearCatalogoCorreo('equipos', { ...eq, oficina_id: o.id }), 'Equipo agregado'); setEq({ piso: eq.piso, proyecto: '', area: '', slack: '', telegram: '' }); }}>
-        <input className="form-input" placeholder="Piso" list={idLista} value={eq.piso} onChange={e => setEq({ ...eq, piso: e.target.value })} aria-label={`Piso del equipo en ${o.nombre}`} />
-        <datalist id={idLista}>{o.pisos.map(x => <option key={x} value={x} />)}</datalist>
-        <input className="form-input" placeholder="Proyecto (opcional)" value={eq.proyecto} onChange={e => setEq({ ...eq, proyecto: e.target.value })} aria-label={`Proyecto del equipo en ${o.nombre}`} />
-        <input className="form-input" placeholder="Área (ej: Conversión)" value={eq.area} onChange={e => setEq({ ...eq, area: e.target.value })} aria-label={`Área del equipo en ${o.nombre}`} required />
+        <CampoCatalogo tipo="piso" padre={o.edificio_id ?? null} value={eq.piso} placeholder="Piso" ariaLabel={`Piso del equipo en ${o.nombre}`}
+          onChange={v => setEq({ ...eq, piso: v })} />
+        <CampoCatalogo tipo="proyecto" value={eq.proyecto} placeholder="Proyecto (opcional)" ariaLabel={`Proyecto del equipo en ${o.nombre}`}
+          onChange={v => setEq({ ...eq, proyecto: v })} />
+        <CampoCatalogo tipo="area" value={eq.area} placeholder="Área" ariaLabel={`Área del equipo en ${o.nombre}`}
+          onChange={v => setEq({ ...eq, area: v })} />
         <input className="form-input" placeholder="Slack" value={eq.slack} onChange={e => setEq({ ...eq, slack: e.target.value })} aria-label="Slack" />
         <input className="form-input" placeholder="Telegram" value={eq.telegram} onChange={e => setEq({ ...eq, telegram: e.target.value })} aria-label="Telegram" />
         <button className="btn btn-secondary btn-sm" type="submit"><Plus size={12} /> Equipo</button>
@@ -1694,8 +1696,8 @@ function DominioCatalogo({ sv, datos, ctx }) {
           onChange={e => ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, proveedor: e.target.value }))}>
           {datos.proveedores.map(p => <option key={p}>{p}</option>)}
         </select>
-        <input className="form-input" defaultValue={sv.pais} placeholder="País" list="correos-paises" aria-label={`País de ${sv.dominio}`}
-          onBlur={e => e.target.value !== sv.pais && ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, pais: e.target.value }))} />
+        <CampoCatalogo tipo="pais" value={sv.pais} placeholder="País" ariaLabel={`País de ${sv.dominio}`}
+          onChange={v => v !== sv.pais && ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, pais: v }))} />
         <select className="form-input" value={sv.zoho_cuenta_id ?? ''} aria-label={`Cuenta admin de ${sv.dominio}`}
           onChange={e => ctx.guardar(editarCatalogoCorreo('servicios', sv.id, { ...base, zoho_cuenta_id: e.target.value }))}>
           <option value="">Sin cuenta admin</option>{datos.zoho.cuentas.filter(z => z.proveedor === sv.proveedor).map(z => <option key={z.id} value={z.id}>{z.nombre}</option>)}
@@ -1926,7 +1928,6 @@ function PanelCatalogos({ datos, ctx, onClose }) {
   const [of, setOf] = useState({ nombre: '', pais: '', ubicacion: '', edificio_id: '' });
   const [sv, setSv] = useState({ proveedor: 'Zoho', dominio: '', pais: '' });
   const [cuentaFiltro, setCuentaFiltro] = useState('todas');
-  const paises = [...new Set([...datos.oficinas.map(o => o.pais), ...datos.servicios.map(s => s.pais)].filter(Boolean))].sort();
   // Cuántos dominios tiene cada cuenta Zoho, para que el selector muestre de
   // un vistazo dónde está cargado cada cosa antes de entrar a verla.
   const porCuenta = new Map();
@@ -1942,7 +1943,6 @@ function PanelCatalogos({ datos, ctx, onClose }) {
   });
   return (
     <Modal titulo="Edificios, equipos y dominios" onClose={onClose} ancho={980}>
-      <datalist id="correos-paises">{paises.map(p => <option key={p} value={p} />)}</datalist>
       <div className="correos-catalogos">
         <section className="correos-cat-ancha">
           <h3><Building2 size={15} /> Edificios, pisos y equipos</h3>
@@ -1952,7 +1952,7 @@ function PanelCatalogos({ datos, ctx, onClose }) {
           </ul>
           <form className="correos-cat-form" onSubmit={async e => { e.preventDefault(); await ctx.guardar(crearCatalogoCorreo('oficinas', of), 'Edificio agregado'); setOf({ nombre: '', pais: of.pais, ubicacion: '', edificio_id: '' }); }}>
             <input className="form-input" placeholder="Nombre del edificio u oficina" value={of.nombre} onChange={e => setOf({ ...of, nombre: e.target.value })} aria-label="Nombre del edificio" required />
-            <input className="form-input" placeholder="País" list="correos-paises" value={of.pais} onChange={e => setOf({ ...of, pais: e.target.value })} aria-label="País del edificio" />
+            <CampoCatalogo tipo="pais" value={of.pais} placeholder="País" ariaLabel="País del edificio" onChange={v => setOf({ ...of, pais: v })} />
             <input className="form-input" placeholder="Ubicación" value={of.ubicacion || ''} onChange={e => setOf({ ...of, ubicacion: e.target.value })} aria-label="Ubicación del edificio" />
             <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar edificio (solo Correos)</button>
           </form>
@@ -1980,7 +1980,7 @@ function PanelCatalogos({ datos, ctx, onClose }) {
               {datos.proveedores.map(p => <option key={p}>{p}</option>)}
             </select>
             <input className="form-input mono" placeholder="empresa.com" value={sv.dominio} onChange={e => setSv({ ...sv, dominio: e.target.value })} aria-label="Dominio" required spellCheck="false" />
-            <input className="form-input" placeholder="País" list="correos-paises" value={sv.pais} onChange={e => setSv({ ...sv, pais: e.target.value })} aria-label="País del dominio" />
+            <CampoCatalogo tipo="pais" value={sv.pais} placeholder="País" ariaLabel="País del dominio" onChange={v => setSv({ ...sv, pais: v })} />
             <button className="btn btn-primary btn-sm" type="submit"><Plus size={13} /> Agregar dominio{cuentaFiltro !== 'todas' && cuentaFiltro !== 'sin' ? ` a ${datos.zoho.cuentas.find(z => String(z.id) === cuentaFiltro)?.nombre || ''}` : ''}</button>
           </form>
         </section>
@@ -2016,7 +2016,7 @@ function PanelCatalogos({ datos, ctx, onClose }) {
 
 // Nuevo pedido: la persona (oficina, área, equipo, jerarquía) y el correo que
 // pidió (país → servicio que cumpla la regla de su jerarquía).
-function PanelPedido({ datos, areas, ctx, onClose }) {
+function PanelPedido({ datos, ctx, onClose }) {
   const [p, setP] = useState({ nombre: '', oficina_id: datos.limitado ? String(datos.oficinas[0]?.id ?? '') : '', piso: '', area: '', equipo: '', jerarquia: 'Agente', nota: '', pais: '', servicio_id: '' });
   const [guardando, setGuardando] = useState(false);
   const oficina = datos.oficinas.find(o => String(o.id) === String(p.oficina_id));
@@ -2044,11 +2044,9 @@ function PanelPedido({ datos, areas, ctx, onClose }) {
         <label>Edificio<select className="form-input" value={p.oficina_id} onChange={e => setP({ ...p, oficina_id: e.target.value, piso: '', servicio_id: '' })}>
           <option value="">— elegir —</option>{datos.oficinas.filter(o => o.edificio_id).map(o => <option key={o.id} value={o.id}>{etiquetaOficina(o)}</option>)}
         </select></label>
-        <label>Piso<input className="form-input" list="pedido-pisos" value={p.piso} onChange={e => setP({ ...p, piso: e.target.value })} placeholder="Ej: PISO 4" /></label>
-        <datalist id="pedido-pisos">{(oficina?.pisos || []).map(x => <option key={x} value={x} />)}</datalist>
-        <label>Área<input className="form-input" list="correos-areas" value={p.area} onChange={e => setP({ ...p, area: e.target.value })} placeholder="Conversión, Sales, Retención…" /></label>
-        <datalist id="correos-areas">{areas.map(a => <option key={a} value={a} />)}</datalist>
-        <label>Equipo / mesa<input className="form-input" value={p.equipo} onChange={e => setP({ ...p, equipo: e.target.value })} placeholder="Ej: M1, Mesa 2" /></label>
+        <label>Piso<CampoCatalogo tipo="piso" padre={oficina?.edificio_id ?? null} value={p.piso} ariaLabel="Piso" contexto={`Pedido de ${p.nombre || 'correo'}`} onChange={v => setP({ ...p, piso: v })} /></label>
+        <label>Área<CampoCatalogo tipo="area" value={p.area} ariaLabel="Área" contexto={`Pedido de ${p.nombre || 'correo'}`} onChange={v => setP({ ...p, area: v })} /></label>
+        <label>Equipo / mesa<CampoCatalogo tipo="mesa" value={p.equipo} ariaLabel="Equipo / mesa" contexto={`Pedido de ${p.nombre || 'correo'}`} onChange={v => setP({ ...p, equipo: v })} /></label>
         <label>Jerarquía<select className="form-input" value={p.jerarquia} onChange={e => setP({ ...p, jerarquia: e.target.value, servicio_id: '' })}>{datos.jerarquias.map(j => <option key={j}>{j}</option>)}</select></label>
         <label>Nota<input className="form-input" value={p.nota} onChange={e => setP({ ...p, nota: e.target.value })} /></label>
 

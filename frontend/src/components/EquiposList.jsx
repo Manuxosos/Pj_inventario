@@ -10,6 +10,7 @@ import AccesorioCard from './AccesorioCard';
 import { AUDIFONO_TIPOS } from '../accesorioConfig';
 import './EquiposList.css';
 import { codigoAgente } from '../agente';
+import { useCatalogo, edificioEnFoco } from '../catalogos';
 import EstandarizarIds from './EstandarizarIds';
 
 const VISTAS_ACCESORIO = {
@@ -58,6 +59,11 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
   const [equipos, setEquipos] = useState([]);
   const [todos, setTodos] = useState([]);
   const [opciones, setOpciones] = useState({ pisos: [] });
+  // Cambio de piso en lote: pisos del catálogo del edificio en foco (si
+  // se está mirando "Todos los edificios", los que hay en los datos)
+  const edificioLote = edificioEnFoco(esGlobal ? edificioSel : undefined);
+  const pisosCatalogo = useCatalogo('piso', edificioLote ?? '__ninguno__');
+  const pisosLote = edificioLote != null ? pisosCatalogo : opciones.pisos;
   const [filters, setFilters] = useState(() => ({
     ...FILTROS_VACIOS,
     ...(externalFilters || leerGuardado(FILTERS_KEY) || {}),
@@ -530,7 +536,7 @@ export default function EquiposList({ refresh, externalFilters, rol, esGlobal, e
           <div className="bulk-bar-group">
             <select className="form-input" value={nuevoPisoLote} onChange={e => setNuevoPisoLote(e.target.value)} disabled={aplicandoLote}>
               <option value="">Cambiar piso a...</option>
-              {opciones.pisos.map(p => <option key={p} value={p}>{p}</option>)}
+              {pisosLote.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
             <button className="btn btn-secondary btn-sm" disabled={!nuevoPisoLote || aplicandoLote}
               onClick={() => aplicarCambioLote('piso', nuevoPisoLote)}>
