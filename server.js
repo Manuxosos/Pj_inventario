@@ -8,7 +8,7 @@ const { ipKeyGenerator } = rateLimit;
 require('dotenv').config();
 
 const { pool, initPromise } = require('./database');
-const { login, verificarToken, esSuperAdmin } = require('./auth');
+const { login, verificarToken, PERMISOS_AREA, permisoDef, nivelCorreos, usuarioActual } = require('./auth');
 const { construirWorkbookInventario } = require('./excelInventario');
 const personasReg = require('./personas');
 const activos = require('./activos');
@@ -136,8 +136,8 @@ app.get('/api/equipos', async (req, res) => {
   try {
     const { q, params } = buildEquiposQuery(req.query, scopeEdificio(req));
     // Cada equipo trae a la persona enlazada (registro de Correos): nombre
-    // real y área. El correo solo lo ven los super admins.
-    const conCorreo = esSuperAdmin(req.user?.usuario, req.user?.rol);
+    // real y área. El correo solo lo ven el gerente y los gestores de correos.
+    const conCorreo = ['gerente', 'gestor'].includes(nivelCorreos(await usuarioActual(req.user?.id)));
     const { rows } = await pool.query(
       `SELECT e.*, p.nombre AS persona_nombre, p.area AS persona_area, p.jerarquia AS persona_jerarquia
               ${conCorreo ? `, (SELECT c.direccion FROM correo_cuentas c WHERE c.persona_id = p.id AND COALESCE(c.direccion,'') <> '' ORDER BY c.id LIMIT 1) AS persona_correo` : ''}
@@ -165,8 +165,10 @@ app.get('/api/registro/alertas', async (req, res) => {
         GROUP BY 1 ORDER BY 2 DESC`);
     const { rows: [{ libres }] } = await pool.query('SELECT COUNT(*)::int AS libres FROM correo_cuentas WHERE persona_id IS NULL');
     // Con edificio fijo (IT) solo cuenta lo de su edificio: la gente sin
-    // edificio y los buzones libres los corrige un super administrador.
-    const scope = req.user.edificio_id != null ? req.user.edificio_id : null;
+    // edificio y los buzones libres los corrige el gerente o un gestor de
+    // correos, que ven todos los edificios.
+    const global = ['gerente', 'gestor'].includes(nivelCorreos(await usuarioActual(req.user.id)));
+    const scope = !global && req.user.edificio_id != null ? req.user.edificio_id : null;
     const { rows: eqs } = await pool.query(
       `SELECT responsable FROM equipos WHERE eliminado_en IS NULL AND persona_id IS NULL AND TRIM(COALESCE(responsable,'')) <> ''
        ${scope != null ? 'AND edificio_id = $1' : ''}`, scope != null ? [scope] : []);
@@ -1580,7 +1582,7 @@ app.get('/api/usuarios', requireRol('admin'), async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const params = [];
-    let q = 'SELECT id, nombre, usuario, rol, activo, edificio_id, created_at FROM usuarios';
+    let q = 'SELECT id, nombre, usuario, rol, activo, edificio_id, permisos, created_at FROM usuarios';
     if (scope != null) { params.push(scope); q += ` WHERE edificio_id = $${params.length}`; }
     q += ' ORDER BY created_at';
     const { rows } = await pool.query(q, params);
@@ -1588,6 +1590,63 @@ app.get('/api/usuarios', requireRol('admin'), async (req, res) => {
   } catch (err) {
     error500(res, err);
   }
+});
+
+// ── Permisos de área (ver PERMISOS_AREA en auth.js) ─────────────────────────
+// Los permisos de un área con gerente (ej. Correos) solo los cambia ese
+// gerente o un super admin del .env: así un admin cualquiera no puede darse
+// acceso a las claves de los buzones. Las áreas sin gerente, cualquier admin.
+async function permisosQuePuedeCambiar(req) {
+  const yo = await usuarioActual(req.user.id);
+  const nivelYo = nivelCorreos(yo);
+  return PERMISOS_AREA.filter(p => {
+    const gerenteArea = PERMISOS_AREA.find(x => x.area === p.area && x.gerente);
+    if (!gerenteArea) return true;
+    return p.area === 'correos' ? nivelYo === 'gerente' : (yo?.permisos || []).includes(gerenteArea.id);
+  }).map(p => p.id);
+}
+// Valida la lista pedida contra el rol y lo que el admin puede cambiar.
+// Devuelve { permisos, cambios: [{permiso, accion}] } o { error }.
+async function resolverPermisos(req, rol, pedidos, actuales = []) {
+  if (pedidos === undefined) return { permisos: actuales, cambios: [] };
+  if (!Array.isArray(pedidos)) return { error: 'Permisos inválidos' };
+  const lista = [...new Set(pedidos.map(String))];
+  const desconocido = lista.find(id => !permisoDef(id));
+  if (desconocido) return { error: `Permiso desconocido: ${desconocido}` };
+  const incompatible = lista.find(id => !permisoDef(id).roles.includes(rol));
+  if (incompatible) {
+    const d = permisoDef(incompatible);
+    return { error: `${d.nombre} requiere rol ${d.roles.join(' o ')}` };
+  }
+  const cambios = [
+    ...lista.filter(id => !actuales.includes(id)).map(permiso => ({ permiso, accion: 'otorgado' })),
+    ...actuales.filter(id => !lista.includes(id)).map(permiso => ({ permiso, accion: 'quitado' })),
+  ];
+  if (cambios.length) {
+    const puede = await permisosQuePuedeCambiar(req);
+    // Quitar un permiso que el nuevo rol ya no admite no necesita al gerente
+    const prohibido = cambios.find(c => !puede.includes(c.permiso) && !(c.accion === 'quitado' && !permisoDef(c.permiso)?.roles.includes(rol)));
+    if (prohibido) return { error: `Solo el gerente del área puede cambiar el permiso "${permisoDef(prohibido.permiso)?.nombre || prohibido.permiso}"` };
+  }
+  return { permisos: lista, cambios };
+}
+async function registrarPermisos(db, req, usuario, cambios) {
+  for (const c of cambios) {
+    await db.query(
+      `INSERT INTO usuarios_permisos_historial (usuario_id, usuario_nombre, permiso, accion, por_id, por_nombre)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [usuario.id, `${usuario.nombre} (${usuario.usuario})`, c.permiso, c.accion, req.user.id, req.user.nombre || req.user.usuario]);
+  }
+}
+
+// GET /api/usuarios/permisos — catálogo, cuáles puede cambiar quien pregunta
+// y el historial de cambios de permisos
+app.get('/api/usuarios/permisos', requireRol('admin'), async (req, res) => {
+  try {
+    const { rows: historial } = await pool.query(
+      'SELECT * FROM usuarios_permisos_historial ORDER BY created_at DESC, id DESC LIMIT 100');
+    res.json({ catalogo: PERMISOS_AREA, puedeCambiar: await permisosQuePuedeCambiar(req), historial });
+  } catch (err) { error500(res, err); }
 });
 
 app.post('/api/usuarios', requireRol('admin'), async (req, res) => {
@@ -1602,12 +1661,15 @@ app.post('/api/usuarios', requireRol('admin'), async (req, res) => {
     if (rol === 'it' && !edificio_id) {
       return res.status(400).json({ error: 'Las cuentas IT deben tener un edificio asignado' });
     }
+    const perm = await resolverPermisos(req, rol, req.body.permisos ?? [], []);
+    if (perm.error) return res.status(400).json({ error: perm.error });
     const edificioIdFinal = rol === 'admin' ? null : (edificio_id || null);
     const hash = bcrypt.hashSync(password, 10);
     const { rows } = await pool.query(
-      'INSERT INTO usuarios (nombre, usuario, password_hash, rol, edificio_id) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-      [nombre, usuario, hash, rol, edificioIdFinal]
+      'INSERT INTO usuarios (nombre, usuario, password_hash, rol, edificio_id, permisos) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+      [nombre, usuario, hash, rol, edificioIdFinal, perm.permisos]
     );
+    await registrarPermisos(pool, req, { id: rows[0].id, nombre, usuario }, perm.cambios);
     res.status(201).json({ id: rows[0].id });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'El nombre de usuario ya existe' });
@@ -1624,19 +1686,28 @@ app.put('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
     if (password && password.length < 8) {
       return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
     }
+    const { rows: [actual] } = await pool.query('SELECT id, permisos FROM usuarios WHERE id = $1', [req.params.id]);
+    if (!actual) return res.status(404).json({ error: 'No encontrado' });
+    // Si no se mandan permisos se conservan los que el nuevo rol admite; los
+    // que ya no corresponden al rol se quitan (y quedan registrados).
+    const pedidos = req.body.permisos !== undefined ? req.body.permisos
+      : (actual.permisos || []).filter(id => permisoDef(id)?.roles.includes(rol));
+    const perm = await resolverPermisos(req, rol, pedidos, actual.permisos || []);
+    if (perm.error) return res.status(400).json({ error: perm.error });
     const edificioIdFinal = rol === 'admin' ? null : (edificio_id || null);
     if (password) {
       const hash = bcrypt.hashSync(password, 10);
       await pool.query(
-        'UPDATE usuarios SET nombre=$1, usuario=$2, password_hash=$3, rol=$4, activo=$5, edificio_id=$6 WHERE id=$7',
-        [nombre, usuario, hash, rol, activo, edificioIdFinal, req.params.id]
+        'UPDATE usuarios SET nombre=$1, usuario=$2, password_hash=$3, rol=$4, activo=$5, edificio_id=$6, permisos=$7 WHERE id=$8',
+        [nombre, usuario, hash, rol, activo, edificioIdFinal, perm.permisos, req.params.id]
       );
     } else {
       await pool.query(
-        'UPDATE usuarios SET nombre=$1, usuario=$2, rol=$3, activo=$4, edificio_id=$5 WHERE id=$6',
-        [nombre, usuario, rol, activo, edificioIdFinal, req.params.id]
+        'UPDATE usuarios SET nombre=$1, usuario=$2, rol=$3, activo=$4, edificio_id=$5, permisos=$6 WHERE id=$7',
+        [nombre, usuario, rol, activo, edificioIdFinal, perm.permisos, req.params.id]
       );
     }
+    await registrarPermisos(pool, req, { id: actual.id, nombre, usuario }, perm.cambios);
     res.json({ ok: true });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'El nombre de usuario ya existe' });
@@ -1657,7 +1728,7 @@ app.delete('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
 });
 
 // ── Correos corporativos (personas, cuentas, claves cifradas, importación) ──
-app.use('/api/correos', require('./correos')({ pool, error500, esSuperAdmin }));
+app.use('/api/correos', require('./correos')({ pool, error500, usuarioActual, nivelCorreos }));
 
 // ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
 app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));

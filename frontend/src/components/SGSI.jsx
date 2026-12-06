@@ -16,7 +16,7 @@ import ProcedimientoVisor from './ProcedimientoVisor';
 import ConfirmModal from './ConfirmModal';
 import { parseProcedimiento } from './procedimiento';
 import {
-  getRolesSgsi, crearRolSgsi, actualizarRolSgsi, borrarRolSgsi,
+  getRolesSgsi, getAreasSgsi, crearRolSgsi, actualizarRolSgsi, borrarRolSgsi,
   getSeguridadProcedimientos, crearDocumentoSgsi, actualizarDocumentoSgsi, borrarDocumentoSgsi,
   getSeguridadControles,
 } from '../api';
@@ -49,6 +49,8 @@ const ICONOS_ROL = [
   [/identidad|correo/i, KeyRound], [/desarroll/i, Code2], [/ciso|responsable de seguridad/i, ShieldCheck],
   [/dpo/i, Scale], [/personal de seguridad/i, Eye], [/seguridad/i, Shield],
 ];
+// Áreas de la empresa (las mismas que valida el servidor)
+const AREAS_POR_DEFECTO = ['Dirección', 'Operaciones', 'Correos', 'CRM', 'Telefonía', 'Infraestructura / IT', 'Seguridad'];
 const iconoRol = (nombre) => (ICONOS_ROL.find(([re]) => re.test(nombre)) || [null, Users])[1];
 const CAMPOS_ROL = ['mision', 'funciones', 'informacion', 'accesos', 'sensibilidad'];
 const completitud = (r) => CAMPOS_ROL.filter(k => String(r[k] || '').trim()).length + (r.reporta_a?.length ? 1 : 0);
@@ -198,7 +200,9 @@ function Organigrama({ roles, onAbrir }) {
               return (
                 <button key={r.id} data-rol={r.id} className={`sg-rol ${comp < TOTAL_CAMPOS ? 'incompleto' : ''}`} style={{ '--c': s.color }} onClick={() => onAbrir(r)}>
                   <span className="sg-rol-cubo" aria-hidden="true">{createElement(iconoRol(r.nombre), { size: 20 })}</span>
+                  {r.area && <span className="sg-rol-area">{r.area}</span>}
                   <b>{r.nombre}</b>
+                  {r.titulares && <span className="sg-rol-titulares" title="Titulares">{r.titulares}</span>}
                   <span className="sg-rol-sens">{s.label}</span>
                   <span className="sg-rol-barra" aria-label={`${comp} de ${TOTAL_CAMPOS} datos`}><i style={{ width: `${(comp / TOTAL_CAMPOS) * 100}%` }} /></span>
                   {r.nuevo && <span className="sg-rol-nuevo">Nuevo</span>}
@@ -218,10 +222,10 @@ function Chips({ texto, vacio = 'Por completar' }) {
   return <span className="sg-chips">{items.map(x => <span key={x} className={`sg-chip ${x.endsWith('?') ? 'duda' : ''}`} title={x.endsWith('?') ? 'Por confirmar' : undefined}>{x}</span>)}</span>;
 }
 
-function FichaRol({ rol, roles, onClose, onGuardado, toast }) {
+function FichaRol({ rol, roles, areas, onClose, onGuardado, toast }) {
   const nuevo = !rol.id;
   const [editando, setEditando] = useState(nuevo);
-  const [f, setF] = useState({ nombre: '', mision: '', funciones: '', reporta_a: [], informacion: '', accesos: '', sensibilidad: '', nota: '', nuevo: false, ...rol });
+  const [f, setF] = useState({ nombre: '', area: '', titulares: '', mision: '', funciones: '', reporta_a: [], informacion: '', accesos: '', sensibilidad: '', nota: '', nuevo: false, ...rol });
   const [borrar, setBorrar] = useState(false);
   const s = SENSIBILIDAD[f.sensibilidad || ''];
   const nombreDe = (id) => roles.find(r => r.id === id)?.nombre || '—';
@@ -244,7 +248,7 @@ function FichaRol({ rol, roles, onClose, onGuardado, toast }) {
             <span className="sg-rol-cubo grande">{createElement(iconoRol(f.nombre || ''), { size: 26 })}</span>
             <div>
               <h2>{nuevo ? 'Nuevo rol' : f.nombre}</h2>
-              <span className="sg-rol-sens">Sensibilidad {s.label}</span>{f.nota && <small className="sg-nota">{f.nota}</small>}
+              {f.area && <span className="sg-rol-area">{f.area}</span>} <span className="sg-rol-sens">Sensibilidad {s.label}</span>{f.nota && <small className="sg-nota">{f.nota}</small>}
             </div>
           </div>
           <button className="modal-close" onClick={onClose} aria-label="Cerrar">✕</button>
@@ -252,6 +256,8 @@ function FichaRol({ rol, roles, onClose, onGuardado, toast }) {
         {!editando ? (
           <div className="modal-body sg-ficha-ver">
             <dl>
+              <dt>Área</dt><dd>{f.area || <span className="sg-falta">Sin área</span>}</dd>
+              <dt>Titulares</dt><dd>{lista(f.titulares).length ? <Chips texto={f.titulares} /> : <span className="sg-falta">Sin nombrar</span>}</dd>
               <dt>Misión</dt><dd>{f.mision || <span className="sg-falta">Por completar</span>}</dd>
               <dt>Reporta a</dt><dd>{f.reporta_a.length ? <span className="sg-chips">{f.reporta_a.map(id => <span key={id} className="sg-chip">{nombreDe(id)}</span>)}</span> : <span className="sg-falta">Nadie (o por definir)</span>}</dd>
               {dependen.length > 0 && <><dt>Le reportan</dt><dd><span className="sg-chips">{dependen.map(d => <span key={d.id} className="sg-chip">{d.nombre}</span>)}</span></dd></>}
@@ -269,6 +275,17 @@ function FichaRol({ rol, roles, onClose, onGuardado, toast }) {
         ) : (
           <form className="modal-body sg-form" onSubmit={guardar}>
             <label>Nombre del rol<input className="form-input" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} required /></label>
+            <div className="sg-fila">
+              <label className="sg-crece">Área
+                <select className="form-input" value={f.area || ''} onChange={e => setF({ ...f, area: e.target.value })}>
+                  <option value="">Sin área</option>
+                  {areas.map(a => <option key={a} value={a}>{a}</option>)}
+                </select>
+              </label>
+              <label className="sg-crece">Titulares <small>(nombres, separados por coma)</small>
+                <input className="form-input" value={f.titulares || ''} onChange={e => setF({ ...f, titulares: e.target.value })} placeholder="Ej.: Klaus, Victor" />
+              </label>
+            </div>
             <label>Misión<textarea className="form-input" rows={2} value={f.mision} onChange={e => setF({ ...f, mision: e.target.value })} /></label>
             <fieldset>
               <legend>Reporta a</legend>
@@ -557,10 +574,13 @@ export default function SGSI({ showToast }) {
   const [rolAbierto, setRolAbierto] = useState(null);
   const [docAbierto, setDocAbierto] = useState(null);
   const [docEditando, setDocEditando] = useState(null);
+  const [areas, setAreas] = useState(AREAS_POR_DEFECTO);
+  const [areaSel, setAreaSel] = useState('');
   const toast = showToast || (() => {});
 
   const cargar = useCallback(() => {
     getRolesSgsi().then(setRoles).catch(() => setRoles([]));
+    getAreasSgsi().then(a => a?.length && setAreas(a)).catch(() => {});
     getSeguridadProcedimientos().then(setDocs).catch(() => setDocs([]));
     getSeguridadControles().then(setControles).catch(() => {});
   }, []);
@@ -635,9 +655,21 @@ export default function SGSI({ showToast }) {
         <>
           <div className="sg-docs-barra">
             <p className="sg-ayuda"><CircleDashed size={13} /> La barrita de cada rol muestra cuánto está completo. Las líneas van del rol a quien reporta.</p>
-            <button className="btn btn-primary btn-sm" onClick={() => setRolAbierto({})}><Plus size={14} /> Nuevo rol</button>
+            <button className="btn btn-primary btn-sm" onClick={() => setRolAbierto({ area: areaSel === '__sin' ? '' : areaSel })}><Plus size={14} /> Nuevo rol</button>
           </div>
-          <Organigrama roles={roles} onAbrir={setRolAbierto} />
+          <div className="sg-tabs sg-areas" role="tablist" aria-label="Área">
+            <button role="tab" aria-selected={!areaSel} className={!areaSel ? 'activo' : ''} onClick={() => setAreaSel('')}>Todas <span className="sg-tab-n">{roles.length}</span></button>
+            {[...areas, ...(roles.some(r => !r.area) ? [''] : [])].map(a => {
+              const n = roles.filter(r => (r.area || '') === a).length;
+              const clave = a || '__sin';
+              return (
+                <button key={clave} role="tab" aria-selected={areaSel === clave} className={areaSel === clave ? 'activo' : ''} onClick={() => setAreaSel(clave)}>
+                  {a || 'Sin área'} <span className="sg-tab-n">{n}</span>
+                </button>
+              );
+            })}
+          </div>
+          <Organigrama roles={areaSel ? roles.filter(r => (r.area || '__sin') === areaSel) : roles} onAbrir={setRolAbierto} />
         </>
       )}
 
@@ -647,7 +679,7 @@ export default function SGSI({ showToast }) {
       )}
 
       {rolAbierto && (
-        <FichaRol key={rolAbierto.id || 'nuevo'} rol={rolAbierto} roles={roles} toast={toast}
+        <FichaRol key={rolAbierto.id || 'nuevo'} rol={rolAbierto} roles={roles} areas={areas} toast={toast}
           onClose={() => setRolAbierto(null)} onGuardado={() => { setRolAbierto(null); cargar(); }} />
       )}
       {docAbierto && !docEditando && (

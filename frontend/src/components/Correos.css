@@ -465,6 +465,22 @@
 .adm-sueltos b { display: inline-flex; align-items: center; gap: 6px; color: var(--neon-amber); font-size: 13px; }
 .adm-sueltos .btn { display: inline-flex; align-items: center; gap: 5px; }
 .adm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+/* Regla de cuentas admin (una por proyecto, una general, una por dominio legal) */
+.adm-regla { padding: 12px 14px; display: grid; gap: 8px; font-size: 13px; }
+.adm-regla > b { display: inline-flex; align-items: center; gap: 6px; color: var(--neon-cyan); }
+.adm-regla ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.adm-regla li { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--neon-amber) 35%, transparent); background: color-mix(in srgb, var(--neon-amber) 6%, transparent); }
+.adm-regla li.ok { border-color: color-mix(in srgb, var(--neon-green) 35%, transparent); background: color-mix(in srgb, var(--neon-green) 6%, transparent); }
+.adm-regla li small { color: var(--text-muted); font-size: 11.5px; }
+.adm-regla details summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--neon-amber); }
+.adm-avisos { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.adm-nivel { display: inline-block; min-width: 64px; text-align: center; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
+  color: var(--neon-amber); border: 1px solid color-mix(in srgb, var(--neon-amber) 40%, transparent); }
+.adm-nivel-falta { color: var(--neon-pink); border-color: color-mix(in srgb, var(--neon-pink) 40%, transparent); }
+.adm-nivel-clasificar { color: var(--text-muted); border-color: var(--glass-border); }
+.adm-tipo { display: flex; gap: 6px; flex-wrap: wrap; }
+.adm-tipo .form-input { flex: 1; min-width: 140px; }
 .adm-cuenta { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .adm-cuenta.temporal { border-style: dashed; }
 .adm-cab { display: flex; align-items: center; gap: 8px; }
@@ -534,6 +550,7 @@
 .rv-cuerpo { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 16px; }
 .rv-fila { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(200px, 1.2fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--glass-border); }
 .rv-fila .form-input { width: 100%; }
+.rv-fila.rv-fila-aviso { grid-template-columns: auto 1fr; }
 .rv-fila .correos-ubicacion { grid-column: 2 / -1; }
 .rv-persona { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rv-persona b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -582,6 +599,6 @@
 
 /* Reparto en bloque (oficinas sueltas → edificio real) */
 .rv-bloque { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--neon-cyan) 40%, transparent); margin-bottom: 8px; }
-.rv-bloque-ayuda { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-muted); margin: 0 0 4px; }
+.rv-bloque-ayuda { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-muted); margin: 0 0 4px; }
 .rv-bloque-fila { display: grid; grid-template-columns: minmax(180px, 1.3fr) minmax(170px, 1fr) 130px auto; gap: 8px; align-items: center; }
 @media (max-width: 760px) { .rv-bloque-fila { grid-template-columns: 1fr; } }

@@ -58,6 +58,7 @@ export const getUsuariosAsign = ()         => api.get('/usuarios/asignables').th
 export const createUsuario    = (data)     => api.post('/usuarios', data).then(r => r.data);
 export const updateUsuario    = (id, data) => api.put(`/usuarios/${id}`, data).then(r => r.data);
 export const deleteUsuario    = (id)       => api.delete(`/usuarios/${id}`).then(r => r.data);
+export const getPermisosUsuarios = ()      => api.get('/usuarios/permisos').then(r => r.data);
 
 // Historial de equipos
 export const getHistorial       = (limit)    => api.get('/historial', { params: { limit } }).then(r => r.data);
@@ -189,6 +190,7 @@ export const crearDocumentoSgsi      = (data)     => api.post('/seguridad/proced
 export const actualizarDocumentoSgsi = (id, d)    => api.put(`/seguridad/procedimientos/${id}`, d).then(r => r.data);
 export const borrarDocumentoSgsi     = (id)       => api.delete(`/seguridad/procedimientos/${id}`).then(r => r.data);
 export const getRolesSgsi            = ()         => api.get('/seguridad/sgsi/roles').then(r => r.data);
+export const getAreasSgsi            = ()         => api.get('/seguridad/sgsi/areas').then(r => r.data);
 export const crearRolSgsi            = (data)     => api.post('/seguridad/sgsi/roles', data).then(r => r.data);
 export const actualizarRolSgsi       = (id, d)    => api.put(`/seguridad/sgsi/roles/${id}`, d).then(r => r.data);
 export const borrarRolSgsi           = (id)       => api.delete(`/seguridad/sgsi/roles/${id}`).then(r => r.data);

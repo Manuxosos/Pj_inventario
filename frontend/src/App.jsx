@@ -94,10 +94,13 @@ export default function App() {
   const rol      = userInfo?.rol || 'observador';
   const puedeEditar  = rol === 'admin' || rol === 'it';
   const esAdmin      = rol === 'admin';
-  // Solo para mostrar u ocultar Correos: el servidor lo vuelve a comprobar.
-  const esSuperAdmin = esAdmin && !!userInfo?.super_admin;
-  // El IT de un edificio entra a Correos limitado a su edificio
-  const puedeCorreos = esSuperAdmin || (rol === 'it' && userInfo?.edificio_id != null);
+  // Nivel en Correos (del token, solo para mostrar u ocultar menús; el
+  // servidor lo vuelve a leer de la BD en cada petición): 'gerente' (todo),
+  // 'gestor' (todos los edificios, sin dominios ni cuentas admin) o 'it' (el
+  // IT de un edificio, limitado a su edificio). Tokens viejos: super_admin.
+  const nivelCorreos = userInfo?.correos
+    ?? (esAdmin && userInfo?.super_admin ? 'gerente' : rol === 'it' && userInfo?.edificio_id != null ? 'it' : null);
+  const puedeCorreos = !!nivelCorreos;
   // Alcance global (Fase 2): cuentas sin edificio_id fijo ven todos los
   // edificios y pueden elegir cuál mirar. Admin siempre es global; un
   // observador puede ser global (Santiago) o limitado a un solo edificio.
