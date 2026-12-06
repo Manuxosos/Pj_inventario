@@ -25,6 +25,7 @@ import './Correos.css';
 import './SelectorAgente.css';
 import { codigoAgente } from '../agente';
 import CampoCatalogo from './CampoCatalogo';
+import { sugerirCorreo, permitido, servicioSugerido } from '../correoReglas';
 import EnlaceFicha from './EnlaceFicha';
 
 // Estado de una cuenta de correo. Usa los colores de estado de la marca con
@@ -61,27 +62,6 @@ function proyectosPorDominio(datos) {
   return out;
 }
 const etiquetaServicio = (s) => `${s.proveedor} · ${s.dominio}${s.pais ? ` (${s.pais})` : ''}`;
-
-function sugerirCorreo(nombre, dominio) {
-  if (!dominio) return '';
-  const partes = slug(nombre).split(/[^a-z]+/).filter(Boolean);
-  if (!partes.length) return '';
-  return `${partes.length > 1 ? `${partes[0]}.${partes[partes.length - 1]}` : partes[0]}@${dominio}`;
-}
-
-// La regla de una jerarquía es la lista de proveedores permitidos (vacía = cualquiera)
-const permitido = (reglas, jerarquia, proveedor) => {
-  const r = reglas?.[jerarquia] || [];
-  return r.length === 0 || r.includes(proveedor);
-};
-
-// Servicio sugerido para un pedido: del país pedido (o el de la oficina) y
-// que cumpla la regla de la jerarquía.
-function servicioSugerido(datos, jerarquia, pais) {
-  const delPais = datos.servicios.filter(s => !pais || s.pais === pais);
-  const lista = delPais.length ? delPais : datos.servicios;
-  return lista.find(s => permitido(datos.reglas, jerarquia, s.proveedor)) || lista[0] || null;
-}
 
 function OpcionesServicio({ datos, jerarquia }) {
   const paises = [...new Set(datos.servicios.map(s => s.pais || 'Sin país'))];

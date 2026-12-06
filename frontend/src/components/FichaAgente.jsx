@@ -13,6 +13,7 @@ import { EstadoBadge } from './Etiquetas';
 import EnlaceFicha, { EstadoAgente, Antecedente } from './EnlaceFicha';
 import { Migas, CabeceraFicha, SiguientePaso, TarjetasResumen, Pagina } from './ui';
 import { migasDe } from '../recorrido';
+import PedirCorreo from './PedirCorreo';
 import { nombreDe, fmtFecha, fmtFechaHora, aFechaInput, hoyInput, errorDe } from '../fichaAgente';
 import './FichaAgente.css';
 
@@ -43,6 +44,7 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
   const navigate = useNavigate();
   const [carga, setCarga] = useState({ id: null, d: null, cat: null, ubic: null, error: '' });
   const [dialogo, setDialogo] = useState(null); // acción de estado
+  const [pedirCorreo, setPedirCorreo] = useState(false);
 
   const cargar = useCallback(() => Promise.all([getFicha(id), getFichaCatalogos(), getUbicacionAgente(id).catch(() => null)])
     .then(([f, c, u]) => setCarga({ id, d: f, cat: c, ubic: u, error: '' }))
@@ -63,8 +65,8 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
   if (!d || !cat) return <Pagina><div className="skeleton-bar" style={{ height: 160, borderRadius: 12 }} /></Pagina>;
 
   const p = d.persona;
-  const ctx = { d, p, cat, guardar, permisos: d.permisos, showToast, onOpenEquipo, puedeCorreos, navigate };
   const r = resumenDe(d, cat);
+  const ctx = { d, p, cat, r, guardar, permisos: d.permisos, showToast, onOpenEquipo, puedeCorreos, navigate, onPedirCorreo: () => setPedirCorreo(true) };
   const acciones = {
     candidato: [['tomar', 'Tomar', UserCheck, 'btn-primary'], ['no_tomar', 'No tomar', UserX, 'btn-secondary']],
     tomado: [['baja', 'Dar de baja', UserMinus, 'btn-ghost']],
@@ -118,7 +120,7 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
         </div>
       )}
 
-      <Siguiente d={d} r={r} puedeEditar={d.permisos.editar} puedeCorreos={puedeCorreos} onAccion={setDialogo} navigate={navigate} />
+      <Siguiente d={d} r={r} puedeEditar={d.permisos.editar} puedeCorreos={puedeCorreos} onAccion={setDialogo} navigate={navigate} onPedirCorreo={ctx.onPedirCorreo} />
 
       <TarjetasResumen items={tarjetas} />
 
@@ -133,12 +135,13 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
       <div id="sec-oficinas" className="fa-ancla"><Oficinas ctx={ctx} /></div>
 
       {dialogo && <DialogoEstado accion={dialogo} ctx={ctx} onClose={() => setDialogo(null)} />}
+      {pedirCorreo && <PedirCorreo persona={p} showToast={showToast} onCerrar={() => setPedirCorreo(false)} onHecho={() => { setPedirCorreo(false); cargar(); }} />}
     </Pagina>
   );
 }
 
 // ── Siguiente paso: lo próximo que hay que hacer con este agente ────────────
-function Siguiente({ d, r, puedeEditar, puedeCorreos, onAccion, navigate }) {
+function Siguiente({ d, r, puedeEditar, puedeCorreos, onAccion, navigate, onPedirCorreo }) {
   const p = d.persona;
   if (p.estado === 'candidato') {
     return <SiguientePaso tono="info" texto="Decidir si se toma"
@@ -173,7 +176,7 @@ function Siguiente({ d, r, puedeEditar, puedeCorreos, onAccion, navigate }) {
   if (r.correo !== 'ok') {
     return <SiguientePaso tono="ambar" texto={r.correo === 'pedido' ? 'Crear el correo pedido' : 'Pedirle un correo'}
       detalle={r.correo === 'pedido' ? 'El correo está pedido pero todavía no se creó.' : 'No tiene correo de trabajo.'}
-      accion={puedeCorreos ? { label: r.correo === 'pedido' ? 'Ver pedido' : 'Pedir correo', onClick: () => navigate('/correos', { state: { persona: p.id } }) } : null} />;
+      accion={puedeCorreos ? (r.correo === 'pedido' ? { label: 'Ver en Correos', onClick: () => navigate('/correos') } : { label: 'Pedir correo', onClick: onPedirCorreo }) : null} />;
   }
   if (r.sistemas < r.nSistemas) {
     return <SiguientePaso tono="ambar" texto="Completar sus accesos" detalle={`Tiene ${r.sistemas} de ${r.nSistemas} sistemas activos (CRM, Voiso, CROCO).`}
@@ -768,12 +771,13 @@ function SeccionEquipos({ ctx }) {
 }
 
 function SeccionCorreo({ ctx }) {
-  const { d, p, puedeCorreos, navigate } = ctx;
+  const { d, r, puedeCorreos, navigate, onPedirCorreo } = ctx;
   return (
     <section className="card fa-seccion">
       <div className="fa-sec-cab">
         <h3><Mail size={15} /> Correo ({d.correos.length})</h3>
-        {puedeCorreos && <button className="btn btn-ghost btn-sm" onClick={() => navigate('/correos', { state: { persona: p.id } })}>Gestionar en Correos</button>}
+        {puedeCorreos && r.correo === 'falta' && r.trabajando && <button className="btn btn-primary btn-sm" onClick={onPedirCorreo}><Plus size={13} /> Pedir correo</button>}
+        {puedeCorreos && d.correos.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => navigate('/correos')}>Gestionar en Correos</button>}
       </div>
       {d.correos.length === 0 ? <p className="fa-ayuda">Sin correos.</p> : (
         <ul className="fa-lista">{d.correos.map(c => (
