@@ -14,6 +14,8 @@ const personasReg = require('./personas');
 const activos = require('./activos');
 const { construirWorkbookGastos } = require('./excelGastos');
 const { construirWorkbookBajas } = require('./excelBajas');
+const { emitir } = require('./eventos');
+const telegramAvisos = require('./telegramAvisos');
 
 const app = express();
 
@@ -777,6 +779,11 @@ app.post('/api/tickets', requireRol('admin', 'it'), async (req, res) => {
     }
     await client.query('COMMIT');
     res.status(201).json({ ...t, equipo_actualizado: actualizado });
+    emitir('ticket_creado', {
+      ticket_id: t.id, edificio_id: edificioId, edificio: null, tipo: tipo.nombre, agente: quien,
+      equipo: equipo ? (equipo.id_activo || equipo.numero_serie || null) : null,
+      resultado: TICKET_RESULTADOS[resultado], usuario: req.user.nombre || req.user.usuario,
+    });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     error500(res, err);
@@ -1662,6 +1669,9 @@ app.use('/api/correos', require('./correos')({ pool, error500, esSuperAdmin }));
 // ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
 app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));
 
+// ── Integraciones → Telegram (destinos, prueba, registro de mensajes) ─────
+app.use('/api/telegram', requireRol('admin'), telegramAvisos.router({ pool, error500 }));
+
 // ── Servir frontend compilado (producción) ────────────────────────────────────
 const DIST = path.join(__dirname, 'frontend', 'dist');
 if (fs.existsSync(DIST)) {
@@ -1688,6 +1698,7 @@ const PORT = parseInt(process.env.PORT || '3001');
 const HOST = process.env.HOST || '127.0.0.1';
 
 initPromise.then(() => {
+  telegramAvisos.iniciar(pool);
   app.listen(PORT, HOST, () => {
     console.log(`Servidor en http://${HOST}:${PORT}`);
   });

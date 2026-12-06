@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home, Layers } from 'lucide-react';
+import { Sun, Route as RouteIcon, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Ban, PlusCircle, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Home, Layers, Send } from 'lucide-react';
 import Login from './components/Login';
 import { getEquipo, getEdificios, getTareas, setEdificioActivo } from './api';
 import Toast from './components/Toast';
@@ -44,6 +44,7 @@ const Bajas        = lazy(() => import('./components/Bajas'));
 const Agentes      = lazy(() => import('./components/Agentes'));
 const Correos      = lazy(() => import('./components/Correos'));
 const Seguridad    = lazy(() => import('./components/Seguridad'));
+const Telegram     = lazy(() => import('./components/Telegram'));
 const GlobalSearch = lazy(() => import('./components/GlobalSearch'));
 
 const INACTIVIDAD_MS = 15 * 60 * 1000;
@@ -323,6 +324,11 @@ export default function App() {
                 <Users size={16} /> <span className="nav-txt">Usuarios</span>
               </NavLink>
             )}
+            {esAdmin && (
+              <NavLink to="/integraciones" className={navClass} title="Integraciones" onClick={navegar3D}>
+                <Send size={16} /> <span className="nav-txt">Integraciones</span>
+              </NavLink>
+            )}
           </div>
 
           {esAdmin && (
@@ -346,7 +352,7 @@ export default function App() {
     '/inicio': [Sun, 'Hoy'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
     '/agentes': [Armchair, 'Agentes y edificios'], '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
     '/bajas': [Ban, 'Bajas'], '/dashboard': [LayoutDashboard, 'Dashboard'], '/gastos': [Wallet, 'Gastos'],
-    '/seguridad': [ShieldCheck, 'Seguridad'], '/usuarios': [Users, 'Usuarios'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'SGSI'],
+    '/seguridad': [ShieldCheck, 'Seguridad'], '/usuarios': [Users, 'Usuarios'], '/integraciones': [Send, 'Integraciones'], '/procesos': [RouteIcon, 'Procesos'], '/sgsi': [Layers, 'SGSI'],
   };
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname] || [Sun, ''];
   const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
@@ -467,6 +473,9 @@ export default function App() {
         } />
         <Route path="/usuarios" element={
           esAdmin ? seccion(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/inicio" replace />
+        } />
+        <Route path="/integraciones" element={
+          esAdmin ? seccion(<Telegram showToast={showToast} />) : <Navigate to="/inicio" replace />
         } />
         <Route path="/seguridad" element={
           esAdmin ? seccion(<Seguridad showToast={showToast} />) : <Navigate to="/inicio" replace />

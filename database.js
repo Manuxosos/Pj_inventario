@@ -1003,6 +1003,46 @@ async function initSchema() {
     for (const r of rows) await pool.query('UPDATE equipos SET tipo = $1 WHERE id = $2', [activos.inferirTipo(r.marca_modelo), r.id]);
   }
 
+  // ── Telegram (ver telegram.js y telegramAvisos.js) ─────────────────────
+  // Destinos: a qué chat va cada tipo de aviso. tipo define el texto del
+  // mensaje; eventos, a qué se suscribe; edificio_id limita los avisos a
+  // ese edificio (NULL = todos).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS telegram_destinos (
+      id          SERIAL PRIMARY KEY,
+      nombre      TEXT NOT NULL,
+      chat_id     TEXT NOT NULL,
+      hilo_id     INTEGER,
+      tipo        TEXT NOT NULL CHECK (tipo IN ('credenciales','equipos_it','it_edificio','correos','general')),
+      edificio_id INTEGER REFERENCES edificios(id) ON DELETE SET NULL,
+      eventos     TEXT[] NOT NULL DEFAULT '{}',
+      activo      BOOLEAN NOT NULL DEFAULT TRUE,
+      nota        TEXT NOT NULL DEFAULT '',
+      creado_en   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  // Registro de cada mensaje (enviado, simulado sin token, o con error).
+  // message_id + persona_id permiten responder al pedido original.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS telegram_mensajes (
+      id             SERIAL PRIMARY KEY,
+      destino_id     INTEGER REFERENCES telegram_destinos(id) ON DELETE SET NULL,
+      destino_nombre TEXT NOT NULL DEFAULT '',
+      chat_id        TEXT,
+      evento         TEXT NOT NULL,
+      persona_id     INTEGER,
+      texto          TEXT NOT NULL,
+      estado         TEXT NOT NULL CHECK (estado IN ('enviado','simulado','error')),
+      error          TEXT,
+      message_id     BIGINT,
+      responde_a     BIGINT,
+      usuario        TEXT,
+      creado_en      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS telegram_mensajes_fecha_idx ON telegram_mensajes (creado_en DESC)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS telegram_mensajes_persona_idx ON telegram_mensajes (persona_id, destino_id) WHERE persona_id IS NOT NULL`);
+  // Ajustes sueltos (hora del resumen diario, última fecha enviada…)
+  await pool.query(`CREATE TABLE IF NOT EXISTS telegram_config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)`);
+
   console.log('Schema listo.');
 }
 

@@ -192,3 +192,15 @@ export const getRolesSgsi            = ()         => api.get('/seguridad/sgsi/ro
 export const crearRolSgsi            = (data)     => api.post('/seguridad/sgsi/roles', data).then(r => r.data);
 export const actualizarRolSgsi       = (id, d)    => api.put(`/seguridad/sgsi/roles/${id}`, d).then(r => r.data);
 export const borrarRolSgsi           = (id)       => api.delete(`/seguridad/sgsi/roles/${id}`).then(r => r.data);
+
+// Integraciones → Telegram (solo admin)
+export const getTelegramEstado    = ()         => api.get('/telegram/estado').then(r => r.data);
+export const setTelegramConfig    = (data)     => api.put('/telegram/config', data).then(r => r.data);
+export const getTelegramDestinos  = ()         => api.get('/telegram/destinos').then(r => r.data);
+export const crearTelegramDestino = (data)     => api.post('/telegram/destinos', data).then(r => r.data);
+export const editarTelegramDestino = (id, d)   => api.put(`/telegram/destinos/${id}`, d).then(r => r.data);
+export const borrarTelegramDestino = (id)      => api.delete(`/telegram/destinos/${id}`).then(r => r.data);
+export const probarTelegramDestino = (id)      => api.post(`/telegram/destinos/${id}/prueba`).then(r => r.data);
+export const detectarTelegramChats = ()        => api.get('/telegram/detectar').then(r => r.data);
+export const enviarTelegramResumen = ()        => api.post('/telegram/resumen/enviar').then(r => r.data);
+export const getTelegramMensajes  = (params)   => api.get('/telegram/mensajes', { params }).then(r => r.data);

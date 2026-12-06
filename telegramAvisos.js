@@ -1,0 +1,469 @@
+// ── Avisos por Telegram ───────────────────────────────────────────────────────
+// Escucha los eventos del sistema (eventos.js) y los convierte en mensajes a
+// los destinos configurados en Integraciones → Telegram:
+//   - agente_tomado            → pedido de credenciales (CRM, CROCO, Voiso) y pedido de equipos a IT
+//   - agente_paso_completado / agente_listo → avance, como respuesta al pedido original
+//   - agente_no_tomado / agente_baja       → revocar accesos y recuperar equipos
+//   - ticket_creado            → IT del edificio
+//   - correo_pedido            → grupo de correos (gestores)
+//   - alertas_registro         → resumen diario de alertas de consistencia
+//
+// Un destino recibe un evento si está activo, lo tiene en sus eventos y su
+// edificio coincide (sin edificio = todos). El texto depende del tipo del
+// destino: el mismo "agente tomado" es un pedido de credenciales para el
+// grupo de credenciales y un pedido de equipos para IT.
+//
+// Nada de esto puede romper la operación que emitió el evento: todo error se
+// registra en telegram_mensajes y en consola, nunca se propaga.
+const express = require('express');
+const telegram = require('./telegram');
+const { escuchar } = require('./eventos');
+const personasReg = require('./personas');
+
+const e = telegram.escapar;
+
+const TIPOS = {
+  credenciales: 'Credenciales (CRM, CROCO, Voiso)',
+  equipos_it:   'Pedido de equipos a IT',
+  it_edificio:  'IT del edificio',
+  correos:      'Correos (gestores)',
+  general:      'General',
+};
+
+const EVENTOS = {
+  agente_tomado:          'Agente tomado (pedidos)',
+  agente_paso_completado: 'Paso del ingreso completado',
+  agente_listo:           'Agente listo',
+  agente_no_tomado:       'Agente no tomado',
+  agente_baja:            'Baja de agente',
+  ticket_creado:          'Ticket creado',
+  correo_pedido:          'Pedido de correo',
+  alertas_registro:       'Resumen de alertas',
+};
+
+// Eventos que se marcan solos al elegir el tipo (se pueden cambiar)
+const EVENTOS_POR_TIPO = {
+  credenciales: ['agente_tomado', 'agente_paso_completado', 'agente_listo', 'agente_no_tomado', 'agente_baja'],
+  equipos_it:   ['agente_tomado', 'agente_listo', 'agente_no_tomado', 'agente_baja'],
+  it_edificio:  ['agente_tomado', 'agente_no_tomado', 'agente_baja', 'ticket_creado', 'alertas_registro'],
+  correos:      ['correo_pedido'],
+  general:      ['alertas_registro'],
+};
+
+// Eventos que siguen el hilo del pedido "agente_tomado" de la misma persona
+const DE_SEGUIMIENTO = new Set(['agente_paso_completado', 'agente_listo', 'agente_no_tomado', 'agente_baja']);
+
+const HORA_RX = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CHAT_RX = /^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/;
+const ZONA = process.env.TELEGRAM_ZONA_HORARIA || Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// ── Textos ───────────────────────────────────────────────────────────────────
+const linea = (etiqueta, valor) => (valor == null || valor === '' ? null : `${etiqueta}: <b>${e(valor)}</b>`);
+const unir  = (...ls) => ls.flat().filter(Boolean).join('\n');
+const agente = (p) => `<b>${e(p.nombre || 'Sin nombre')}</b>${p.codigo ? ` (${e(p.codigo)})` : ''}`;
+const ubicacion = (p) => [p.edificio, p.piso != null && p.piso !== '' ? `Piso ${p.piso}` : null].filter(Boolean).join(' · ');
+const pie = (p) => (p.usuario ? `<i>Desde OfficeTech, por ${e(p.usuario)}</i>` : '<i>Desde OfficeTech</i>');
+const esIT = (tipo) => tipo === 'equipos_it' || tipo === 'it_edificio';
+
+function textoAlertas(p) {
+  const items = Array.isArray(p.items) ? p.items : [];
+  if (!items.length) return null;
+  return unir(
+    `<b>Alertas de consistencia${p.edificio ? ` · ${e(p.edificio)}` : ' · todos los edificios'}</b>`,
+    items.slice(0, 30).map(it => `• <b>${e(it.titulo)}</b>${it.detalle ? `: ${e(it.detalle)}` : ''}`),
+    items.length > 30 ? `…y ${items.length - 30} más` : null,
+    '<i>Se corrigen en OfficeTech → Correos → Revisor.</i>',
+  );
+}
+
+// Devuelve el texto para (evento, tipo de destino), o null si ese destino no
+// tiene nada que decir de ese evento.
+function plantilla(evento, tipo, p) {
+  switch (evento) {
+    case 'agente_tomado':
+      if (tipo === 'credenciales') return unir(
+        '<b>Pedido de credenciales</b>',
+        `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader),
+        'Crear accesos a: <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>.',
+        'Respondan a este mensaje cuando estén listos.', pie(p));
+      if (esIT(tipo)) return unir(
+        '<b>Pedido de equipos</b>',
+        `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader),
+        'Preparar su puesto: laptop y accesorios (audífonos, mouse, cargador).', pie(p));
+      return unir('<b>Nuevo agente tomado</b>', `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), pie(p));
+
+    case 'agente_paso_completado':
+      return unir(`<b>Paso completado</b>: ${e(p.paso || '—')}`, `Agente: ${agente(p)}`, pie(p));
+
+    case 'agente_listo':
+      return unir('<b>Ingreso completo</b>', `Agente: ${agente(p)} ya tiene todo lo necesario.`, pie(p));
+
+    case 'agente_no_tomado':
+    case 'agente_baja': {
+      const titulo = evento === 'agente_baja' ? 'Baja de agente' : 'Agente no tomado';
+      const accion = tipo === 'credenciales'
+        ? 'Revocar sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b> (si se llegaron a crear).'
+        : esIT(tipo) ? 'Recuperar los equipos y accesorios que tenga asignados.' : null;
+      return unir(`<b>${titulo}</b>`, `Agente: ${agente(p)}`, linea('Edificio', p.edificio), linea('Motivo', p.motivo), accion, pie(p));
+    }
+
+    case 'ticket_creado':
+      return unir(
+        `<b>Ticket #${e(p.ticket_id)}</b>: ${e(p.tipo || '')}`,
+        linea('Edificio', p.edificio), linea('Agente', p.agente), linea('Equipo', p.equipo), linea('Resultado', p.resultado), pie(p));
+
+    case 'correo_pedido':
+      return unir(
+        '<b>Pedido de correo</b>',
+        `Para: ${agente(p)}`, linea('Edificio', p.edificio),
+        p.direccion ? linea('Dirección', p.direccion) : 'Dirección: <i>por definir</i>', pie(p));
+
+    case 'alertas_registro':
+      return textoAlertas(p);
+
+    case 'prueba':
+      return unir('<b>Mensaje de prueba</b>', `Este chat quedó configurado como <b>${e(TIPOS[tipo] || tipo)}</b> en OfficeTech.`, pie(p));
+
+    default:
+      return null;
+  }
+}
+
+// ── Resumen de alertas de consistencia ───────────────────────────────────────
+// Mismas reglas que GET /api/registro/alertas (server.js): personas sin
+// edificio y buzones sin persona son globales; responsables del inventario
+// sin ID de agente se cuentan por edificio.
+async function calcularAlertas(pool) {
+  const { rows: sinEd } = await pool.query(
+    `SELECT COUNT(*)::int AS n,
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM correo_cuentas c WHERE c.persona_id = p.id))::int AS con_correo
+       FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id
+      WHERE o.edificio_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)`);
+  const { rows: [{ libres }] } = await pool.query('SELECT COUNT(*)::int AS libres FROM correo_cuentas WHERE persona_id IS NULL');
+  const { rows: eqs } = await pool.query(
+    `SELECT q.responsable, q.edificio_id, ed.nombre AS edificio
+       FROM equipos q LEFT JOIN edificios ed ON ed.id = q.edificio_id
+      WHERE q.eliminado_en IS NULL AND q.persona_id IS NULL AND TRIM(COALESCE(q.responsable,'')) <> ''`);
+  const { rows: ign } = await pool.query('SELECT clave FROM responsables_ignorados');
+  const ignorados = new Set(ign.map(x => x.clave));
+  const porEdificio = new Map(); // edificio_id → { edificio, nombres: Map(clave → texto) }
+  for (const q of eqs) {
+    const k = personasReg.claveResponsable(q.responsable);
+    if (!k || ignorados.has(k) || q.edificio_id == null) continue;
+    if (!porEdificio.has(q.edificio_id)) porEdificio.set(q.edificio_id, { edificio: q.edificio, nombres: new Map() });
+    porEdificio.get(q.edificio_id).nombres.set(k, q.responsable.trim());
+  }
+
+  const resumenes = [];
+  for (const [edificio_id, { edificio, nombres }] of porEdificio) {
+    const lista = [...nombres.values()].sort((a, b) => a.localeCompare(b, 'es'));
+    resumenes.push({ edificio_id, edificio, items: [{
+      titulo: `${lista.length} responsable${lista.length === 1 ? '' : 's'} del inventario sin ID de agente`,
+      detalle: lista.slice(0, 15).join(', ') + (lista.length > 15 ? '…' : ''),
+    }] });
+  }
+  const global = [];
+  const [s] = sinEd;
+  if (s.n) global.push({ titulo: `${s.n} persona${s.n === 1 ? '' : 's'} sin edificio`, detalle: s.con_correo ? `${s.con_correo} con correo` : '' });
+  if (libres) global.push({ titulo: `${libres} buzón${libres === 1 ? '' : 'es'} sin persona`, detalle: '' });
+  for (const r of resumenes) global.push({ titulo: r.edificio || `Edificio ${r.edificio_id}`, detalle: r.items[0].titulo });
+  resumenes.push({ edificio_id: null, edificio: null, items: global });
+  return resumenes;
+}
+
+// ── Configuración ────────────────────────────────────────────────────────────
+async function leerConfig(pool) {
+  const { rows } = await pool.query('SELECT clave, valor FROM telegram_config');
+  const c = Object.fromEntries(rows.map(r => [r.clave, r.valor]));
+  return {
+    resumen_activo: c.resumen_activo === '1',
+    resumen_hora: HORA_RX.test(c.resumen_hora || '') ? c.resumen_hora : '08:00',
+    ultimo_resumen: c.ultimo_resumen || null,
+  };
+}
+const guardarConfig = (pool, clave, valor) => pool.query(
+  `INSERT INTO telegram_config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`, [clave, String(valor)]);
+
+// Fecha y hora "de pared" en la zona del resumen
+function ahoraEnZona() {
+  const partes = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { fecha: `${partes.year}-${partes.month}-${partes.day}`, hora: `${partes.hour}:${partes.minute}` };
+}
+
+// ── Envío ────────────────────────────────────────────────────────────────────
+function crearAvisos(pool) {
+  async function registrar(d, { evento, persona_id = null, texto, estado, error = null, message_id = null, responde_a = null, usuario = null }) {
+    const { rows: [m] } = await pool.query(
+      `INSERT INTO telegram_mensajes (destino_id, destino_nombre, chat_id, evento, persona_id, texto, estado, error, message_id, responde_a, usuario)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [d?.id ?? null, d?.nombre || '', d?.chat_id ?? null, evento, persona_id, texto, estado,
+       error ? String(error).slice(0, 500) : null, message_id, responde_a, usuario]);
+    return m;
+  }
+
+  // Envía a un destino y deja el registro. Si Telegram avisa que el grupo
+  // pasó a supergrupo (cambia el chat_id), se corrige el destino y se
+  // reintenta una vez.
+  async function enviarA(d, evento, texto, { persona_id = null, responderA = null, usuario = null } = {}) {
+    let chatId = d.chat_id;
+    for (let vuelta = 0; vuelta < 2; vuelta++) {
+      try {
+        const r = await telegram.enviarMensaje({ chatId, texto, hiloId: d.hilo_id, responderA });
+        return await registrar({ ...d, chat_id: chatId }, { evento, persona_id, texto, estado: r.estado, message_id: r.message_id, responde_a: responderA, usuario });
+      } catch (err) {
+        const nuevo = err.parametros?.migrate_to_chat_id;
+        if (nuevo && vuelta === 0) {
+          chatId = String(nuevo);
+          await pool.query('UPDATE telegram_destinos SET chat_id = $1 WHERE id = $2', [chatId, d.id]).catch(() => {});
+          continue;
+        }
+        console.error(`[telegram] ${evento} → ${d.nombre}:`, telegram.sinToken(err.message));
+        return registrar({ ...d, chat_id: chatId }, { evento, persona_id, texto, estado: 'error', error: telegram.sinToken(err.message), responde_a: responderA, usuario })
+          .catch(e2 => { console.error('[telegram] no se pudo registrar el error:', e2.message); return null; });
+      }
+    }
+  }
+
+  // Completa lo que el emisor no mandó (nombre del edificio, código AG)
+  async function completar(p) {
+    const out = { ...p };
+    if (out.persona_id != null && !out.codigo) out.codigo = personasReg.codigoAgente(out.persona_id);
+    if (out.edificio_id != null && !out.edificio) {
+      const { rows: [ed] } = await pool.query('SELECT nombre FROM edificios WHERE id = $1', [out.edificio_id]);
+      out.edificio = ed?.nombre || null;
+    }
+    return out;
+  }
+
+  async function destinosPara(evento, edificioId) {
+    // El resumen va solo al destino de ese edificio (o, el global, a los
+    // destinos sin edificio); el resto de eventos también llega a los
+    // destinos sin edificio.
+    const filtroEd = evento === 'alertas_registro'
+      ? 'edificio_id IS NOT DISTINCT FROM $2::int'
+      : '(edificio_id IS NULL OR edificio_id = $2::int)';
+    const { rows } = await pool.query(
+      `SELECT * FROM telegram_destinos WHERE activo AND $1 = ANY(eventos) AND ${filtroEd} ORDER BY id`,
+      [evento, edificioId ?? null]);
+    return rows;
+  }
+
+  // Pedido original al que responder (el último "agente_tomado" de esa
+  // persona que llegó a Telegram por ese mismo destino)
+  async function pedidoOriginal(destinoId, personaId) {
+    if (personaId == null) return null;
+    const { rows: [m] } = await pool.query(
+      `SELECT message_id FROM telegram_mensajes
+        WHERE destino_id = $1 AND persona_id = $2 AND evento = 'agente_tomado' AND message_id IS NOT NULL
+        ORDER BY id DESC LIMIT 1`, [destinoId, personaId]);
+    return m?.message_id ?? null;
+  }
+
+  async function notificar(evento, payload = {}) {
+    try {
+      const p = await completar(payload);
+      const destinos = await destinosPara(evento, p.edificio_id);
+      const enviados = [];
+      for (const d of destinos) {
+        const texto = plantilla(evento, d.tipo, p);
+        if (!texto) continue;
+        const responderA = DE_SEGUIMIENTO.has(evento) ? await pedidoOriginal(d.id, p.persona_id) : null;
+        enviados.push(await enviarA(d, evento, texto, { persona_id: p.persona_id ?? null, responderA, usuario: p.usuario || null }));
+      }
+      return enviados.filter(Boolean);
+    } catch (err) {
+      console.error(`[telegram] ${evento}:`, telegram.sinToken(err.message));
+      return [];
+    }
+  }
+
+  async function enviarResumen() {
+    const resumenes = await calcularAlertas(pool);
+    const enviados = [];
+    for (const r of resumenes) enviados.push(...await notificar('alertas_registro', r));
+    return enviados;
+  }
+
+  // Resumen diario: revisa cada minuto. La fecha se "reclama" en la BD antes
+  // de enviar, así un reinicio (o dos procesos) no lo duplica.
+  async function revisarResumen() {
+    try {
+      const cfg = await leerConfig(pool);
+      if (!cfg.resumen_activo) return;
+      const { fecha, hora } = ahoraEnZona();
+      if (hora < cfg.resumen_hora || cfg.ultimo_resumen === fecha) return;
+      const { rowCount } = await pool.query(
+        `INSERT INTO telegram_config (clave, valor) VALUES ('ultimo_resumen', $1)
+         ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor WHERE telegram_config.valor <> EXCLUDED.valor`, [fecha]);
+      if (!rowCount) return;
+      await enviarResumen();
+    } catch (err) {
+      console.error('[telegram] resumen diario:', telegram.sinToken(err.message));
+    }
+  }
+
+  return { notificar, enviarA, enviarResumen, revisarResumen };
+}
+
+// ── Arranque: suscripciones y reloj del resumen ──────────────────────────────
+let iniciado = null;
+function iniciar(pool) {
+  if (iniciado) return iniciado;
+  const avisos = crearAvisos(pool);
+  for (const ev of Object.keys(EVENTOS)) escuchar(ev, (p) => avisos.notificar(ev, p));
+  const reloj = setInterval(avisos.revisarResumen, 60 * 1000);
+  reloj.unref();
+  setTimeout(avisos.revisarResumen, 5000).unref();
+  console.log(`[telegram] avisos activos (modo ${telegram.modo()}${telegram.modo() === 'simulado' ? ': sin TELEGRAM_BOT_TOKEN, no se envía nada' : ''}).`);
+  iniciado = avisos;
+  return avisos;
+}
+
+// ── API de administración (/api/telegram, solo admin) ────────────────────────
+function router({ pool, error500 }) {
+  const r = express.Router();
+  const avisos = () => iniciado || crearAvisos(pool);
+
+  async function validarDestino(b) {
+    const out = {
+      nombre: String(b.nombre || '').trim().slice(0, 80),
+      chat_id: String(b.chat_id || '').trim(),
+      hilo_id: b.hilo_id === '' || b.hilo_id == null ? null : parseInt(b.hilo_id),
+      tipo: b.tipo,
+      edificio_id: b.edificio_id === '' || b.edificio_id == null ? null : parseInt(b.edificio_id),
+      eventos: Array.isArray(b.eventos) ? [...new Set(b.eventos.filter(x => EVENTOS[x]))] : [],
+      activo: b.activo !== false,
+      nota: String(b.nota || '').trim().slice(0, 300),
+    };
+    if (!out.nombre) return { error: 'Ponle un nombre al destino' };
+    if (!TIPOS[out.tipo]) return { error: 'Elige el tipo de destino' };
+    if (!CHAT_RX.test(out.chat_id)) return { error: 'Elige el chat (usa "Detectar grupos")' };
+    if (out.hilo_id != null && !(Number.isInteger(out.hilo_id) && out.hilo_id > 0)) return { error: 'Tema inválido' };
+    if (out.edificio_id != null) {
+      if (!Number.isInteger(out.edificio_id)) return { error: 'Edificio inválido' };
+      const { rows } = await pool.query('SELECT 1 FROM edificios WHERE id = $1', [out.edificio_id]);
+      if (!rows.length) return { error: 'Ese edificio no existe' };
+    }
+    if (out.tipo === 'it_edificio' && out.edificio_id == null) return { error: 'El IT del edificio necesita su edificio' };
+    if (!out.eventos.length) return { error: 'Elige al menos un aviso' };
+    return { destino: out };
+  }
+
+  r.get('/estado', async (req, res) => {
+    try {
+      let bot = null, error = null;
+      try { bot = await telegram.datosBot(); } catch (err) { error = telegram.sinToken(err.message); }
+      res.json({
+        modo: telegram.modo(), bot, error, zona: ZONA,
+        config: await leerConfig(pool),
+        tipos: TIPOS, eventos: EVENTOS, eventosPorTipo: EVENTOS_POR_TIPO,
+      });
+    } catch (err) { error500(res, err); }
+  });
+
+  r.put('/config', async (req, res) => {
+    try {
+      const { resumen_activo, resumen_hora } = req.body || {};
+      if (resumen_hora !== undefined && !HORA_RX.test(String(resumen_hora))) return res.status(400).json({ error: 'Hora inválida' });
+      if (resumen_activo !== undefined) await guardarConfig(pool, 'resumen_activo', resumen_activo ? '1' : '0');
+      if (resumen_hora !== undefined) await guardarConfig(pool, 'resumen_hora', resumen_hora);
+      res.json(await leerConfig(pool));
+    } catch (err) { error500(res, err); }
+  });
+
+  r.get('/destinos', async (req, res) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT d.*, ed.nombre AS edificio,
+                (SELECT MAX(creado_en) FROM telegram_mensajes m WHERE m.destino_id = d.id) AS ultimo_mensaje
+           FROM telegram_destinos d LEFT JOIN edificios ed ON ed.id = d.edificio_id ORDER BY d.nombre, d.id`);
+      res.json(rows);
+    } catch (err) { error500(res, err); }
+  });
+
+  r.post('/destinos', async (req, res) => {
+    try {
+      const v = await validarDestino(req.body || {});
+      if (v.error) return res.status(400).json({ error: v.error });
+      const d = v.destino;
+      const { rows: [row] } = await pool.query(
+        `INSERT INTO telegram_destinos (nombre, chat_id, hilo_id, tipo, edificio_id, eventos, activo, nota)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [d.nombre, d.chat_id, d.hilo_id, d.tipo, d.edificio_id, d.eventos, d.activo, d.nota]);
+      res.status(201).json(row);
+    } catch (err) { error500(res, err); }
+  });
+
+  r.put('/destinos/:id', async (req, res) => {
+    try {
+      const v = await validarDestino(req.body || {});
+      if (v.error) return res.status(400).json({ error: v.error });
+      const d = v.destino;
+      const { rows: [row] } = await pool.query(
+        `UPDATE telegram_destinos SET nombre=$1, chat_id=$2, hilo_id=$3, tipo=$4, edificio_id=$5, eventos=$6, activo=$7, nota=$8
+          WHERE id = $9 RETURNING *`,
+        [d.nombre, d.chat_id, d.hilo_id, d.tipo, d.edificio_id, d.eventos, d.activo, d.nota, parseInt(req.params.id)]);
+      if (!row) return res.status(404).json({ error: 'Destino no encontrado' });
+      res.json(row);
+    } catch (err) { error500(res, err); }
+  });
+
+  r.delete('/destinos/:id', async (req, res) => {
+    try {
+      const { rowCount } = await pool.query('DELETE FROM telegram_destinos WHERE id = $1', [parseInt(req.params.id)]);
+      if (!rowCount) return res.status(404).json({ error: 'Destino no encontrado' });
+      res.json({ ok: true });
+    } catch (err) { error500(res, err); }
+  });
+
+  r.post('/destinos/:id/prueba', async (req, res) => {
+    try {
+      const { rows: [d] } = await pool.query('SELECT * FROM telegram_destinos WHERE id = $1', [parseInt(req.params.id)]);
+      if (!d) return res.status(404).json({ error: 'Destino no encontrado' });
+      const usuario = req.user?.nombre || req.user?.usuario || null;
+      const m = await avisos().enviarA(d, 'prueba', plantilla('prueba', d.tipo, { usuario }), { usuario });
+      res.json(m);
+    } catch (err) { error500(res, err); }
+  });
+
+  r.get('/detectar', async (req, res) => {
+    try {
+      if (telegram.modo() === 'simulado') {
+        return res.json({ modo: 'simulado', chats: [], aviso: 'Sin TELEGRAM_BOT_TOKEN no se pueden detectar grupos.' });
+      }
+      res.json({ modo: 'real', chats: await telegram.detectarChats() });
+    } catch (err) {
+      // Error de Telegram (p. ej. hay un webhook configurado): se muestra tal cual, sin el token
+      res.status(502).json({ error: `Telegram: ${telegram.sinToken(err.message)}` });
+    }
+  });
+
+  r.post('/resumen/enviar', async (req, res) => {
+    try {
+      const enviados = await avisos().enviarResumen();
+      res.json({ enviados: enviados.length, mensajes: enviados });
+    } catch (err) { error500(res, err); }
+  });
+
+  r.get('/mensajes', async (req, res) => {
+    try {
+      const limite = Math.min(500, Math.max(1, parseInt(req.query.limite) || 100));
+      const params = [];
+      let where = 'TRUE';
+      if (['enviado', 'simulado', 'error'].includes(req.query.estado)) { params.push(req.query.estado); where += ` AND estado = $${params.length}`; }
+      if (EVENTOS[req.query.evento] || req.query.evento === 'prueba') { params.push(req.query.evento); where += ` AND evento = $${params.length}`; }
+      params.push(limite);
+      const { rows } = await pool.query(
+        `SELECT id, destino_id, destino_nombre, evento, persona_id, texto, estado, error, message_id, responde_a, usuario, creado_en
+           FROM telegram_mensajes WHERE ${where} ORDER BY id DESC LIMIT $${params.length}`, params);
+      res.json(rows);
+    } catch (err) { error500(res, err); }
+  });
+
+  return r;
+}
+
+module.exports = { iniciar, router, plantilla, calcularAlertas, TIPOS, EVENTOS };

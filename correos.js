@@ -53,6 +53,7 @@ function generarClave(largo = 14, { simbolos = true } = {}) {
 
 const zoho = require('./zohoMail')(descifrar);
 const personasReg = require('./personas');
+const { emitir } = require('./eventos');
 
 // ── Utilidades ───────────────────────────────────────────────────────────────
 // Clave de comparación de nombres: sin tildes, mayúsculas, espacios simples.
@@ -707,7 +708,9 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       if (err) return res.status(400).json({ error: err });
       let p = null;
       if (req.body.persona_id) {
-        p = (await pool.query('SELECT id, nombre FROM correo_personas WHERE id = $1', [req.body.persona_id])).rows[0];
+        p = (await pool.query(
+          `SELECT p.id, p.nombre, o.edificio_id FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id
+            WHERE p.id = $1`, [req.body.persona_id])).rows[0];
         if (!p) return res.status(404).json({ error: 'Persona no encontrada' });
       } else if (!c.direccion) {
         return res.status(400).json({ error: 'Un buzón libre necesita su dirección' });
@@ -722,6 +725,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       await registrar(pool, req, { persona_id: p?.id ?? null, cuenta_id: cta.id, persona_nombre: p?.nombre || c.direccion,
         campo: 'cuenta_creada', nuevo: c.direccion || 'Correo sin dirección' });
       res.status(201).json(cta);
+      if (p) emitir('correo_pedido', { cuenta_id: cta.id, persona_id: p.id, nombre: p.nombre, direccion: c.direccion || null, edificio_id: p.edificio_id ?? null, usuario: quien(req) });
     } catch (err) {
       if (err.code === '23505') return errorDuplicado(res);
       error500(res, err);
