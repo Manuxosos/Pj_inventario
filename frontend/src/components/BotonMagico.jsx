@@ -36,20 +36,25 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
   };
   useEffect(cargar, [edificioSel]);
 
+  // La lista de abajo es exclusivamente la de equipos que el servicio
+  // reporta con el agente instalado (lo único que de verdad se puede
+  // wipear) — los que no matchean se investigan aparte, en "Detectados en
+  // el servicio sin coincidencia" más abajo.
+  const conAgente = useMemo(() => (equipos || []).filter(e => e.action1), [equipos]);
+
   const filtrados = useMemo(() => {
     const t = buscar.trim().toLowerCase();
-    if (!t) return equipos || [];
-    return (equipos || []).filter(eq =>
+    if (!t) return conAgente;
+    return conAgente.filter(eq =>
       [eq.marca_modelo, eq.numero_serie, eq.id_activo, eq.responsable, eq.edificio_nombre]
         .filter(Boolean).some(v => String(v).toLowerCase().includes(t)));
-  }, [equipos, buscar]);
+  }, [conAgente, buscar]);
 
   const resumen = useMemo(() => {
     const lista = equipos || [];
-    const conAgente = lista.filter(e => e.action1);
     const online = conAgente.filter(e => esOnline(e.action1)).length;
     return { total: lista.length, online, offline: conAgente.length - online, sinAgente: lista.length - conAgente.length };
-  }, [equipos]);
+  }, [equipos, conAgente]);
 
   // Agrupados por edificio para que se vea separado por organización, igual
   // que el resto de la app. Si todo es un solo edificio (vista filtrada), no
@@ -146,16 +151,17 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
         { key: 'total', icono: Laptop, etiqueta: 'Equipos', valor: equipos == null ? '…' : resumen.total },
         { key: 'online', icono: Wifi, etiqueta: 'En línea', valor: equipos == null ? '…' : resumen.online, tono: 'ok' },
         { key: 'offline', icono: WifiOff, etiqueta: 'Fuera de línea', valor: equipos == null ? '…' : resumen.offline, tono: 'rojo' },
-        { key: 'sin', icono: CircleSlash, etiqueta: 'Sin agente instalado', valor: equipos == null ? '…' : resumen.sinAgente, tono: 'neutro' },
+        { key: 'sin', icono: CircleSlash, etiqueta: 'Sin agente instalado', valor: equipos == null ? '…' : resumen.sinAgente, tono: 'neutro',
+          detalle: 'o con serie que no coincide', title: 'No se encontró en el servicio un equipo con este número de serie. Puede que de verdad no tenga agente, o que sí lo tenga pero con un dato distinto cargado — revisá "Detectados en el servicio sin coincidencia" para confirmar cuál es el caso.' },
       ]} />
 
-      <Seccion icono={Laptop} titulo="Equipos" contador={equipos == null ? null : filtrados.length}
-        ayuda="El estado se consulta en vivo cada vez que entras o actualizas. El wipe formatea el equipo de forma remota e irreversible."
+      <Seccion icono={Laptop} titulo="Equipos con agente instalado" contador={equipos == null ? null : filtrados.length}
+        ayuda="Solo se muestran los equipos que el servicio reporta con el agente instalado (en línea o fuera de línea) — son los únicos que de verdad se pueden wipear. El estado se consulta en vivo cada vez que entras o actualizas. El wipe formatea el equipo de forma remota e irreversible."
         acciones={<input className="form-input" style={{ maxWidth: 260 }} placeholder="Buscar por serie, modelo o responsable…" value={buscar} onChange={e => setBuscar(e.target.value)} />}>
         {equipos == null ? (
           <div className="skeleton-bar" style={{ height: 160, borderRadius: 12 }} />
         ) : filtrados.length === 0 ? (
-          <p className="ui-ayuda">{buscar ? 'Nada coincide con la búsqueda.' : 'No hay equipos para mostrar.'}</p>
+          <p className="ui-ayuda">{buscar ? 'Nada coincide con la búsqueda.' : 'Ningún equipo del inventario coincide con un equipo con agente instalado en el servicio.'}</p>
         ) : gruposPorEdificio.length <= 1 ? (
           <div className="ui-lista">{filtrados.map(renderFilaEquipo)}</div>
         ) : (
