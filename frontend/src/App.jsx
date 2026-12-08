@@ -1,6 +1,6 @@
 import { useState, useEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText, ListTodo, Eye } from 'lucide-react';
+import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText, ListTodo, Eye, Zap } from 'lucide-react';
 import Login from './components/Login';
 import { getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo, getColaTickets } from './api';
 import Toast from './components/Toast';
@@ -55,6 +55,7 @@ const RegistroTecnico = lazy(() => import('./components/sistema/RegistroTecnico'
 const Telegram     = lazy(() => import('./components/Telegram'));
 const Catalogos    = lazy(() => import('./components/Catalogos'));
 const GlobalSearch = lazy(() => import('./components/GlobalSearch'));
+const BotonMagico  = lazy(() => import('./components/BotonMagico'));
 
 const INACTIVIDAD_MS = 15 * 60 * 1000;
 // El edificio elegido se recuerda en la pestaña del navegador para que
@@ -95,6 +96,7 @@ const GUIAS = [
   [/^\/(inventario|equipos)/, 'Solo consulta: los equipos se cargan al dar de alta un agente en Edificios 3D.'],
   [/^\/dashboard/, 'Números para mirar: toca una barra o tarjeta para ver esos equipos.'],
   [/^\/gastos/, 'Compras y suscripciones de IT, mes a mes.'],
+  [/^\/boton-magico/, 'Estado en vivo de Action1 por número de serie y wipe remoto, equipo por equipo o edificio completo.'],
   [/^\/gobernanza/, 'El SGSI en capas: qué protegemos, cómo y qué falta para cumplir.'],
   [/^\/(usuarios|integraciones|catalogos|sistema)/, 'Quién entra al sistema, los avisos por Telegram y las listas de opciones.'],
 ];
@@ -158,6 +160,9 @@ export default function App() {
   const nivelCorreos = userInfo?.correos
     ?? (esAdmin && userInfo?.super_admin ? 'gerente' : rol === 'it' && userInfo?.edificio_id != null ? 'it' : null);
   const puedeCorreos = !!nivelCorreos || esObservador;
+  // Botón Mágico (wipe remoto vía Action1): admin siempre, más quien tenga
+  // puede_wipe marcado (cosmético acá; el servidor lo vuelve a revisar).
+  const puedeBotonMagico = esAdmin || !!userInfo?.puede_wipe;
   // Alcance global (Fase 2): cuentas sin edificio_id fijo ven todos los
   // edificios y pueden elegir cuál mirar. Admin siempre es global; un
   // observador puede ser global (Santiago) o limitado a un solo edificio.
@@ -367,6 +372,7 @@ export default function App() {
       { to: '/inventario', icono: ClipboardList, label: 'Inventario', activo: en('/inventario', '/equipos') },
       { to: '/dashboard', icono: LayoutDashboard, label: 'Reportes', ver: esAdmin || esObservador },
       { to: '/gastos', icono: Wallet, label: 'Gastos' },
+      { to: '/boton-magico', icono: Zap, label: 'Botón Mágico', ver: puedeBotonMagico },
     ] },
     { titulo: 'Gobierno y sistema', ver: puedeVerGobierno, items: [
       { to: '/gobernanza', icono: Scale, label: 'Gobernanza 3D', activo: hubDe(location.pathname) === 'gobierno' },
@@ -414,7 +420,7 @@ export default function App() {
   const SECCIONES = {
     '/pendientes': [ListTodo, 'Pendientes'], '/edificios': [Building2, 'Edificios'], '/ingresos': [UserPlus, 'Ingresos y bajas'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
     '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
-    '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'],
+    '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'], '/boton-magico': [Zap, 'Botón Mágico'],
     '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Accesos'], '/integraciones': [Send, 'Integraciones'], '/gobernanza': [Scale, 'Gobernanza'], '/gobernanza/organizacion': [Network, 'Organización'], '/gobernanza/politicas': [Landmark, 'Políticas'], '/gobernanza/procesos': [Workflow, 'Procesos'], '/gobernanza/riesgos': [ShieldCheck, 'Riesgos y controles'], '/gobernanza/plan': [ListChecks, 'Plan de acción'], '/sistema': [Cpu, 'Sistema'], '/sistema/estandarizacion': [Hash, 'Estandarización e importación'], '/sistema/registro': [ScrollText, 'Registro técnico'],
   };
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
@@ -525,6 +531,11 @@ export default function App() {
         <Route path="/gastos" element={seccion(
           <Gastos rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
+        <Route path="/boton-magico" element={
+          puedeBotonMagico ? seccion(
+            <BotonMagico esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} showToast={showToast} />
+          ) : <Navigate to={inicio} replace />
+        } />
         <Route path="/bajas" element={<Navigate to="/inventario" replace state={{ filtros: { vista: 'baja' } }} />} />
         <Route path="/agentes/:id" element={seccion(
           <FichaAgente showToast={showToast} onOpenEquipo={handleOpenEquipo} puedeCorreos={puedeCorreos} />
