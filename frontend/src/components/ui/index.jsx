@@ -71,7 +71,8 @@ export function SiguientePaso({ etiqueta = 'Siguiente paso', texto, detalle, pas
 export function TarjetasResumen({ items }) {
   return (
     <div className="ui-tarjetas">
-      {items.map(({ key, icono: Icono, etiqueta, valor, detalle, tono = 'neutro', onClick, title, activa }) => {
+      {items.map(({ key, icono: Icono, etiqueta, valor, detalle, tono = 'neutro', onClick, title, activa: activaProp, activo }) => {
+        const activa = activaProp ?? activo; // se acepta `activo` o `activa`
         // Sin acción es un dato, no un botón deshabilitado (lectores de pantalla y teclado)
         const Tag = onClick ? 'button' : 'div';
         return (

@@ -51,6 +51,10 @@ textarea:focus-visible {
   --r-pill: 999px;
   --radius: var(--r-md);
 
+  /* Gráficos (contraste AA sobre las tarjetas) */
+  --chart-axis: var(--text-muted);
+  --chart-grid: rgba(0,245,255,0.08);
+
   /* Dark only */
   --bg:               #030810;
   --bg2:              #060f1c;

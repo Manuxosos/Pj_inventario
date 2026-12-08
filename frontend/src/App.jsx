@@ -181,6 +181,14 @@ export default function App() {
   // Los contadores del menú se refrescan al cambiar de sección (Edificios,
   // Tickets, Pendientes…), no en cada paso del recorrido Edificio › Piso › Mesa.
   const seccionActual = location.pathname.split('/')[1] || '';
+  // Cualquier pantalla avisa con window.dispatchEvent(new Event('ot:refresh-badges'))
+  // al crear un agente, cerrar un ticket o resolver una tarea
+  const [avisos, setAvisos] = useState(0);
+  useEffect(() => {
+    const alAvisar = () => setAvisos(n => n + 1);
+    window.addEventListener('ot:refresh-badges', alAvisar);
+    return () => window.removeEventListener('ot:refresh-badges', alAvisar);
+  }, []);
 
   // Contador de tareas abiertas junto a "Tareas" en el menú
   const [tareasAbiertas, setTareasAbiertas] = useState(0);
@@ -189,7 +197,7 @@ export default function App() {
     getTareas()
       .then(ts => setTareasAbiertas(ts.filter(t => t.estado === 'Pendiente' || t.estado === 'En curso').length))
       .catch(() => {});
-  }, [autenticado, esCredenciales, seccionActual, refresh, edificioSel]);
+  }, [autenticado, esCredenciales, seccionActual, refresh, edificioSel, avisos]);
 
   // Tickets sin cerrar, junto a "Tickets" en el menú
   const [ticketsAbiertos, setTicketsAbiertos] = useState(0);
@@ -198,14 +206,14 @@ export default function App() {
     getColaTickets({ estado: 'abierto,en_curso,esperando' })
       .then(d => setTicketsAbiertos((d.tickets || []).length))
       .catch(() => {});
-  }, [autenticado, seccionActual, refresh, edificioSel]);
+  }, [autenticado, seccionActual, refresh, edificioSel, avisos]);
 
   // Pedidos de valores nuevos para los catálogos (los hacen los IT)
   const [pedidosCatalogo, setPedidosCatalogo] = useState(0);
   useEffect(() => {
     if (!autenticado || !esAdmin) return;
     getSolicitudesCatalogo('pendiente').then(l => setPedidosCatalogo(l.length)).catch(() => {});
-  }, [autenticado, esAdmin, seccionActual, refresh]);
+  }, [autenticado, esAdmin, seccionActual, refresh, avisos]);
 
   useEffect(() => {
     if (!esGlobal) return;

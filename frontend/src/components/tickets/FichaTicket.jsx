@@ -99,6 +99,7 @@ export default function FichaTicket({ rol, miId, showToast }) {
       toast(r.equipo_actualizado ? `${msg}. ${ACCESORIOS[r.equipo_actualizado]} quedó marcado en el equipo.` : msg);
       setPidiendo(null); setNota('');
       setRecarga(n => n + 1);
+      window.dispatchEvent(new Event('ot:refresh-badges'));
     } catch (e) {
       toast(errorDe(e, 'No se pudo guardar'), 'error');
     } finally { setGuardando(false); }
@@ -185,10 +186,10 @@ export default function FichaTicket({ rol, miId, showToast }) {
       {siguiente}
 
       {deCredenciales && t.credenciales && t.estado !== 'esperando_correo' && (
-        <CargarCredenciales key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeCargar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => setRecarga(n => n + 1)} />
+        <CargarCredenciales key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeCargar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => { setRecarga(n => n + 1); window.dispatchEvent(new Event('ot:refresh-badges')); }} />
       )}
       {deRevocacion && t.revocacion && (
-        <RevocarAccesos key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeRevocar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => setRecarga(n => n + 1)} />
+        <RevocarAccesos key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeRevocar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => { setRecarga(n => n + 1); window.dispatchEvent(new Event('ot:refresh-badges')); }} />
       )}
 
       {rol !== 'credenciales' && <Seccion icono={User} titulo="Agente y equipo">

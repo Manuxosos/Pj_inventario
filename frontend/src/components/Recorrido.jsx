@@ -245,6 +245,7 @@ export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToas
     showToast?.(msg);
     setCreadoSel({ lugar, r: { ...r, msg } });
     setRecarga(n => n + 1);
+    window.dispatchEvent(new Event('ot:refresh-badges'));
   };
   // Modal "Nuevo agente" y aviso del recién creado, con el piso/mesa del nivel
   const altaYAviso = (
