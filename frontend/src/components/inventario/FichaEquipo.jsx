@@ -4,10 +4,11 @@
 // flujos guiados.
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { UserCheck, Undo2, Wrench, Ban, History, MapPin, Ticket, MessageSquarePlus, MessageSquare, Package, ClipboardCheck } from 'lucide-react';
+import { UserCheck, Undo2, Wrench, Ban, History, MapPin, Ticket, MessageSquarePlus, MessageSquare, Package, ClipboardCheck, Trash2 } from 'lucide-react';
 import { Migas, CabeceraFicha, SiguientePaso, Seccion, Pagina, Indicador } from '../ui';
 import { EstadoBadge } from '../Etiquetas';
-import { getFichaEquipo, updateNota } from '../../api';
+import ConfirmModal from '../ConfirmModal';
+import { getFichaEquipo, updateNota, deleteEquipo } from '../../api';
 import { migasDe, rutaAgente } from '../../recorrido';
 import { codigoAgente } from '../../agente';
 import { CAMPO_LABEL } from '../../campoLabel';
@@ -102,6 +103,7 @@ export default function FichaEquipo({ showToast, rol, refresh }) {
   const clave = [id, refresh, recarga].join('|');
   const [carga, setCarga] = useState({ clave: null, datos: null, error: '' });
   const [flujo, setFlujo] = useState(null);
+  const [confirmarEliminar, setConfirmarEliminar] = useState(false);
   const vigente = carga.clave === clave;
   const eq = vigente ? carga.datos : (carga.datos?.id === Number(id) ? carga.datos : null);
   const error = vigente ? carga.error : '';
@@ -119,6 +121,16 @@ export default function FichaEquipo({ showToast, rol, refresh }) {
 
   const recargar = (msg) => { if (msg) showToast?.(msg); setRecarga(r => r + 1); };
   const terminarFlujo = (msg) => { setFlujo(null); recargar(msg); };
+  const handleEliminar = async () => {
+    try {
+      await deleteEquipo(eq.id);
+      setConfirmarEliminar(false);
+      recargar('Equipo movido a la papelera');
+    } catch {
+      setConfirmarEliminar(false);
+      showToast?.('No se pudo eliminar el equipo', 'error');
+    }
+  };
   const activo = !eq.eliminado_en;
   const agente = eq.agente || String(eq.responsable || '').trim();
 
@@ -142,6 +154,7 @@ export default function FichaEquipo({ showToast, rol, refresh }) {
         ? <button className="btn btn-secondary btn-sm" onClick={() => setFlujo('resultado')}><ClipboardCheck size={14} /> Registrar resultado</button>
         : <button className="btn btn-secondary btn-sm" onClick={() => setFlujo('reparacion')}><Wrench size={14} /> Enviar a reparación</button>}
       <button className="btn btn-ghost btn-sm danger-btn" onClick={() => setFlujo('baja')}><Ban size={14} /> Dar de baja</button>
+      {rol === 'admin' && <button className="btn btn-ghost btn-sm danger-btn" onClick={() => setConfirmarEliminar(true)}><Trash2 size={14} /> Eliminar</button>}
     </>
   );
 
@@ -190,6 +203,16 @@ export default function FichaEquipo({ showToast, rol, refresh }) {
       </Seccion>
 
       {flujo && <FlujoEquipo tipo={flujo} equipo={eq} onCerrar={() => setFlujo(null)} onHecho={terminarFlujo} showToast={showToast} />}
+
+      {confirmarEliminar && (
+        <ConfirmModal
+          title="Eliminar equipo"
+          message={`"${tituloEquipo(eq)}" se va a mover a la papelera. Un admin puede restaurarlo desde Inventario › Papelera, o borrarlo ahí definitivamente.`}
+          confirmLabel="Eliminar"
+          onConfirm={handleEliminar}
+          onCancel={() => setConfirmarEliminar(false)}
+        />
+      )}
     </Pagina>
   );
 }
