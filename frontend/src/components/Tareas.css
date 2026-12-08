@@ -1,23 +1,5 @@
-.tareas-page { padding: 0; }
-
-.tareas-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
-  flex-wrap: wrap;
-}
-
-.tareas-title {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--neon-cyan);
-  margin: 0 0 4px;
-  text-shadow: 0 0 12px rgba(0,245,255,0.35);
-}
-
-.tareas-sub { font-size: 14px; color: var(--text-muted); }
+/* Tareas: cabecera, migas y sección los pone el kit común (ui.css).
+   Aquí solo el tablero kanban y las tarjetas de tarea. */
 
 /* ── Kanban ── */
 .kanban {
@@ -38,8 +20,8 @@
   align-items: center;
   gap: 7px;
   padding: 8px 12px;
-  border-radius: var(--radius);
-  font-size: 13px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -49,8 +31,8 @@
   margin-left: auto;
   background: rgba(255,255,255,0.1);
   padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
 }
 
 .est-pending { background: rgba(255,184,0,0.12); color: var(--neon-amber);  border: 1px solid rgba(255,184,0,0.25); }
@@ -61,7 +43,7 @@
 .kanban-cards { display: flex; flex-direction: column; gap: 10px; }
 
 .kanban-empty {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   text-align: center;
   padding: 20px 0;
@@ -91,7 +73,7 @@
 }
 
 .tarea-titulo {
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 600;
   color: var(--text);
   line-height: 1.4;
@@ -101,7 +83,7 @@
 .tarea-actions { display: flex; gap: 4px; flex-shrink: 0; }
 
 .tarea-desc {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   line-height: 1.5;
 }
@@ -109,10 +91,13 @@
 .tarea-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .tarea-tag {
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: rgba(58,106,136,0.15);
   color: var(--text-muted);
   border: 1px solid rgba(58,106,136,0.2);
@@ -129,16 +114,13 @@
 }
 
 .tarea-tag-atrasada {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   background: rgba(255,61,127,0.12);
   color: var(--neon-pink);
   border-color: rgba(255,61,127,0.3);
 }
 
 .tarea-fecha {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
   opacity: 0.6;
 }

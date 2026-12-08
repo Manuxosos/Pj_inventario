@@ -1,19 +1,20 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, IdCard } from 'lucide-react';
+import { Search, IdCard, UserPlus, Building2, Hourglass, UserCheck, UserX, UserMinus, Users } from 'lucide-react';
 import { getFichas } from '../api';
 import { EstadoAgente } from './EnlaceFicha';
 import { fmtFecha, rutaFicha } from '../fichaAgente';
+import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Seccion } from './ui';
 import './FichaAgente.css';
 
 // Personas por etapa del ciclo de vida (candidatos, en ingreso, activos, no
 // tomados, bajas). Cada fila lleva a la ficha única del agente.
 const GRUPOS = [
-  ['candidato,tomado', 'En proceso', ['candidato', 'tomado']],
-  ['activo', 'Activos', ['activo']],
-  ['no_tomado', 'No tomados', ['no_tomado']],
-  ['baja', 'Bajas', ['baja']],
-  ['', 'Todos', null],
+  ['candidato,tomado', 'En proceso', ['candidato', 'tomado'], Hourglass],
+  ['activo', 'Activos', ['activo'], UserCheck],
+  ['no_tomado', 'No tomados', ['no_tomado'], UserX],
+  ['baja', 'Bajas', ['baja'], UserMinus],
+  ['', 'Todos', null, Users],
 ];
 
 export default function IngresoAgentes({ refresh }) {
@@ -32,23 +33,24 @@ export default function IngresoAgentes({ refresh }) {
 
   const contar = (estados) => (estados ? estados.reduce((s, e) => s + (datos.conteo[e] || 0), 0) : Object.values(datos.conteo).reduce((s, n) => s + n, 0));
 
+  const actual = GRUPOS.find(g => g[0] === grupo);
   return (
-    <section className="card fa-seccion fa-ingreso-lista">
-      <div className="fa-sec-cab">
-        <h3><IdCard size={15} /> Fichas de agentes</h3>
-        <label className="fa-buscar"><Search size={14} />
-          <input className="form-input" placeholder="Nombre, nombre real, AG-0000 o documento" value={q} onChange={e => setQ(e.target.value)} />
-        </label>
-      </div>
-      <nav className="fa-tabs" role="tablist">
-        {GRUPOS.map(([k, txt, estados]) => (
-          <button key={k || 'todos'} role="tab" aria-selected={grupo === k} className={`fa-tab ${grupo === k ? 'activa' : ''}`} onClick={() => setGrupo(k)}>
-            {txt} <span className="fa-chip">{contar(estados)}</span>
-          </button>
-        ))}
-      </nav>
+    <Pagina>
+      <Migas items={[{ label: 'Edificios', to: '/edificios', icono: <Building2 size={13} /> }, { label: 'Ingresos y bajas' }]} />
+      <CabeceraFicha icono={UserPlus} titulo="Ingresos y bajas"
+        subtitulo="Cada persona según su etapa: candidatos, en ingreso, activos, no tomados y bajas. Toca una fila para abrir su ficha." />
+      {/* Las tarjetas eligen la etapa (la elegida queda en cian) */}
+      <TarjetasResumen items={GRUPOS.map(([k, txt, estados, Icono]) => ({
+        key: k || 'todos', icono: Icono, etiqueta: txt, valor: contar(estados), tono: grupo === k ? 'info' : 'neutro', onClick: () => setGrupo(k),
+      }))} />
+      <Seccion icono={IdCard} titulo={`Fichas · ${actual?.[1] || 'Todos'}`} contador={cargando ? null : datos.personas.length}
+        acciones={(
+          <label className="fa-buscar ing-buscar"><Search size={14} />
+            <input className="form-input" placeholder="Nombre, nombre real, AG-0000 o documento" value={q} onChange={e => setQ(e.target.value)} />
+          </label>
+        )}>
       {cargando ? <div className="skeleton-bar" style={{ height: 60 }} /> : datos.personas.length === 0 ? (
-        <p className="fa-ayuda">{grupo === 'candidato,tomado' && !q ? 'No hay candidatos ni ingresos en curso.' : 'Nadie coincide.'}</p>
+        <p className="ui-ayuda">{grupo === 'candidato,tomado' && !q ? 'No hay candidatos ni ingresos en curso.' : 'Nadie coincide.'}</p>
       ) : (
         <div className="table-wrapper">
           <table className="equip-table equip-table-compacta fa-tabla">
@@ -69,6 +71,7 @@ export default function IngresoAgentes({ refresh }) {
           </table>
         </div>
       )}
-    </section>
+      </Seccion>
+    </Pagina>
   );
 }

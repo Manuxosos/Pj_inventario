@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { desarmar, vigilarArmado } from '../animacion3d';
 import { useNavigate } from 'react-router-dom';
 import {
   Mail, Users, AtSign, Building2, AlertTriangle, Search, Plus, Upload, Download, History, FolderCog,
@@ -17,10 +16,10 @@ import {
   unirPersonasCorreo, crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, dominiosZohoCuenta, agruparDominiosSueltos, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
   enlazarResponsable, crearDesdeResponsable, ignorarResponsable, desenlazarResponsable, ubicarPersonasLote,
 } from '../api';
+import { Pagina, Migas, CabeceraFicha, TarjetasResumen } from './ui';
 import EdificioIso from './EdificioIso';
 import Edificio3D from './Edificio3D';
 import './Agentes.css';
-import './EdificioPopup.css';
 import './Correos.css';
 import './SelectorAgente.css';
 import { codigoAgente } from '../agente';
@@ -83,11 +82,6 @@ export default function Correos({ showToast }) {
   const [error, setError] = useState('');
   const revisorPedido = new URLSearchParams(window.location.search).get('revisor');
   const [vista, setVista] = useState(revisorPedido ? 'revisor' : 'mapa'); // 'mapa' | 'revisor' | 'clasificacion' | 'tabla' | 'jerarquia' | 'ajustes'
-  const primeraVista = useRef(true);
-  useEffect(() => {
-    if (primeraVista.current) { primeraVista.current = false; return; }
-    return vigilarArmado(document.querySelector('.app-main'), 1200);
-  }, [vista]);
   const [atencion, setAtencion] = useState(''); // '' | 'sin' | 'falta' | 'revisar'
   const [masFiltros, setMasFiltros] = useState(false);
   const [revAbierta, setRevAbierta] = useState(revisorPedido || null);
@@ -171,7 +165,7 @@ export default function Correos({ showToast }) {
       {!error.includes('acceso') && !error.includes('gerente') && <button className="btn btn-primary btn-sm" onClick={cargar}>Reintentar</button>}
     </div>
   );
-  if (!datos) return <div className="correos"><div className="skeleton-bar" style={{ height: 320, borderRadius: 14 }} /></div>;
+  if (!datos) return <Pagina><div className="skeleton-bar" style={{ height: 320, borderRadius: 'var(--r-lg)' }} /></Pagina>;
 
   // Modo (lo decide el servidor): gerente = todo; gestor = todos los edificios
   // sin dominios, cuentas admin, reglas, importar, unir ni borrar; it = IT de
@@ -238,11 +232,6 @@ export default function Correos({ showToast }) {
     { key: 'estructuraAdmin', n: revision.estructuraAdmin.length, label: 'Estructura de admins', detalle: 'Falta o sobra una cuenta admin', tono: 'ambar', revisor: true }] : []),
     { key: 'sin', n: nEstado('sin') + agentesSinCorreo.length, label: 'Sin correo', detalle: agentesSinCorreo.length ? `${agentesSinCorreo.length} vienen de Agentes` : 'Personas sin ningún pedido', tono: 'neutro' },
   ];
-  // Cambiar de vista desarma los bloques de la actual y arma la nueva
-  const cambiarVista = (v) => {
-    if (v === vista) return;
-    desarmar(PIEZAS_VISTA).then(cancelar => { setVista(v); requestAnimationFrame(cancelar); });
-  };
   const conFiltros = vista !== 'revisor' && vista !== 'ajustes';
   const abrirRevisor = (key) => { setAtencion(''); setVista('revisor'); setRevAbierta(key); };
   const marcarDistintas = (clave) => {
@@ -270,36 +259,37 @@ export default function Correos({ showToast }) {
   };
 
   return (
-    <div className="correos">
-      <header className="correos-top">
-        <div>
-          <h2>Correos</h2>
-          <p>Edificio → piso → persona. {limitado
-            ? <span className="correos-exclusivo"><Building2 size={12} /> Solo {limitado.edificio}</span>
-            : esGerente
-              ? <span className="correos-exclusivo"><ShieldCheck size={12} /> Gerente de correos</span>
-              : <span className="correos-exclusivo"><UserCog size={12} /> Gestor de correos · todos los edificios</span>}</p>
-        </div>
-        <div className="correos-acciones">
+    <Pagina>
+      <Migas items={[{ label: 'Correos', icono: <Mail size={13} /> }]} />
+      <CabeceraFicha
+        icono={Mail}
+        titulo="Correos"
+        chips={limitado
+          ? <span className="correos-exclusivo"><Building2 size={12} /> Solo {limitado.edificio}</span>
+          : esGerente
+            ? <span className="correos-exclusivo"><ShieldCheck size={12} /> Gerente de correos</span>
+            : <span className="correos-exclusivo"><UserCog size={12} /> Gestor de correos · todos los edificios</span>}
+        subtitulo="Edificio → piso → persona."
+        acciones={<>
           <label className="correos-buscar correos-buscar-top">
             <Search size={15} />
             <input className="form-input" type="search" placeholder="Buscar persona o correo" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} aria-label="Buscar" />
           </label>
           <button className="btn btn-primary btn-sm" onClick={() => setPanel('persona')}><Plus size={14} /> Nuevo pedido</button>
-        </div>
-      </header>
+        </>}
+      />
 
       <div className="correos-barra">
         <div className="correos-vistas" role="tablist" aria-label="Vista">
-          <button role="tab" aria-selected={vista === 'mapa'} className={vista === 'mapa' ? 'activo' : ''} onClick={() => cambiarVista('mapa')}><Building2 size={14} /> Mapa 3D</button>
-          <button role="tab" aria-selected={vista === 'revisor'} className={vista === 'revisor' ? 'activo' : ''} onClick={() => cambiarVista('revisor')}><ListChecks size={14} /> Revisor{totalRevision > 0 && <span className="correos-tab-n">{totalRevision}</span>}</button>
-          <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => cambiarVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
-          <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => cambiarVista('tabla')}><Table2 size={14} /> Tabla</button>
-          <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => cambiarVista('jerarquia')}><Network size={14} /> Jerarquía</button>
-          {!limitado && <button role="tab" aria-selected={vista === 'ajustes'} className={vista === 'ajustes' ? 'activo' : ''} onClick={() => cambiarVista('ajustes')}><FolderCog size={14} /> Ajustes</button>}
+          <button role="tab" aria-selected={vista === 'mapa'} className={vista === 'mapa' ? 'activo' : ''} onClick={() => setVista('mapa')}><Building2 size={14} /> Mapa 3D</button>
+          <button role="tab" aria-selected={vista === 'revisor'} className={vista === 'revisor' ? 'activo' : ''} onClick={() => setVista('revisor')}><ListChecks size={14} /> Revisor{totalRevision > 0 && <span className="correos-tab-n">{totalRevision}</span>}</button>
+          <button role="tab" aria-selected={vista === 'clasificacion'} className={vista === 'clasificacion' ? 'activo' : ''} onClick={() => setVista('clasificacion')}><LayoutGrid size={14} /> Clasificación</button>
+          <button role="tab" aria-selected={vista === 'tabla'} className={vista === 'tabla' ? 'activo' : ''} onClick={() => setVista('tabla')}><Table2 size={14} /> Tabla</button>
+          <button role="tab" aria-selected={vista === 'jerarquia'} className={vista === 'jerarquia' ? 'activo' : ''} onClick={() => setVista('jerarquia')}><Network size={14} /> Jerarquía</button>
+          {!limitado && <button role="tab" aria-selected={vista === 'ajustes'} className={vista === 'ajustes' ? 'activo' : ''} onClick={() => setVista('ajustes')}><FolderCog size={14} /> Ajustes</button>}
         </div>
         {vista === 'mapa' && !atencion && totalRevision > 0 && (
-          <button className="correos-pendientes" onClick={() => cambiarVista('revisor')}>
+          <button className="correos-pendientes" onClick={() => setVista('revisor')}>
             <AlertTriangle size={13} /> {totalRevision} por revisar <ChevronRight size={13} />
           </button>
         )}
@@ -416,17 +406,11 @@ export default function Correos({ showToast }) {
           {filtrosActivos > 0 && (
             <button className="btn btn-ghost btn-sm" onClick={() => setF({ q: f.q, pais: '', oficina: '', piso: '', area: '', jerarquia: '', proveedor: '', estado: '', pendientes: false, fueraDeRegla: false })}>Limpiar filtros</button>
           )}
-      <section className="correos-stats correos-stats-mini">
-        {stats.map(s => (
-          <button key={s.label} type="button" disabled={!s.accion}
-            className={`correos-stat card ${s.alerta && s.n > 0 ? 'correos-stat-alerta' : ''}`}
-            onClick={s.accion} title={s.accion ? 'Filtrar' : undefined}>
-            <s.Icon size={16} />
-            <b>{s.n}</b>
-            <span>{s.label}</span>
-          </button>
-        ))}
-      </section>
+      <TarjetasResumen items={stats.map(s => ({
+        key: s.label, icono: s.Icon, etiqueta: s.label, valor: s.n,
+        tono: s.alerta && s.n > 0 ? 'ambar' : 'neutro',
+        onClick: s.accion, title: s.accion ? 'Filtrar' : undefined,
+      }))} />
 
         </div>
       )}
@@ -462,7 +446,7 @@ export default function Correos({ showToast }) {
       {panel === 'persona' && <PanelPedido datos={datos} ctx={ctx} onClose={() => setPanel(null)} />}
       {panel === 'importar' && esGerente && <PanelImportar onClose={() => setPanel(null)} onHecho={cargar} toast={toast} />}
       {panel?.historial !== undefined && <PanelHistorial persona={panel.historial} onClose={() => setPanel(null)} />}
-    </div>
+    </Pagina>
   );
 }
 
@@ -841,7 +825,6 @@ function EnInventario({ p, ctx }) {
 // ── Revisor: incongruencias con su arreglo a un clic ─────────────────────
 // Reglas fijas (sin IA). Nada se cambia sin que se apriete el botón, y todo
 // queda en el historial.
-const PIEZAS_VISTA = '.correos-atencion, .correos-filtros, .cm-edificio, .cm-area, .cm-ficha, .rv-sec, .correos-ajuste, .correos-tabla-wrap, .table-wrapper, .correos-barra ~ .card';
 const DOMINIOS_PERSONALES = ['gmail.com', 'yopmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'live.com'];
 const DISTINTAS_KEY = 'correos-distintas';
 const leerDistintas = () => { try { return new Set(JSON.parse(localStorage.getItem(DISTINTAS_KEY) || '[]')); } catch { return new Set(); } };

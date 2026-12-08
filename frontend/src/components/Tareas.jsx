@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { getTareas, createTarea, updateTarea, deleteTarea, getUsuariosAsign, getEdificioActivo } from '../api';
-import { PlusCircle, Pencil, Trash2, CheckCircle2, Clock, XCircle, PlayCircle, AlertTriangle } from 'lucide-react';
+import { PlusCircle, Pencil, Trash2, CheckCircle2, Clock, XCircle, PlayCircle, AlertTriangle, ListTodo, CheckSquare, User } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import CampoCatalogo from './CampoCatalogo';
 import { edificioEnFoco } from '../catalogos';
+import { Pagina, Migas, CabeceraFicha, Seccion } from './ui';
 import './Tareas.css';
 
 const ESTADOS = ['Pendiente', 'En curso', 'Finalizado', 'Cancelado'];
@@ -70,23 +71,31 @@ export default function Tareas({ rol, miId, refresh }) {
     ),
   }));
 
+  const visibles = tareasAgrupadas.reduce((n, g) => n + g.items.length, 0);
+
   return (
-    <div className="tareas-page">
-      <div className="tareas-header">
-        <div>
-          <h2 className="tareas-title">Tareas IT</h2>
-          <p className="tareas-sub">Seguimiento de trabajos y proyectos del equipo</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+    <Pagina>
+      <Migas items={[
+        { label: 'Pendientes', to: '/pendientes', icono: <ListTodo size={13} /> },
+        { label: 'Tareas' },
+      ]} />
+
+      <CabeceraFicha
+        icono={CheckSquare}
+        titulo="Tareas IT"
+        subtitulo="Seguimiento de trabajos y proyectos del equipo"
+        acciones={<>
           <button
             className={`btn btn-sm ${soloMias ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setSoloMias(m => !m)}
+            aria-pressed={soloMias}
           >
             Mis tareas
           </button>
           <input
             className="form-input search-input"
             placeholder="Buscar tarea..."
+            aria-label="Buscar tarea"
             value={filtro}
             onChange={e => setFiltro(e.target.value)}
             style={{ width: 200 }}
@@ -96,84 +105,87 @@ export default function Tareas({ rol, miId, refresh }) {
               <PlusCircle size={14} /> Nueva tarea
             </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
-      {loading ? (
-        <div className="kanban">
-          {ESTADOS.map(est => {
-            const { cls, Icon } = ESTADO_META[est];
-            return (
-              <div key={est} className="kanban-col">
-                <div className={`kanban-col-header ${cls}`}>
-                  <Icon size={14} />
-                  <span>{est}</span>
+      <Seccion icono={ListTodo} titulo="Tablero" contador={loading ? null : visibles}
+        ayuda="Cada columna es un estado. Las tareas con la fecha límite vencida se marcan en rojo.">
+        {loading ? (
+          <div className="kanban">
+            {ESTADOS.map(est => {
+              const { cls, Icon } = ESTADO_META[est];
+              return (
+                <div key={est} className="kanban-col">
+                  <div className={`kanban-col-header ${cls}`}>
+                    <Icon size={14} />
+                    <span>{est}</span>
+                  </div>
+                  <div className="kanban-cards">
+                    {[1, 2].map(i => (
+                      <div key={i} className="tarea-card card" style={{ gap: 8 }}>
+                        <div className="skeleton-bar" style={{ width: '80%' }} />
+                        <div className="skeleton-bar" style={{ width: '50%', height: 10 }} />
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="kanban-cards">
-                  {[1, 2].map(i => (
-                    <div key={i} className="tarea-card card" style={{ gap: 8 }}>
-                      <div className="skeleton-bar" style={{ width: '80%' }} />
-                      <div className="skeleton-bar" style={{ width: '50%', height: 10 }} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="kanban">
-          {tareasAgrupadas.map(({ estado, items }) => {
-            const { cls, Icon } = ESTADO_META[estado];
-            return (
-              <div key={estado} className="kanban-col">
-                <div className={`kanban-col-header ${cls}`}>
-                  <Icon size={14} />
-                  <span>{estado}</span>
-                  <span className="kanban-count">{items.length}</span>
-                </div>
-                <div className="kanban-cards">
-                  {items.length === 0 && <p className="kanban-empty">Sin tareas</p>}
-                  {items.map(t => (
-                    <div key={t.id} className={`tarea-card card ${estaAtrasada(t) ? 'tarea-card-atrasada' : ''}`}>
-                      <div className="tarea-card-top">
-                        <p className="tarea-titulo">{t.titulo}</p>
-                        {puedeEditar && (
-                          <div className="tarea-actions">
-                            <button className="btn btn-ghost btn-sm" title="Editar"
-                              onClick={() => setModal({ mode: 'edit', data: { ...t, fecha_limite: t.fecha_limite ? String(t.fecha_limite).slice(0, 10) : '' } })}>
-                              <Pencil size={13} />
-                            </button>
-                            {esAdmin && (
-                              <button className="btn btn-ghost btn-sm danger-btn" title="Eliminar"
-                                disabled={deleting === t.id}
-                                onClick={() => handleDelete(t)}>
-                                <Trash2 size={13} />
+              );
+            })}
+          </div>
+        ) : (
+          <div className="kanban">
+            {tareasAgrupadas.map(({ estado, items }) => {
+              const { cls, Icon } = ESTADO_META[estado];
+              return (
+                <div key={estado} className="kanban-col">
+                  <div className={`kanban-col-header ${cls}`}>
+                    <Icon size={14} />
+                    <span>{estado}</span>
+                    <span className="kanban-count">{items.length}</span>
+                  </div>
+                  <div className="kanban-cards">
+                    {items.length === 0 && <p className="kanban-empty">Sin tareas</p>}
+                    {items.map(t => (
+                      <div key={t.id} className={`tarea-card card ${estaAtrasada(t) ? 'tarea-card-atrasada' : ''}`}>
+                        <div className="tarea-card-top">
+                          <p className="tarea-titulo">{t.titulo}</p>
+                          {puedeEditar && (
+                            <div className="tarea-actions">
+                              <button className="btn btn-ghost btn-sm" title="Editar" aria-label="Editar"
+                                onClick={() => setModal({ mode: 'edit', data: { ...t, fecha_limite: t.fecha_limite ? String(t.fecha_limite).slice(0, 10) : '' } })}>
+                                <Pencil size={13} />
                               </button>
-                            )}
-                          </div>
-                        )}
+                              {esAdmin && (
+                                <button className="btn btn-ghost btn-sm danger-btn" title="Eliminar" aria-label="Eliminar"
+                                  disabled={deleting === t.id}
+                                  onClick={() => handleDelete(t)}>
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {t.descripcion && <p className="tarea-desc">{t.descripcion}</p>}
+                        <div className="tarea-meta">
+                          {t.piso && <span className="tarea-tag">{t.piso}</span>}
+                          {t.asignado_nombre && <span className="tarea-tag tarea-tag-blue"><User size={11} /> {t.asignado_nombre}</span>}
+                          {t.fecha_limite && (
+                            <span className={`tarea-tag ${estaAtrasada(t) ? 'tarea-tag-atrasada' : 'tarea-tag-fecha'}`}>
+                              {estaAtrasada(t) && <AlertTriangle size={11} />}
+                              {fmtDate(t.fecha_limite)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="tarea-fecha">Creado por {t.creado_nombre} · {fmtDate(t.created_at)}</p>
                       </div>
-                      {t.descripcion && <p className="tarea-desc">{t.descripcion}</p>}
-                      <div className="tarea-meta">
-                        {t.piso && <span className="tarea-tag">{t.piso}</span>}
-                        {t.asignado_nombre && <span className="tarea-tag tarea-tag-blue">👤 {t.asignado_nombre}</span>}
-                        {t.fecha_limite && (
-                          <span className={`tarea-tag ${estaAtrasada(t) ? 'tarea-tag-atrasada' : 'tarea-tag-fecha'}`}>
-                            {estaAtrasada(t) && <AlertTriangle size={11} />}
-                            {fmtDate(t.fecha_limite)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="tarea-fecha">Creado por {t.creado_nombre} · {fmtDate(t.created_at)}</p>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
+      </Seccion>
 
       {modal && (
         <TareaModal
@@ -184,7 +196,7 @@ export default function Tareas({ rol, miId, refresh }) {
           onSaved={() => { setModal(null); cargar(); }}
         />
       )}
-    </div>
+    </Pagina>
   );
 }
 

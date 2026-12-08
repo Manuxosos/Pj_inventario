@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Send, Plus, Pencil, Trash2, Radar, RefreshCw, Bot, Clock, FlaskConical } from 'lucide-react';
+import { Send, Plus, Pencil, Trash2, Radar, RefreshCw, Bot, Clock, FlaskConical, Settings, Users, MessageSquare } from 'lucide-react';
 import {
   getTelegramEstado, setTelegramConfig, getTelegramDestinos, crearTelegramDestino, editarTelegramDestino,
   borrarTelegramDestino, probarTelegramDestino, detectarTelegramChats, enviarTelegramResumen,
   getTelegramMensajes, getEdificios,
 } from '../api';
 import ConfirmModal from './ConfirmModal';
+import { Pagina, Migas, CabeceraFicha, Seccion } from './ui';
 import './Telegram.css';
 
 // Integraciones → Telegram (solo admin). El token del bot vive en el .env del
@@ -81,47 +82,58 @@ export default function Telegram({ showToast }) {
     catch (err) { avisar(errorDe(err, 'No se pudo eliminar'), 'error'); }
   };
 
-  if (!estado) return <div className="tab-suspense-fallback">Cargando…</div>;
+  const migas = (
+    <Migas items={[
+      { label: 'Administración', to: '/gobernanza', icono: <Settings size={13} /> },
+      { label: 'Configuración', to: '/sistema' },
+      { label: 'Telegram' },
+    ]} />
+  );
+
+  if (!estado) return <Pagina>{migas}<div className="tab-suspense-fallback">Cargando…</div></Pagina>;
   const simulado = estado.modo === 'simulado';
 
   return (
-    <div className="tg-page">
-      <div className="tg-header">
-        <div>
-          <h2 className="tg-title"><Send size={20} /> Integraciones · Telegram</h2>
-          <p className="tg-sub">El bot envía los pedidos de credenciales y de equipos, las bajas, los tickets y los avisos a IT.</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setModal({})}><Plus size={14} /> Nuevo destino</button>
-      </div>
+    <Pagina>
+      {migas}
+      <CabeceraFicha
+        icono={Send}
+        titulo="Telegram"
+        subtitulo="El bot envía los pedidos de credenciales y de equipos, las bajas, los tickets y los avisos a IT."
+        acciones={<button className="btn btn-primary" onClick={() => setModal({})}><Plus size={14} /> Nuevo destino</button>}
+      />
 
       <div className="tg-estado">
-        <div className="card tg-card">
-          <div className="tg-card-titulo"><Bot size={16} /> Estado del bot</div>
+        <Seccion icono={Bot} titulo="Estado del bot">
           {simulado ? (
             <>
-              <span className="badge badge-yellow">Modo simulado</span>
+              <div><span className="badge badge-yellow">Modo simulado</span></div>
               <p className="tg-texto">Falta <code>TELEGRAM_BOT_TOKEN</code> en el .env del servidor. Los avisos se registran abajo pero no se envían.</p>
             </>
           ) : estado.bot ? (
             <>
-              <span className="badge badge-green">Conectado</span>
+              <div><span className="badge badge-green">Conectado</span></div>
               <p className="tg-texto">Bot <b>@{estado.bot.usuario}</b> ({estado.bot.nombre}).</p>
             </>
           ) : (
             <>
-              <span className="badge badge-red">Con token, sin conexión</span>
+              <div><span className="badge badge-red">Con token, sin conexión</span></div>
               <p className="tg-texto">{estado.error || 'Telegram no respondió.'}</p>
             </>
           )}
-        </div>
+        </Seccion>
 
-        <div className="card tg-card">
-          <div className="tg-card-titulo"><Clock size={16} /> Resumen diario de alertas</div>
+        <Seccion icono={Clock} titulo="Resumen diario de alertas"
+          acciones={(
+            <button className="btn btn-secondary btn-sm" onClick={resumenAhora} disabled={ocupado === 'resumen'}>
+              <Send size={13} /> Enviar ahora
+            </button>
+          )}>
           <label className="tg-check">
             <input type="checkbox" checked={estado.config.resumen_activo}
               onChange={e => guardarConfig({ resumen_activo: e.target.checked })} />
             Enviar cada día a las
-            <select className="form-input tg-hora" value={estado.config.resumen_hora}
+            <select className="form-input tg-hora" value={estado.config.resumen_hora} aria-label="Hora del resumen"
               onChange={e => guardarConfig({ resumen_hora: e.target.value })}>
               {HORAS.map(h => <option key={h} value={h}>{h}</option>)}
             </select>
@@ -130,80 +142,83 @@ export default function Telegram({ showToast }) {
             Al IT de cada edificio (lo suyo) y a los destinos sin edificio (el global). Hora de {estado.zona}.
             Último: {estado.config.ultimo_resumen || 'nunca'}.
           </p>
-          <button className="btn btn-secondary btn-sm" onClick={resumenAhora} disabled={ocupado === 'resumen'}>
-            <Send size={13} /> Enviar ahora
-          </button>
+        </Seccion>
+      </div>
+
+      <Seccion icono={Users} titulo="Destinos" contador={destinos.length}
+        ayuda="Grupos, canales o chats que reciben avisos. El botón de prueba de cada fila envía un mensaje para comprobar que llega.">
+        <div className="table-wrapper">
+          <table className="equip-table">
+            <thead>
+              <tr><th>Destino</th><th>Tipo</th><th>Edificio</th><th>Avisos</th><th>Estado</th><th></th></tr>
+            </thead>
+            <tbody>
+              {destinos.length === 0 && (
+                <tr><td colSpan={6} className="text-muted tg-vacio">Todavía no hay destinos. Agrega el bot a un grupo y usa “Nuevo destino”.</td></tr>
+              )}
+              {destinos.map(d => (
+                <tr key={d.id} className="equip-row">
+                  <td>
+                    <div className="tg-nombre">{d.nombre}</div>
+                    <div className="mono text-muted tg-chat">{d.chat_id}{d.hilo_id ? ` · tema ${d.hilo_id}` : ''}</div>
+                    {d.nota && <div className="text-muted tg-nota">{d.nota}</div>}
+                  </td>
+                  <td>{estado.tipos[d.tipo] || d.tipo}</td>
+                  <td className="text-muted">{d.edificio || 'Todos'}</td>
+                  <td><div className="tg-chips">{d.eventos.map(ev => <span key={ev} className="badge badge-blue">{nombreEvento(ev)}</span>)}</div></td>
+                  <td><span className={`badge ${d.activo ? 'badge-green' : 'badge-gray'}`}>{d.activo ? 'Activo' : 'Pausado'}</span></td>
+                  <td className="actions-cell">
+                    <button className="btn btn-ghost btn-sm" title="Enviar prueba" aria-label={`Enviar prueba a ${d.nombre}`} onClick={() => probar(d)} disabled={ocupado === `prueba-${d.id}`}>
+                      <FlaskConical size={14} />
+                    </button>
+                    <button className="btn btn-ghost btn-sm" title="Editar" aria-label={`Editar ${d.nombre}`} onClick={() => setModal(d)}><Pencil size={14} /></button>
+                    <button className="btn btn-ghost btn-sm danger-btn" title="Eliminar" aria-label={`Eliminar ${d.nombre}`} onClick={() => setBorrar(d)}><Trash2 size={14} /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </div>
+      </Seccion>
 
-      <div className="table-wrapper card">
-        <table className="equip-table">
-          <thead>
-            <tr><th>Destino</th><th>Tipo</th><th>Edificio</th><th>Avisos</th><th>Estado</th><th></th></tr>
-          </thead>
-          <tbody>
-            {destinos.length === 0 && (
-              <tr><td colSpan={6} className="text-muted tg-vacio">Todavía no hay destinos. Agrega el bot a un grupo y usa “Nuevo destino”.</td></tr>
-            )}
-            {destinos.map(d => (
-              <tr key={d.id} className="equip-row">
-                <td>
-                  <div className="tg-nombre">{d.nombre}</div>
-                  <div className="mono text-muted tg-chat">{d.chat_id}{d.hilo_id ? ` · tema ${d.hilo_id}` : ''}</div>
-                  {d.nota && <div className="text-muted tg-nota">{d.nota}</div>}
-                </td>
-                <td>{estado.tipos[d.tipo] || d.tipo}</td>
-                <td className="text-muted">{d.edificio || 'Todos'}</td>
-                <td><div className="tg-chips">{d.eventos.map(ev => <span key={ev} className="badge badge-blue">{nombreEvento(ev)}</span>)}</div></td>
-                <td><span className={`badge ${d.activo ? 'badge-green' : 'badge-gray'}`}>{d.activo ? 'Activo' : 'Pausado'}</span></td>
-                <td className="actions-cell">
-                  <button className="btn btn-ghost btn-sm" title="Enviar prueba" onClick={() => probar(d)} disabled={ocupado === `prueba-${d.id}`}>
-                    <FlaskConical size={14} />
-                  </button>
-                  <button className="btn btn-ghost btn-sm" title="Editar" onClick={() => setModal(d)}><Pencil size={14} /></button>
-                  <button className="btn btn-ghost btn-sm danger-btn" title="Eliminar" onClick={() => setBorrar(d)}><Trash2 size={14} /></button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="tg-registro-cabeza">
-        <h3>Registro de mensajes</h3>
-        <select className="form-input" value={filtro.estado} onChange={e => setFiltro(f => ({ ...f, estado: e.target.value }))}>
-          <option value="">Todos los estados</option>
-          <option value="enviado">Enviados</option>
-          <option value="simulado">Simulados</option>
-          <option value="error">Con error</option>
-        </select>
-        <select className="form-input" value={filtro.evento} onChange={e => setFiltro(f => ({ ...f, evento: e.target.value }))}>
-          <option value="">Todos los avisos</option>
-          {Object.entries(estado.eventos).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          <option value="prueba">Prueba</option>
-        </select>
-        <button className="btn btn-ghost btn-sm" onClick={cargarMensajes} title="Actualizar"><RefreshCw size={14} /></button>
-      </div>
-      <div className="table-wrapper card">
-        <table className="equip-table">
-          <thead><tr><th>Fecha</th><th>Destino</th><th>Aviso</th><th>Estado</th><th>Mensaje</th></tr></thead>
-          <tbody>
-            {mensajes.length === 0 && <tr><td colSpan={5} className="text-muted tg-vacio">Sin mensajes todavía.</td></tr>}
-            {mensajes.map(m => (
-              <tr key={m.id} className="equip-row">
-                <td className="text-muted tg-fecha">{fecha(m.creado_en)}</td>
-                <td>{m.destino_nombre || '—'}</td>
-                <td>{nombreEvento(m.evento)}{m.responde_a ? <span className="text-muted"> · respuesta</span> : null}</td>
-                <td>
-                  <span className={`badge ${ESTADO_BADGE[m.estado]}`}>{m.estado}</span>
-                  {m.error && <div className="tg-error">{m.error}</div>}
-                </td>
-                <td className="tg-mensaje" title={sinHtml(m.texto)}>{sinHtml(m.texto)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Seccion icono={MessageSquare} titulo="Registro de mensajes" contador={mensajes.length}
+        acciones={(
+          <>
+            <select className="form-input tg-filtro" value={filtro.estado} aria-label="Filtrar por estado" onChange={e => setFiltro(f => ({ ...f, estado: e.target.value }))}>
+              <option value="">Todos los estados</option>
+              <option value="enviado">Enviados</option>
+              <option value="simulado">Simulados</option>
+              <option value="error">Con error</option>
+            </select>
+            <select className="form-input tg-filtro" value={filtro.evento} aria-label="Filtrar por aviso" onChange={e => setFiltro(f => ({ ...f, evento: e.target.value }))}>
+              <option value="">Todos los avisos</option>
+              {Object.entries(estado.eventos).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              <option value="prueba">Prueba</option>
+            </select>
+            <button className="btn btn-ghost btn-sm" onClick={cargarMensajes} title="Actualizar" aria-label="Actualizar registro"><RefreshCw size={14} /></button>
+          </>
+        )}>
+        <div className="table-wrapper">
+          <table className="equip-table">
+            <thead><tr><th>Fecha</th><th>Destino</th><th>Aviso</th><th>Estado</th><th>Mensaje</th></tr></thead>
+            <tbody>
+              {mensajes.length === 0 && <tr><td colSpan={5} className="text-muted tg-vacio">Sin mensajes todavía.</td></tr>}
+              {mensajes.map(m => (
+                <tr key={m.id} className="equip-row">
+                  <td className="text-muted tg-fecha">{fecha(m.creado_en)}</td>
+                  <td>{m.destino_nombre || '—'}</td>
+                  <td>{nombreEvento(m.evento)}{m.responde_a ? <span className="text-muted"> · respuesta</span> : null}</td>
+                  <td>
+                    <span className={`badge ${ESTADO_BADGE[m.estado]}`}>{m.estado}</span>
+                    {m.error && <div className="tg-error">{m.error}</div>}
+                  </td>
+                  <td className="tg-mensaje" title={sinHtml(m.texto)}>{sinHtml(m.texto)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Seccion>
 
       {modal && (
         <DestinoModal destino={modal} estado={estado} edificios={edificios}
@@ -215,7 +230,7 @@ export default function Telegram({ showToast }) {
           message={`¿Eliminar "${borrar.nombre}"? Dejará de recibir avisos; su registro de mensajes se conserva.`}
           onConfirm={confirmarBorrar} onCancel={() => setBorrar(null)} />
       )}
-    </div>
+    </Pagina>
   );
 }
 

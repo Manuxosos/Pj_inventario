@@ -67,6 +67,7 @@ button.ui-tarjeta:hover { border-color: var(--t); }
   color: var(--text); background: color-mix(in srgb, var(--t) 7%, transparent); border: 1px solid color-mix(in srgb, var(--t) 35%, transparent); }
 .ui-pendiente > svg { color: var(--t); flex-shrink: 0; }
 .ui-pendiente span { flex: 1; }
+.ui-pendiente-detalle { display: block; font-size: var(--fs-xs); color: var(--text-muted); margin-top: 2px; }
 .ui-pendiente em { font-style: normal; font-size: var(--fs-sm); color: var(--t); display: inline-flex; align-items: center; gap: 2px; }
 .ui-pendiente:hover, .ui-pendiente.activo { border-color: var(--t); background: color-mix(in srgb, var(--t) 13%, transparent); }
 .ui-pendientes-ok { display: flex; align-items: center; gap: 8px; color: var(--neon-green); font-size: var(--fs-sm); padding: 8px 2px; }

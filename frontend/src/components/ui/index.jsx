@@ -98,7 +98,7 @@ export function Seccion({ id, icono: Icono, titulo, contador, acciones, ayuda, c
   );
 }
 
-// "Qué falta aquí": [{ key, tono, titulo, accion }] → onElegir(item)
+// "Qué falta aquí": [{ key, tono, titulo, detalle, accion }] → onElegir(item)
 export function ListaPendientes({ items, activo, onElegir, vacio = 'Todo en orden aquí.' }) {
   if (!items?.length) return <div className="ui-pendientes-ok"><CheckCircle2 size={16} /> {vacio}</div>;
   return (
@@ -107,7 +107,7 @@ export function ListaPendientes({ items, activo, onElegir, vacio = 'Todo en orde
         <button key={it.key} type="button" role="listitem" className={`ui-pendiente ui-tono-${it.tono} ${activo === it.key ? 'activo' : ''}`}
           onClick={() => onElegir?.(it)} aria-pressed={activo === it.key}>
           <AlertTriangle size={15} />
-          <span>{it.titulo}</span>
+          <span>{it.titulo}{it.detalle && <small className="ui-pendiente-detalle">{it.detalle}</small>}</span>
           {it.accion && <em>{it.accion} <ChevronRight size={13} /></em>}
         </button>
       ))}

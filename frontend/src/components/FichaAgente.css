@@ -108,8 +108,8 @@
 .fa-dialogo .form-group { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 
 /* Lista de fichas (Agentes) */
-.fa-ingreso-lista .fa-buscar { display: flex; align-items: center; gap: 6px; color: var(--text-muted); min-width: 260px; flex: 0 1 340px; }
-.fa-ingreso-lista .fa-buscar .form-input { flex: 1; }
+.ing-buscar { display: flex; align-items: center; gap: 6px; color: var(--text-muted); min-width: 260px; }
+.ing-buscar .form-input { flex: 1; min-width: 220px; }
 .fa-fila { cursor: pointer; }
 .fa-fila:hover, .fa-fila:focus { background: var(--table-hover); outline: none; }
 .fa-tabla td { vertical-align: middle; }

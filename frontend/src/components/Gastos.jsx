@@ -5,12 +5,14 @@ import {
 } from '../api';
 import {
   PlusCircle, Pencil, Trash2, Copy, Download, Wallet, History, AlertTriangle,
+  Settings, Building2, BarChart3, Receipt,
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from 'recharts';
 import ConfirmModal from './ConfirmModal';
 import CampoCatalogo from './CampoCatalogo';
+import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes } from './ui';
 import './Gastos.css';
 
 const PERIODICIDADES = [
@@ -37,6 +39,9 @@ const CATEGORIAS = [
   { value: 'otro',          label: 'Otro' },
 ];
 const CATEGORIA_LABEL = Object.fromEntries(CATEGORIAS.map(c => [c.value, c.label]));
+
+// Texto de los ejes: el mismo gris de --text-muted (igual que Reportes)
+const TEXTO_EJE = '#93b6cc';
 
 const MES_CORTO = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 function fmtMesCorto(mesIso) {
@@ -166,17 +171,28 @@ export default function Gastos({ rol, esGlobal, edificioSel, edificios, refresh,
       }, {})).sort((a, b) => a[0].localeCompare(b[0], 'es'))
     : [];
 
+  const migas = (
+    <Migas items={[
+      { label: rol === 'admin' ? 'Administración' : 'Gastos y reportes', icono: <Settings size={13} />, to: rol === 'admin' ? '/gobernanza' : '/gastos' },
+      { label: 'Gastos' },
+    ]} />
+  );
+
+  const eje = { fontSize: 12, fill: TEXTO_EJE };
+
   return (
-    <div className="gastos-page">
-      <div className="gastos-header">
-        <div>
-          <h2 className="gastos-title">Gastos</h2>
-          <p className="gastos-sub">Compras y suscripciones mensuales de IT</p>
-        </div>
-        <div className="gastos-header-acciones">
+    <Pagina>
+      {migas}
+
+      <CabeceraFicha
+        icono={Wallet}
+        titulo="Gastos"
+        subtitulo="Compras y suscripciones mensuales de IT"
+        acciones={<>
           <input
             type="month"
             className="form-input"
+            aria-label="Mes"
             value={mes}
             onChange={e => setMes(e.target.value)}
             onClick={e => { try { e.target.showPicker?.(); } catch { /* no soportado en este navegador */ } }}
@@ -187,6 +203,7 @@ export default function Gastos({ rol, esGlobal, edificioSel, edificios, refresh,
             className={`btn btn-secondary gastos-historial-btn${verTodos ? ' active' : ''}`}
             onClick={() => setVerTodos(v => !v)}
             title="Ver gastos de todos los meses"
+            aria-pressed={verTodos}
           >
             <History size={14} /> {verTodos ? 'Viendo todo el historial' : 'Ver todo el historial'}
           </button>
@@ -200,53 +217,38 @@ export default function Gastos({ rol, esGlobal, edificioSel, edificios, refresh,
               <PlusCircle size={14} /> Nuevo gasto
             </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {pendientes.length > 0 && (
-        <div className="gastos-pendientes-banner">
-          <div className="gastos-pendientes-titulo">
-            <AlertTriangle size={16} />
-            Gastos recurrentes sin cargar este mes ({pendientes.length})
-          </div>
-          <ul className="gastos-pendientes-lista">
-            {pendientes.map(p => (
-              <li key={`${p.edificio_id}-${p.concepto}`}>
-                <span>
-                  {mostrarColEdificio && <strong>{p.edificio_nombre}: </strong>}
-                  {p.concepto}
-                  {p.proveedor && <span className="text-muted"> · {p.proveedor}</span>}
-                </span>
-                <button className="btn btn-ghost btn-sm" onClick={() => handleCargarPendiente(p)}>
-                  Cargar ahora
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Seccion icono={AlertTriangle} titulo="Gastos recurrentes sin cargar este mes" contador={pendientes.length}
+          ayuda="Se pagan todos los meses y aún no se registran. Toca uno para cargarlo con sus datos ya completos.">
+          <ListaPendientes
+            items={pendientes.map(p => ({
+              key: `${p.edificio_id}-${p.concepto}`,
+              tono: 'ambar',
+              titulo: mostrarColEdificio ? `${p.edificio_nombre}: ${p.concepto}` : p.concepto,
+              detalle: p.proveedor || null,
+              accion: 'Cargar ahora',
+              pendiente: p,
+            }))}
+            onElegir={it => handleCargarPendiente(it.pendiente)}
+          />
+        </Seccion>
       )}
 
-      <div className="gastos-totales">
-        <div className="stat-card card gastos-total-card">
-          <span className="stat-num gastos-total-num"><Wallet size={20} /> {fmtMonto(total)}</span>
-          <span className="stat-label">{verTodos ? 'Total general' : 'Total del mes'}</span>
-        </div>
-        {porEdificio.map(([nombre, monto]) => (
-          <div key={nombre} className="stat-card card">
-            <span className="stat-num">{fmtMonto(monto)}</span>
-            <span className="stat-label">{nombre}</span>
-          </div>
-        ))}
-      </div>
+      <TarjetasResumen items={[
+        { key: 'total', icono: Wallet, etiqueta: verTodos ? 'Total general' : 'Total del mes', valor: fmtMonto(total), tono: 'ok' },
+        ...porEdificio.map(([nombre, monto]) => ({ key: nombre, icono: Building2, etiqueta: nombre, valor: fmtMonto(monto), tono: 'neutro' })),
+      ]} />
 
       {chartData.length > 1 && (
-        <div className="card gastos-chart-card">
-          <p className="gastos-chart-titulo">Evolución mensual (últimos 12 meses) — click en una barra para ver ese mes</p>
+        <Seccion icono={BarChart3} titulo="Evolución mensual" ayuda="Últimos 12 meses. Toca una barra para ver los gastos de ese mes.">
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={chartData} margin={{ top: 4, right: 10, left: -20, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,229,255,0.06)" vertical={false} />
-              <XAxis dataKey="mes" tick={{ fontSize: 12, fill: '#3a6a88' }} axisLine={{ stroke: 'rgba(0,229,255,0.12)' }} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: '#3a6a88' }} axisLine={false} tickLine={false} />
+              <XAxis dataKey="mes" tick={eje} axisLine={{ stroke: 'rgba(0,229,255,0.12)' }} tickLine={false} />
+              <YAxis tick={eje} axisLine={false} tickLine={false} />
               <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(0,229,255,0.08)' }} />
               <Bar dataKey="total" name="Total" radius={[4, 4, 0, 0]} maxBarSize={40} cursor="pointer" onClick={handleClickMes}>
                 {chartData.map(d => (
@@ -255,72 +257,75 @@ export default function Gastos({ rol, esGlobal, edificioSel, edificios, refresh,
               </Bar>
             </BarChart>
           </ResponsiveContainer>
-        </div>
+        </Seccion>
       )}
 
-      {loading ? (
-        <div className="skeleton-bar" style={{ height: 200, borderRadius: 12 }} />
-      ) : gastos.length === 0 ? (
-        <div className="table-empty">
-          <Wallet size={28} />
-          <p>{verTodos ? 'No hay gastos registrados.' : 'No hay gastos registrados para este mes.'}</p>
-        </div>
-      ) : (
-        <div className="table-wrapper">
-          <table className="equip-table">
-            <thead>
-              <tr>
-                {mostrarColEdificio && <th>Edificio</th>}
-                <th>Fecha</th>
-                <th>Categoría</th>
-                <th>Concepto</th>
-                <th>Proveedor</th>
-                <th>Cant.</th>
-                <th>Monto</th>
-                <th>Periodicidad</th>
-                <th>Estado</th>
-                <th>Cargado por</th>
-                {puedeEditar && <th></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {gastos.map(g => {
-                const meta = ESTADO_META[g.estado];
-                return (
-                  <tr key={g.id} className="equip-row">
-                    {mostrarColEdificio && <td>{g.edificio_nombre}</td>}
-                    <td>{fmtFecha(g.fecha)}</td>
-                    <td className="text-muted small">{CATEGORIA_LABEL[g.categoria] || '—'}</td>
-                    <td className="model-cell">{g.concepto}</td>
-                    <td className="text-muted">{g.proveedor || '—'}</td>
-                    <td>{g.cantidad ?? '—'}</td>
-                    <td className="mono">{fmtMonto(g.monto)}</td>
-                    <td className="text-muted small">{PERIODICIDAD_LABEL[g.periodicidad]}</td>
-                    <td>{meta && <span className={`badge ${meta.badge}`}>{meta.label}</span>}</td>
-                    <td className="text-muted small">{g.usuario_nombre || '—'}</td>
-                    {puedeEditar && (
-                      <td className="actions-cell">
-                        <button className="btn btn-ghost btn-sm" title="Editar"
-                          onClick={() => setModal({ mode: 'edit', data: { ...g, fecha: String(g.fecha).slice(0, 10), cantidad: g.cantidad ?? '' } })}>
-                          <Pencil size={13} />
-                        </button>
-                        <button className="btn btn-ghost btn-sm" title="Duplicar" onClick={() => handleDuplicar(g)}>
-                          <Copy size={13} />
-                        </button>
-                        {rol === 'admin' && (
-                          <button className="btn btn-ghost btn-sm danger-btn" title="Eliminar" onClick={() => setConfirmDelete(g)}>
-                            <Trash2 size={13} />
+      <Seccion icono={Receipt} titulo={verTodos ? 'Todo el historial' : 'Gastos del mes'} contador={loading ? null : gastos.length}
+        ayuda={puedeEditar ? 'Usa duplicar para repetir un gasto con los mismos datos en otra fecha.' : null}>
+        {loading ? (
+          <div className="skeleton-bar" style={{ height: 200, borderRadius: 'var(--r-lg)' }} />
+        ) : gastos.length === 0 ? (
+          <div className="table-empty">
+            <Wallet size={28} />
+            <p>{verTodos ? 'No hay gastos registrados.' : 'No hay gastos registrados para este mes.'}</p>
+          </div>
+        ) : (
+          <div className="table-wrapper">
+            <table className="equip-table">
+              <thead>
+                <tr>
+                  {mostrarColEdificio && <th>Edificio</th>}
+                  <th>Fecha</th>
+                  <th>Categoría</th>
+                  <th>Concepto</th>
+                  <th>Proveedor</th>
+                  <th>Cant.</th>
+                  <th>Monto</th>
+                  <th>Periodicidad</th>
+                  <th>Estado</th>
+                  <th>Cargado por</th>
+                  {puedeEditar && <th></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {gastos.map(g => {
+                  const meta = ESTADO_META[g.estado];
+                  return (
+                    <tr key={g.id} className="equip-row">
+                      {mostrarColEdificio && <td>{g.edificio_nombre}</td>}
+                      <td>{fmtFecha(g.fecha)}</td>
+                      <td className="text-muted small">{CATEGORIA_LABEL[g.categoria] || '—'}</td>
+                      <td className="model-cell">{g.concepto}</td>
+                      <td className="text-muted">{g.proveedor || '—'}</td>
+                      <td>{g.cantidad ?? '—'}</td>
+                      <td className="mono">{fmtMonto(g.monto)}</td>
+                      <td className="text-muted small">{PERIODICIDAD_LABEL[g.periodicidad]}</td>
+                      <td>{meta && <span className={`badge ${meta.badge}`}>{meta.label}</span>}</td>
+                      <td className="text-muted small">{g.usuario_nombre || '—'}</td>
+                      {puedeEditar && (
+                        <td className="actions-cell">
+                          <button className="btn btn-ghost btn-sm" title="Editar" aria-label="Editar"
+                            onClick={() => setModal({ mode: 'edit', data: { ...g, fecha: String(g.fecha).slice(0, 10), cantidad: g.cantidad ?? '' } })}>
+                            <Pencil size={13} />
                           </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                          <button className="btn btn-ghost btn-sm" title="Duplicar" aria-label="Duplicar" onClick={() => handleDuplicar(g)}>
+                            <Copy size={13} />
+                          </button>
+                          {rol === 'admin' && (
+                            <button className="btn btn-ghost btn-sm danger-btn" title="Eliminar" aria-label="Eliminar" onClick={() => setConfirmDelete(g)}>
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Seccion>
 
       {modal && (
         <GastoModal
@@ -342,7 +347,7 @@ export default function Gastos({ rol, esGlobal, edificioSel, edificios, refresh,
           onCancel={() => setConfirmDelete(null)}
         />
       )}
-    </div>
+    </Pagina>
   );
 }
 

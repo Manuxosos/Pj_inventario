@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio, getPermisosUsuarios } from '../api';
-import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus, KeyRound, History } from 'lucide-react';
+import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus, KeyRound, History, Users, Settings } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { GrupoChip } from './Etiquetas';
+import { Pagina, Migas, CabeceraFicha, Seccion } from './ui';
 import './Usuarios.css';
 
 const ROL_LABEL = { admin: 'Admin', it: 'IT', observador: 'Observador', credenciales: 'Credenciales' };
@@ -34,7 +35,15 @@ export default function Usuarios({ miId, refresh }) {
 
   const cargarEdificios = () => getEdificios().then(setEdificios).catch(() => {});
 
-  useEffect(() => { cargar(); cargarEdificios(); }, [refresh]);
+  // Carga inicial y al recibir un refresh; los setState van en las promesas
+  // (no en el cuerpo del efecto) y se ignoran si la pantalla ya se desmontó
+  useEffect(() => {
+    let vivo = true;
+    getUsuarios().then(d => { if (vivo) { setUsuarios(d); setLoading(false); } });
+    getPermisosUsuarios().then(p => { if (vivo) setPermisos(p); }).catch(() => {});
+    getEdificios().then(e => { if (vivo) setEdificios(e); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [refresh]);
 
   const nombreEdificio = (id) => edificios.find(e => e.id === id)?.nombre || '—';
 
@@ -64,117 +73,127 @@ export default function Usuarios({ miId, refresh }) {
   };
 
   return (
-    <div className="usuarios-page">
-      <div className="usuarios-header">
-        <div>
-          <h2 className="usuarios-title">Gestión de usuarios</h2>
-          <p className="usuarios-sub">Crea y administra los accesos al sistema</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setModal({ mode: 'create', data: { ...emptyForm } })}>
-          <UserPlus size={14} /> Nuevo usuario
-        </button>
-      </div>
+    <Pagina>
+      <Migas items={[
+        { label: 'Administración', to: '/gobernanza', icono: <Settings size={13} /> },
+        { label: 'Usuarios' },
+      ]} />
 
-      <div className="card" style={{ marginBottom: 16, padding: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <Building2 size={16} />
-          <strong>Edificios</strong>
+      <CabeceraFicha
+        icono={Users}
+        titulo="Usuarios"
+        subtitulo="Crea y administra los accesos al sistema"
+        acciones={(
+          <button className="btn btn-primary" onClick={() => setModal({ mode: 'create', data: { ...emptyForm } })}>
+            <UserPlus size={14} /> Nuevo usuario
+          </button>
+        )}
+      />
+
+      <Seccion icono={Users} titulo="Cuentas" contador={loading ? null : usuarios.length}
+        ayuda="Rol, edificio y permisos de área de cada persona. Las cuentas inactivas no pueden iniciar sesión.">
+        <div className="table-wrapper">
+          {loading ? (
+            <div className="table-loading">Cargando...</div>
+          ) : (
+            <table className="equip-table">
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th>Usuario</th>
+                  <th>Rol</th>
+                  <th>Edificio</th>
+                  <th>Permisos</th>
+                  <th>Estado</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {usuarios.map(u => (
+                  <tr key={u.id} className="equip-row">
+                    <td className="usr-nombre">{u.nombre}</td>
+                    <td className="mono text-muted">{u.usuario}</td>
+                    <td>
+                      <span className={`rol-badge ${ROL_CLASS[u.rol]}`}>
+                        {u.rol === 'admin' && <ShieldCheck size={11} />}
+                        {u.rol === 'it'    && <Wrench size={11} />}
+                        {u.rol === 'observador' && <Eye size={11} />}
+                        {u.rol === 'credenciales' && <KeyRound size={11} />}
+                        {ROL_LABEL[u.rol]}
+                      </span>
+                    </td>
+                    <td className="text-muted">
+                      {u.edificio_id == null ? 'Todos (global)' : nombreEdificio(u.edificio_id)}
+                    </td>
+                    <td>
+                      {(u.permisos || []).length
+                        ? <span className="permisos-chips">{u.permisos.map(id => <span key={id} className="permiso-chip"><KeyRound size={10} /> {nombrePermiso(id)}</span>)}</span>
+                        : <span className="text-muted">—</span>}
+                    </td>
+                    <td>
+                      <span className={u.activo ? 'badge badge-green' : 'badge badge-red'}>
+                        {u.activo ? 'Activo' : 'Inactivo'}
+                      </span>
+                    </td>
+                    <td className="actions-cell">
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        title="Editar"
+                        aria-label={`Editar a ${u.nombre}`}
+                        onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '', permisos: u.permisos || [] } })}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        className="btn btn-ghost btn-sm danger-btn"
+                        title="Eliminar"
+                        aria-label={`Eliminar a ${u.nombre}`}
+                        disabled={u.id === miId || deleting === u.id}
+                        onClick={() => setConfirmDelete({ id: u.id, nombre: u.nombre })}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+      </Seccion>
+
+      <Seccion icono={Building2} titulo="Edificios" contador={edificios.length}
+        ayuda="Las cuentas IT quedan asociadas a un edificio y solo ven lo suyo.">
+        <div className="usr-edificios">
           {edificios.map(ed => (
             <GrupoChip key={ed.id} edificio={ed.nombre} />
           ))}
           {edificios.length === 0 && <span className="text-muted">Sin edificios registrados todavía.</span>}
         </div>
-        <form onSubmit={handleCrearEdificio} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <form onSubmit={handleCrearEdificio} className="usr-edificio-form">
           <input
             className="form-input"
-            style={{ maxWidth: 220 }}
             placeholder="Nombre del edificio nuevo"
+            aria-label="Nombre del edificio nuevo"
             value={nuevoEdificio}
             onChange={e => setNuevoEdificio(e.target.value)}
           />
           <button type="submit" className="btn btn-secondary" disabled={creandoEdificio}>
             <Plus size={14} /> Agregar
           </button>
-          {errorEdificio && <span className="form-error" style={{ margin: 0 }}>{errorEdificio}</span>}
+          {errorEdificio && <span className="form-error usr-edificio-error">{errorEdificio}</span>}
         </form>
-      </div>
+      </Seccion>
 
-      <div className="table-wrapper card">
-        {loading ? (
-          <div className="table-loading">Cargando...</div>
-        ) : (
-          <table className="equip-table">
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Usuario</th>
-                <th>Rol</th>
-                <th>Edificio</th>
-                <th>Permisos</th>
-                <th>Estado</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {usuarios.map(u => (
-                <tr key={u.id} className="equip-row">
-                  <td style={{ fontWeight: 500 }}>{u.nombre}</td>
-                  <td className="mono text-muted">{u.usuario}</td>
-                  <td>
-                    <span className={`rol-badge ${ROL_CLASS[u.rol]}`}>
-                      {u.rol === 'admin' && <ShieldCheck size={11} />}
-                      {u.rol === 'it'    && <Wrench size={11} />}
-                      {u.rol === 'observador' && <Eye size={11} />}
-                      {u.rol === 'credenciales' && <KeyRound size={11} />}
-                      {ROL_LABEL[u.rol]}
-                    </span>
-                  </td>
-                  <td className="text-muted">
-                    {u.edificio_id == null ? 'Todos (global)' : nombreEdificio(u.edificio_id)}
-                  </td>
-                  <td>
-                    {(u.permisos || []).length
-                      ? <span className="permisos-chips">{u.permisos.map(id => <span key={id} className="permiso-chip"><KeyRound size={10} /> {nombrePermiso(id)}</span>)}</span>
-                      : <span className="text-muted">—</span>}
-                  </td>
-                  <td>
-                    <span className={u.activo ? 'badge badge-green' : 'badge badge-red'}>
-                      {u.activo ? 'Activo' : 'Inactivo'}
-                    </span>
-                  </td>
-                  <td className="actions-cell">
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      title="Editar"
-                      onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '', permisos: u.permisos || [] } })}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-sm danger-btn"
-                      title="Eliminar"
-                      disabled={u.id === miId || deleting === u.id}
-                      onClick={() => setConfirmDelete({ id: u.id, nombre: u.nombre })}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="card permisos-historial">
-        <button className="btn btn-ghost btn-sm" aria-expanded={verHistorial} onClick={() => setVerHistorial(v => !v)}>
-          <History size={14} /> Cambios de permisos ({permisos.historial.length})
-        </button>
+      <Seccion icono={History} titulo="Cambios de permisos" contador={permisos.historial.length}
+        acciones={(
+          <button className="btn btn-ghost btn-sm" aria-expanded={verHistorial} onClick={() => setVerHistorial(v => !v)}>
+            {verHistorial ? 'Ocultar' : 'Ver cambios'}
+          </button>
+        )}>
         {verHistorial && (
-          permisos.historial.length === 0 ? <p className="text-muted">Todavía no hay cambios de permisos.</p> : (
-            <ul>
+          permisos.historial.length === 0 ? <p className="ui-ayuda">Todavía no hay cambios de permisos.</p> : (
+            <ul className="permisos-historial">
               {permisos.historial.map(h => (
                 <li key={h.id}>
                   <span className="text-muted mono">{new Date(h.created_at).toLocaleString('es-CL')}</span>
@@ -184,7 +203,7 @@ export default function Usuarios({ miId, refresh }) {
             </ul>
           )
         )}
-      </div>
+      </Seccion>
 
       {modal && (
         <UsuarioModal
@@ -205,7 +224,7 @@ export default function Usuarios({ miId, refresh }) {
           onCancel={() => setConfirmDelete(null)}
         />
       )}
-    </div>
+    </Pagina>
   );
 }
 
@@ -292,7 +311,7 @@ function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
                 <input className="form-input" type="password" value={form.password}
                   onChange={e => set('password', e.target.value)}
                   placeholder={isEdit ? 'Dejar vacío para mantener' : 'Contraseña'} />
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Mínimo 8 caracteres.</span>
+                <span className="usr-hint">Mínimo 8 caracteres.</span>
               </div>
 
               <div className="form-group">

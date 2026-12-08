@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { ListChecks, ArrowUp, ArrowDown, Pencil, Check, X, EyeOff, Eye, Trash2, Plus, Merge, Inbox, AlertTriangle } from 'lucide-react';
+import { ListChecks, ArrowUp, ArrowDown, Pencil, Check, X, EyeOff, Eye, Trash2, Plus, Merge, Inbox, AlertTriangle, Settings, List } from 'lucide-react';
 import {
   crearValorCatalogo, editarValorCatalogo, borrarValorCatalogo, ordenarCatalogo, revisarCatalogo,
   unificarCatalogo, getSolicitudesCatalogo, resolverSolicitudCatalogo,
 } from '../api';
 import { useCatalogos, recargarCatalogos } from '../catalogos';
 import ConfirmModal from './ConfirmModal';
+import { Pagina, Migas, CabeceraFicha, Seccion } from './ui';
 import './Catalogos.css';
 
 // Administración de catálogos (solo admin): las listas de las que se eligen
@@ -25,9 +26,8 @@ function Pedidos({ pedidos, datos, onResolver }) {
     return (datos.padres[t.padre] || []).find(p => p.valor === s.padre)?.nombre || s.padre;
   };
   return (
-    <section className="card cat-pedidos" aria-label="Pedidos de valores nuevos">
-      <h3><Inbox size={15} /> Pedidos de valores nuevos <span className="cat-badge">{pedidos.length}</span></h3>
-      <p className="cat-ayuda">Los IT no agregan valores: los piden desde el formulario. Al aprobar, el valor queda en la lista (puedes corregir cómo se escribe antes).</p>
+    <Seccion id="pedidos" icono={Inbox} titulo="Pedidos de valores nuevos" contador={pedidos.length}
+      ayuda="Los IT no agregan valores: los piden desde el formulario. Al aprobar, el valor queda en la lista (puedes corregir cómo se escribe antes).">
       <ul className="cat-pedidos-lista">
         {pedidos.map(s => (
           <li key={s.id}>
@@ -47,7 +47,7 @@ function Pedidos({ pedidos, datos, onResolver }) {
           </li>
         ))}
       </ul>
-    </section>
+    </Seccion>
   );
 }
 
@@ -224,20 +224,28 @@ export default function Catalogos({ showToast }) {
     } catch (err) { toast(errorDe(err, 'No se pudo resolver'), 'error'); }
   };
 
-  if (!datos) return <div className="tab-suspense-fallback">Cargando catálogos…</div>;
+  const migas = (
+    <Migas items={[
+      { label: 'Administración', to: '/gobernanza', icono: <Settings size={13} /> },
+      { label: 'Configuración', to: '/sistema' },
+      { label: 'Catálogos' },
+    ]} />
+  );
+
+  if (!datos) return <Pagina>{migas}<div className="tab-suspense-fallback">Cargando catálogos…</div></Pagina>;
 
   const porGrupo = Object.entries(datos.tipos).reduce((acc, [k, t]) => { (acc[t.grupo] ||= []).push([k, t]); return acc; }, {});
   // Tipos que existen en la tabla pero no están registrados en el servidor (p. ej. recién movidos)
   for (const k of Object.keys(datos.valores)) if (!datos.tipos[k]) (porGrupo.Otros ||= []).push([k, { nombre: k }]);
 
   return (
-    <div className="catalogos-page">
-      <div className="catalogos-header">
-        <div>
-          <h2 className="catalogos-title"><ListChecks size={20} /> Catálogos</h2>
-          <p className="catalogos-sub">Las listas de las que se eligen las opciones en los formularios (modelos, RAM, pisos, áreas, proveedores…). El texto libre queda solo para notas, descripciones e identificadores.</p>
-        </div>
-      </div>
+    <Pagina>
+      {migas}
+      <CabeceraFicha
+        icono={ListChecks}
+        titulo="Catálogos"
+        subtitulo="Las listas de las que se eligen las opciones en los formularios (modelos, RAM, pisos, áreas, proveedores…). El texto libre queda solo para notas, descripciones e identificadores."
+      />
 
       <Pedidos pedidos={pedidos} datos={datos} onResolver={resolver} />
 
@@ -250,7 +258,7 @@ export default function Catalogos({ showToast }) {
                 const n = (datos.valores[k] || []).filter(v => v.activo).length;
                 const pend = pedidos.filter(s => s.tipo === k).length;
                 return (
-                  <button key={k} className={`cat-tipo ${k === tipo ? 'activo' : ''}`} onClick={() => { setTipo(k); setPadre(''); setRev(null); }}>
+                  <button key={k} className={`cat-tipo ${k === tipo ? 'activo' : ''}`} aria-current={k === tipo ? 'true' : undefined} onClick={() => { setTipo(k); setPadre(''); setRev(null); }}>
                     <span>{t.nombre}</span>
                     <small>{n}{pend > 0 && <b className="cat-badge" title="Pedidos pendientes">{pend}</b>}</small>
                   </button>
@@ -260,18 +268,13 @@ export default function Catalogos({ showToast }) {
           ))}
         </nav>
 
-        <section className="cat-panel card" aria-label={def?.nombre || tipo}>
-          <header className="cat-panel-cab">
-            <div>
-              <h3>{def?.nombre || tipo}</h3>
-              {def?.usadoEn?.length > 0 && <small className="cat-ayuda">Se usa en: {def.usadoEn.join(', ')}</small>}
-            </div>
-            {def?.padre && (
-              <select className="form-input cat-padre" value={padreEf} onChange={e => setPadre(e.target.value)} aria-label={def.padre === 'edificio' ? 'Edificio' : 'Categoría'}>
-                {opcionesPadre.map(p => <option key={p.valor} value={p.valor}>{p.nombre}</option>)}
-              </select>
-            )}
-          </header>
+        <Seccion icono={List} titulo={def?.nombre || tipo} contador={valores.length}
+          ayuda={def?.usadoEn?.length > 0 ? `Se usa en: ${def.usadoEn.join(', ')}` : null}
+          acciones={def?.padre ? (
+            <select className="form-input cat-padre" value={padreEf} onChange={e => setPadre(e.target.value)} aria-label={def.padre === 'edificio' ? 'Edificio' : 'Categoría'}>
+              {opcionesPadre.map(p => <option key={p.valor} value={p.valor}>{p.nombre}</option>)}
+            </select>
+          ) : null}>
 
           <ul className="cat-valores">
             {valores.map((v, i) => (
@@ -309,7 +312,7 @@ export default function Catalogos({ showToast }) {
               return !!r;
             }} /> : <p className="cat-ayuda">Buscando variantes…</p>}
           </div>
-        </section>
+        </Seccion>
       </div>
 
       {renombre && (
@@ -336,6 +339,6 @@ export default function Catalogos({ showToast }) {
           </div>
         </div>
       )}
-    </div>
+    </Pagina>
   );
 }
