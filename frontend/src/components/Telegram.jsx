@@ -181,7 +181,7 @@ export default function Telegram({ showToast }) {
         </div>
       </Seccion>
 
-      <PruebaAvisos tipos={estado?.tipos || {}} onEnviado={cargarMensajes} showToast={showToast} />
+      <PruebaAvisos tipos={estado?.tipos || {}} onEnviado={() => { cargarMensajes(); cargar(); }} showToast={showToast} />
 
       <Seccion icono={MessageSquare} titulo="Registro de mensajes" contador={mensajes.length}
         acciones={(

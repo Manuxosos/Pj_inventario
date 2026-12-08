@@ -3,7 +3,7 @@
 // para comprobar en Telegram qué llega y qué no. Datos inventados (AG-0000).
 import { useState, useEffect } from 'react';
 import { FlaskConical, Send, ChevronDown, ChevronRight, CheckCircle2, XCircle, MinusCircle } from 'lucide-react';
-import { getTelegramMuestras, enviarTelegramMuestras } from '../api';
+import { getTelegramMuestras, enviarTelegramMuestras, getTelegramDestinos, editarTelegramDestino } from '../api';
 import { Seccion, Indicador, TarjetasResumen } from './ui';
 
 // El texto de Telegram viene en HTML simple: se muestra como texto plano
@@ -20,8 +20,24 @@ export default function PruebaAvisos({ tipos = {}, onEnviado, showToast }) {
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState(null);
 
-  useEffect(() => { getTelegramMuestras().then(setMuestras).catch(() => setMuestras([])); }, []);
+  const [destinos, setDestinos] = useState([]);
+  const [recarga, setRecarga] = useState(0);
+  useEffect(() => {
+    getTelegramMuestras().then(setMuestras).catch(() => setMuestras([]));
+    getTelegramDestinos().then(setDestinos).catch(() => setDestinos([]));
+  }, [recarga]);
   if (!muestras) return null;
+
+  // Un clic: el grupo pasa a recibir todos los avisos del sistema
+  const todos = muestras.map(m => m.evento);
+  const activarTodos = async (d) => {
+    try {
+      await editarTelegramDestino(d.id, { ...d, eventos: todos });
+      toast(`${d.nombre} ahora recibe los ${todos.length} avisos`);
+      setResultado(null); setRecarga(n => n + 1); onEnviado?.();
+    } catch (e) { toast(e?.response?.data?.error || 'No se pudo actualizar el grupo', 'error'); }
+  };
+  const incompletos = destinos.filter(d => d.activo && todos.some(ev => !(d.eventos || []).includes(ev)));
 
   const sinDestino = muestras.filter(m => !m.destinos.length);
   const totalEnvios = muestras.reduce((n, m) => n + m.destinos.length, 0);
@@ -54,6 +70,12 @@ export default function PruebaAvisos({ tipos = {}, onEnviado, showToast }) {
           <div><button className="btn btn-primary btn-sm" onClick={enviar}>Sí, enviar</button> <button className="btn btn-ghost btn-sm" onClick={() => setConfirmar(false)}>Cancelar</button></div>
         </div>
       )}
+      {incompletos.map(d => (
+        <div key={d.id} className="pa-incompleto">
+          <span><b>{d.nombre}</b> recibe {todos.filter(ev => (d.eventos || []).includes(ev)).length} de {todos.length} avisos.</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => activarTodos(d)}>Que reciba todos</button>
+        </div>
+      ))}
       {resultado && (
         <TarjetasResumen items={[
           { key: 'ok', icono: CheckCircle2, etiqueta: resultado.modo === 'simulado' ? 'Registrados (simulado)' : 'Llegaron a Telegram', valor: resultado.resultados.filter(x => salio(x.estado)).length, tono: 'ok' },
