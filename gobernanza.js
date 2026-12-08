@@ -14,6 +14,7 @@
 const express = require('express');
 const telegram = require('./telegram');
 const { EVENTOS: EVENTOS_TELEGRAM } = require('./telegramAvisos');
+const evidencias = require('./evidencias');
 
 const FECHA_RX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -23,6 +24,8 @@ async function init(pool) {
   await pool.query(`ALTER TABLE seguridad_acciones ADD COLUMN IF NOT EXISTS completado_en TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE seguridad_controles ADD COLUMN IF NOT EXISTS evidencia TEXT NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE seguridad_controles ADD COLUMN IF NOT EXISTS evidencia_fecha DATE`);
+  // Evidencias registradas (manuales y automáticas), ver evidencias.js
+  await evidencias.asegurar(pool);
 }
 
 module.exports = function gobernanzaRouter({ pool, error500 }) {
@@ -62,8 +65,9 @@ module.exports = function gobernanzaRouter({ pool, error500 }) {
                FROM seguridad_riesgos r`),
         uno(`SELECT COUNT(*)::int AS total,
                     COUNT(*) FILTER (WHERE estado = 'implementado')::int AS implementados,
-                    COUNT(*) FILTER (WHERE estado <> 'no_implementado' AND btrim(evidencia) = '')::int AS sin_evidencia
-               FROM seguridad_controles`),
+                    COUNT(*) FILTER (WHERE estado <> 'no_implementado' AND btrim(evidencia) = ''
+                      AND NOT EXISTS (SELECT 1 FROM seguridad_evidencias ev WHERE ev.control_id = c.id))::int AS sin_evidencia
+               FROM seguridad_controles c`),
         uno(`SELECT COUNT(*)::int AS total,
                     COUNT(*) FILTER (WHERE dueno_actor_id IS NULL)::int AS sin_dueno,
                     COUNT(*) FILTER (WHERE clasificacion = 'restringida')::int AS restringidos
@@ -143,7 +147,13 @@ module.exports = function gobernanzaRouter({ pool, error500 }) {
   r.get('/controles/evidencia', async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id, evidencia, to_char(evidencia_fecha, 'YYYY-MM-DD') AS evidencia_fecha FROM seguridad_controles ORDER BY id`);
+        `SELECT c.id, c.evidencia, to_char(c.evidencia_fecha, 'YYYY-MM-DD') AS evidencia_fecha, c.evento_auto,
+                COUNT(ev.id)::int AS evidencias_n,
+                COUNT(ev.id) FILTER (WHERE ev.origen = 'automatica')::int AS evidencias_auto,
+                COUNT(ev.id) FILTER (WHERE ev.cumple_sla = FALSE)::int AS evidencias_sla_vencido,
+                MAX(ev.creado_en) AS evidencia_ultima
+           FROM seguridad_controles c LEFT JOIN seguridad_evidencias ev ON ev.control_id = c.id
+          GROUP BY c.id ORDER BY c.id`);
       res.json(rows);
     } catch (err) { error500(res, err); }
   });

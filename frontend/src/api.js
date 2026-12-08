@@ -290,3 +290,7 @@ export const getAccesoriosEntregados = (edificio)     => api.get('/inventario/ac
 // Crea al agente ya activo con su dispositivo; el servidor abre el ticket de
 // credenciales (CRM, CROCO, Voiso) y avisa por Telegram.
 export const crearAgente           = (datos)          => api.post('/fichas/alta', datos).then(r => r.data);
+// ── Evidencias de los controles (manuales y automáticas del alta/baja) ──
+// params: { control_id, origen: 'automatica'|'manual', sla: 'vencido' }
+export const getEvidencias          = (params)   => api.get('/gobernanza/evidencias', { params }).then(r => r.data);
+export const crearEvidencia         = (d)        => api.post('/gobernanza/evidencias', d).then(r => r.data);

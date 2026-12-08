@@ -9,10 +9,10 @@ import { Pagina, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaF
 import { RiesgosTab, ControlesTab, ActivosTab, FlujoView, EdificiosView } from '../Seguridad';
 import {
   getSeguridadCatalogos, getSeguridadRiesgos, getSeguridadControles, getSeguridadActivos,
-  getPlanAcciones, getEvidenciaControles, guardarEvidenciaControl,
+  getPlanAcciones, getEvidenciaControles, guardarEvidenciaControl, getEvidencias,
 } from '../../api';
 import { Filtros, Cargando } from './piezas';
-import { RUTAS_GOB, useFiltros, errorDe, fmtFecha, hoyISO } from './comun';
+import { RUTAS_GOB, useFiltros, errorDe, fmtFecha, fmtFechaHora, hoyISO } from './comun';
 
 const VISTAS = [
   { valor: 'riesgos', label: 'Riesgos', Icono: AlertTriangle },
@@ -28,10 +28,17 @@ const FILTROS_RIESGO = {
   sin_control: { label: 'Sin control', prueba: (r, ctrls) => !ctrls.some(c => c.riesgo_relacionado === r.id) },
 };
 const FILTROS_CONTROL = {
-  sin_evidencia: { label: 'Sin evidencia', prueba: c => c.estado !== 'no_implementado' && !String(c.evidencia || '').trim() },
+  sin_evidencia: { label: 'Sin evidencia', prueba: c => c.estado !== 'no_implementado' && !String(c.evidencia || '').trim() && !c.evidencias_n },
   no_implementado: { label: 'No implementados', prueba: c => c.estado === 'no_implementado' },
   parcial: { label: 'Parciales', prueba: c => c.estado === 'parcial' },
 };
+// Filtro de las evidencias de cada control (parámetro ?ev= en la URL)
+const FILTROS_EV = {
+  automatica: { label: 'Automáticas', prueba: e => e.origen === 'automatica' },
+  manual: { label: 'Manuales', prueba: e => e.origen === 'manual' },
+  sla: { label: 'SLA vencido', prueba: e => e.cumple_sla === false },
+};
+const MAX_EV = 5; // evidencias visibles por control antes de "Ver todas"
 const EST_CTRL = { implementado: ['Implementado', 'ok'], parcial: ['Parcial', 'ambar'], no_implementado: ['No implementado', 'rojo'] };
 
 export default function RiesgosControles({ showToast }) {
@@ -40,13 +47,22 @@ export default function RiesgosControles({ showToast }) {
   const [error, setError] = useState('');
   const [evidencia, setEvidencia] = useState(null); // control al que se le registra evidencia
   const [f, poner] = useFiltros();
+  const [abiertos, setAbiertos] = useState(() => new Set()); // controles con todas sus evidencias a la vista
 
   const cargar = useCallback(() => Promise.all([
     getSeguridadCatalogos(), getSeguridadRiesgos(), getSeguridadControles(), getSeguridadActivos(),
-    getPlanAcciones(), getEvidenciaControles(),
-  ]).then(([cat, riesgos, controles, activos, acciones, ev]) => {
+    getPlanAcciones(), getEvidenciaControles(), getEvidencias().catch(() => []),
+  ]).then(([cat, riesgos, controles, activos, acciones, ev, registros]) => {
     const porId = new Map(ev.map(x => [x.id, x]));
-    setD({ cat, riesgos, activos, acciones, controles: controles.map(c => ({ ...c, ...porId.get(c.id) })) });
+    // Evidencias registradas por control, más la evidencia de texto libre como una "Manual"
+    const porControl = new Map();
+    for (const e of registros) porControl.set(e.control_id, [...(porControl.get(e.control_id) || []), e]);
+    setD({ cat, riesgos, activos, acciones, controles: controles.map(c => {
+      const x = { ...c, ...porId.get(c.id) };
+      const texto = String(x.evidencia || '').trim()
+        ? [{ id: `txt-${c.id}`, origen: 'manual', libre: true, descripcion: x.evidencia, fecha: x.evidencia_fecha }] : [];
+      return { ...x, evidencias: [...texto, ...(porControl.get(c.id) || [])] };
+    }) });
   }).catch(() => setError('No se pudieron cargar los riesgos y controles.')), []);
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -71,7 +87,11 @@ export default function RiesgosControles({ showToast }) {
   const filtroC = FILTROS_CONTROL[f.filtro];
   const riesgosVis = filtroR ? riesgos.filter(r => filtroR.prueba(r, controles)) : riesgos;
   const controlesVis = filtroC ? controles.filter(filtroC.prueba) : controles;
-  const evidenciaVis = (filtroC ? controles.filter(filtroC.prueba) : controles.filter(c => c.estado !== 'no_implementado'));
+  const filtroEv = FILTROS_EV[f.ev];
+  const evDe = (c) => (filtroEv ? c.evidencias.filter(filtroEv.prueba) : c.evidencias);
+  const evidenciaVis = (filtroC ? controles.filter(filtroC.prueba) : controles.filter(c => c.estado !== 'no_implementado' || c.evidencias.length))
+    .filter(c => !filtroEv || evDe(c).length);
+  const nEv = (k) => controles.reduce((n, c) => n + c.evidencias.filter(FILTROS_EV[k].prueba).length, 0);
   const recargar = () => cargar();
 
   return (
@@ -115,17 +135,37 @@ export default function RiesgosControles({ showToast }) {
           ayuda="Qué demuestra que cada control funciona (un registro, un informe, una captura, dónde está guardado) y cuándo se revisó por última vez.">
           <Filtros etiqueta="Mostrar" valor={f.filtro === 'sin_evidencia' ? 'sin_evidencia' : ''} onCambiar={v => poner({ filtro: v })}
             opciones={[{ valor: '', label: 'Implementados y parciales' }, { valor: 'sin_evidencia', label: 'Sin evidencia', n: nC('sin_evidencia') }]} />
+          <Filtros etiqueta="Evidencias" valor={filtroEv ? f.ev : ''} onCambiar={v => poner({ ev: v })}
+            opciones={[{ valor: '', label: 'Todas' }, ...Object.entries(FILTROS_EV).map(([k, x]) => ({ valor: k, label: x.label, n: nEv(k) }))]} />
           {evidenciaVis.length === 0 ? <p className="gob-vacio">No hay controles con este filtro.</p> : (
             <div className="ui-lista">
               {evidenciaVis.map(c => {
                 const [lbl, tono] = EST_CTRL[c.estado] || ['—', 'neutro'];
-                const tiene = String(c.evidencia || '').trim();
+                const lista = evDe(c);
+                const tiene = c.evidencias.length > 0;
+                const auto = c.evidencias.filter(e => e.origen === 'automatica').length;
+                const todas = abiertos.has(c.id);
+                const visibles = todas ? lista : lista.slice(0, MAX_EV);
                 return (
-                  <FilaFicha key={c.id} onClick={() => setEvidencia(c)} icono={<span className="gob-mono">{c.id}</span>} titulo={c.nombre}
-                    detalle={tiene ? `${c.evidencia} · revisado ${fmtFecha(c.evidencia_fecha)}` : `${c.categoria_nombre || ''}${c.frecuencia_nombre ? ` · ${c.frecuencia_nombre}` : ''}`}
-                    estado={tiene ? <Indicador tono="ok">Con evidencia</Indicador> : <Indicador tono="ambar">Sin evidencia</Indicador>}>
-                    <Indicador tono={tono}>{lbl}</Indicador>
-                  </FilaFicha>
+                  <div key={c.id} className="gob-grupo">
+                    <FilaFicha onClick={() => setEvidencia(c)} icono={<span className="gob-mono">{c.id}</span>} titulo={c.nombre}
+                      detalle={tiene
+                        ? `${c.evidencias.length} evidencia${c.evidencias.length === 1 ? '' : 's'}${auto ? ` · ${auto} automática${auto === 1 ? '' : 's'}` : ''}${c.evento_auto ? ' · se registra sola en altas y bajas' : ''}`
+                        : `${c.categoria_nombre || ''}${c.frecuencia_nombre ? ` · ${c.frecuencia_nombre}` : ''}`}
+                      estado={tiene ? <Indicador tono="ok">Con evidencia</Indicador> : <Indicador tono="ambar">Sin evidencia</Indicador>}>
+                      <Indicador tono={tono}>{lbl}</Indicador>
+                    </FilaFicha>
+                    {lista.length > 0 && (
+                      <div className="gob-hijos">
+                        {visibles.map(e => <FilaEvidencia key={e.id} e={e} onManual={() => setEvidencia(c)} />)}
+                        {lista.length > MAX_EV && (
+                          <button type="button" className="gob-enlace gob-ev-mas" onClick={() => setAbiertos(prev => {
+                            const n = new Set(prev); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n;
+                          })}>{todas ? 'Ver menos' : `Ver todas (${lista.length})`}</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -159,6 +199,26 @@ export default function RiesgosControles({ showToast }) {
           }} />
       )}
     </Pagina>
+  );
+}
+
+// Una evidencia del control: automática (lleva a la ficha del agente o del
+// equipo) o manual (abre el registro de evidencia del control)
+function FilaEvidencia({ e, onManual }) {
+  const automatica = e.origen === 'automatica';
+  const origen = <span className={`badge ${automatica ? 'badge-blue' : 'badge-gray'}`}>{automatica ? 'Automática' : 'Manual'}</span>;
+  const sla = e.cumple_sla == null ? null : e.cumple_sla
+    ? <Indicador tono="ok">SLA OK · {e.duracion_min} min</Indicador>
+    : <Indicador tono="rojo">SLA excedido · {e.duracion_min} min</Indicador>;
+  const fecha = e.libre ? (e.fecha ? `Revisado ${fmtFecha(e.fecha)}` : 'Texto libre del control') : fmtFechaHora(e.creado_en);
+  const detalle = [e.persona_codigo && `${e.persona_codigo} ${e.persona_nombre || ''}`.trim(), e.edificio_nombre, fecha,
+    !automatica && e.creado_por_nombre].filter(Boolean).join(' · ');
+  const ruta = !automatica || !e.referencia_id ? null
+    : e.referencia_tipo === 'agente' ? `/agentes/${e.referencia_id}` : e.referencia_tipo === 'equipo' ? `/equipos/${e.referencia_id}` : null;
+  return (
+    <FilaFicha to={ruta || undefined} onClick={ruta ? undefined : onManual} titulo={<span className="gob-ev-texto">{e.descripcion}</span>} detalle={detalle} estado={sla}>
+      {origen}
+    </FilaFicha>
   );
 }
 

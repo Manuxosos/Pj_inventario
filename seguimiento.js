@@ -20,6 +20,7 @@
 // (sincronización con Zoho, inventario, etc.).
 const { emitir } = require('./eventos');
 const { codigoAgente } = require('./personas');
+const evidencias = require('./evidencias');
 
 const CORREO_LISTO = ['Creado', 'Activo'];
 // Minutos antes de avisar que algo se demoró
@@ -47,6 +48,8 @@ function asegurarColumnas(pool) {
       // Las bajas que ya existían quedan como definitivas: no se reabren
       await pool.query(`UPDATE correo_personas SET baja_cerrada_en = COALESCE(updated_at, NOW())
                          WHERE estado = 'baja' AND baja_iniciada_en IS NULL AND baja_cerrada_en IS NULL`);
+      // Tabla de evidencias del SGSI (si falla, el seguimiento sigue igual)
+      await evidencias.asegurar(pool).catch(() => {});
     })();
     migrado.catch(() => { migrado = null; });
   }
@@ -132,6 +135,8 @@ async function cerrarBajas(db, personaIds = null) {
     }
     const { registrarEvento } = require('./fichaAgente');
     await registrarEvento(db, p.id, { tipo: 'baja', titulo: 'Baja definitiva', ant: 'En baja', nuevo: `Todo cerrado en ${duracion(ms)}` }, { nombre: 'Automático' });
+    // Evidencia para el SGSI (baja_cerrada o baja_temprana); nunca frena el cierre
+    await evidencias.evidenciaBaja(db, { personaId: p.id, edificioId: p.edificio_id });
     avisos.push(['baja_cerrada', {
       persona_id: p.id, nombre: p.nombre, codigo: codigoAgente(p.id), edificio_id: p.edificio_id, edificio: p.edificio,
       duracion: duracion(ms), ticket_id: abiertos[0]?.id ?? null, usuario: 'Automático',

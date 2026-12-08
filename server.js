@@ -1807,6 +1807,8 @@ app.use('/api/correos', require('./correos')({ pool, error500, usuarioActual, ni
 app.use('/api/fichas', fichaAgente({ pool, error500, esSuperAdmin, scopeEdificio }));
 app.use('/api/recorrido', require('./recorrido')({ pool, error500 }));
 app.use('/api/cola', require('./tickets')({ pool, error500, scopeEdificio, requireRol }));
+// Evidencias del SGSI (las automáticas salen de altas y bajas; ver evidencias.js)
+app.use('/api/gobernanza/evidencias', leerAdmin, require('./evidencias').router({ pool, error500 }));
 app.use('/api/gobernanza', leerAdmin, require('./gobernanza')({ pool, error500 }));
 app.use('/api/inventario', require('./inventario')({ pool, error500, requireRol, scopeEdificio }));
 

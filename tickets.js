@@ -26,6 +26,7 @@ const { codigoAgente } = require('./personas');
 const { registrarEvento, SISTEMAS_CREDENCIALES } = require('./fichaAgente');
 const catAgente = require('./catalogosAgente');
 const seguimiento = require('./seguimiento');
+const evidencias = require('./evidencias');
 
 const ESTADOS = { esperando_correo: 'Esperando correo', abierto: 'Abierto', en_curso: 'En curso', esperando: 'Esperando', resuelto: 'Resuelto' };
 // Solo el sistema pone o saca un ticket de "esperando_correo" (ver seguimiento.js)
@@ -508,6 +509,9 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
           `UPDATE tickets SET estado = 'resuelto', resultado = 'resuelto', estado_desde = NOW(), cerrado_en = NOW(), actualizado_en = NOW(),
                   asignado_id = COALESCE(asignado_id, $2) WHERE id = $1`, [id, req.user.id]);
         await evento(client, id, req, 'estado', t.estado, 'resuelto', [`Credenciales cargadas: ${resumen}`, nota].filter(Boolean).join('\n'));
+        // Evidencia para el SGSI (alta_completa): solo si además tiene equipo y correo
+        await evidencias.evidenciaAltaCompleta(client, { personaId: t.persona_id, ticketId: id, desde: t.activado_en || t.created_at,
+          edificioId: t.edificio_id, usuario });
       } else {
         if (t.estado === 'abierto') {
           await client.query(`UPDATE tickets SET estado = 'en_curso', resultado = 'seguimiento', estado_desde = NOW(), actualizado_en = NOW(),

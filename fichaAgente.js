@@ -18,6 +18,7 @@ const { cifrarBuffer, descifrarBuffer } = require('./cifrado');
 const catalogos = require('./catalogos');
 const activos = require('./activos');
 const seguimiento = require('./seguimiento');
+const evidencias = require('./evidencias');
 
 const CONTEXTO_DOC = 'agentes-documentos';
 const MAX_DOC = 5 * 1024 * 1024;
@@ -865,13 +866,20 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         const motivo = cat.nombreDe(cat.MOTIVOS_BAJA, b.motivo);
         await registrarEvento(db, id, { tipo: 'baja', titulo: 'Baja', ant: estadoAnt, nuevo: motivo, nota, fecha }, usuario);
         await db.query('UPDATE persona_pertenencias SET hasta = $2 WHERE persona_id = $1 AND hasta IS NULL', [id, fecha]);
+        // ¿Baja temprana? Se va mientras su alta todavía esperaba correo o
+        // credenciales y sin ningún sistema activo: no hay nada que revocar.
+        const { rows: [{ con_acceso }] } = await db.query(
+          `SELECT COUNT(*)::int AS con_acceso FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado = 'activo'`, [id, SISTEMAS_CREDENCIALES]);
+        const { rows: altasPend } = await db.query(
+          `SELECT id, estado FROM tickets WHERE persona_id = $1 AND categoria = 'credenciales' AND estado <> 'resuelto' FOR UPDATE`, [id]);
+        const temprana = !con_acceso && altasPend.some(t => ['esperando_correo', 'abierto'].includes(t.estado));
         // Lo que estaba en marcha para su alta ya no sigue
         const { rows: altas } = await db.query(
           `UPDATE tickets SET estado = 'resuelto', resultado = 'resuelto', estado_desde = NOW(), cerrado_en = NOW(), actualizado_en = NOW()
             WHERE persona_id = $1 AND categoria = 'credenciales' AND estado <> 'resuelto' RETURNING id, estado`, [id]);
         for (const t of altas) {
           await db.query(`INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, texto, usuario_id, usuario_nombre) VALUES ($1,'estado','resuelto',$2,$3,$4)`,
-            [t.id, 'Se cerró porque el agente se dio de baja', req.user.id, usuario.nombre]);
+            [t.id, temprana ? evidencias.NOTA_BAJA_TEMPRANA : 'Se cerró porque el agente se dio de baja', req.user.id, usuario.nombre]);
         }
         const { rows: pedidos } = await db.query(
           `UPDATE correo_cuentas SET estado = 'Dado de baja', updated_at = NOW() WHERE persona_id = $1 AND estado IN ('Pendiente','Solicitado') RETURNING id`, [id]);
@@ -880,11 +888,24 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
             `INSERT INTO correo_historial (persona_id, cuenta_id, persona_nombre, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo)
              VALUES ($1,$2,$3,$4,$5,'estado','Pendiente','Dado de baja (pedido cancelado por la baja)')`, [id, c.id, p.nombre, req.user.id, usuario.nombre]);
         }
-        // Ticket urgente para revocar CRM, CROCO y Voiso (si tiene o se le pidieron)
-        const { rows: [{ vivos }] } = await db.query(
-          `SELECT COUNT(*)::int AS vivos FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'`, [id, SISTEMAS_CREDENCIALES]);
+        // Perfiles pedidos que nunca se crearon: no hay nada que revocar, quedan revocados solos
+        const { rows: sinCrear } = await db.query(
+          `UPDATE persona_perfiles SET estado = 'revocado', revocado_en = CURRENT_DATE, updated_at = NOW(),
+                  nota = CONCAT_WS(' · ', NULLIF(nota, ''), 'Nunca se creó: revocado al dar de baja')
+            WHERE persona_id = $1 AND estado = 'pedido' RETURNING sistema, usuario`, [id]);
+        for (const h of sinCrear) {
+          await registrarEvento(db, id, { tipo: 'perfil', titulo: `Acceso a ${cat.nombreDe(cat.SISTEMAS, h.sistema)} cancelado`,
+            ant: 'Pedido', nuevo: 'Revocado (nunca se creó)' }, usuario);
+        }
+        // Ticket urgente para revocar solo lo que de verdad tiene (activo o suspendido)
+        const { rows: conAcceso } = await db.query(
+          `SELECT DISTINCT sistema FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado IN ('activo','suspendido') ORDER BY sistema`,
+          [id, SISTEMAS_CREDENCIALES]);
+        const vivos = conAcceso.length;
         let ticketRev = null;
         if (vivos) {
+          const nombresSis = SISTEMAS_CREDENCIALES.filter(x => conAcceso.some(c => c.sistema === x)).map(x => cat.nombreDe(cat.SISTEMAS, x));
+          const listaSis = nombresSis.length > 1 ? `${nombresSis.slice(0, -1).join(', ')} y ${nombresSis[nombresSis.length - 1]}` : nombresSis[0];
           const { rows: [tipoRev] } = await db.query(`SELECT id FROM ticket_tipos WHERE accion = 'revocacion' ORDER BY id LIMIT 1`);
           const { rows: encargados } = await db.query(
             `SELECT id, nombre FROM usuarios WHERE activo AND rol = 'credenciales' AND (edificio_id IS NULL OR edificio_id = $1)`, [base.edificio_id ?? null]);
@@ -893,7 +914,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
             `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id,
                                   resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, actualizado_en, activado_en)
              VALUES ('revocacion',$1,$2,$3,$4,$5,$6,'seguimiento','[]',$7,'abierto','urgente',$8,'baja',NOW(),NOW(),NOW()) RETURNING id`,
-            [['Revocar accesos CRM, CROCO y Voiso', `${base.codigo} ${p.nombre}`, motivo].join(' · '), req.user.id, usuario.nombre,
+            [[`Revocar accesos ${listaSis}`, `${base.codigo} ${p.nombre}`, motivo].join(' · '), req.user.id, usuario.nombre,
              base.edificio_id ?? null, tipoRev?.id ?? null, id, nota, asignado?.id ?? null]));
           await db.query(`INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, texto, usuario_id, usuario_nombre) VALUES ($1,'creado','abierto',$2,$3,$4)`,
             [ticketRev.id, `Se abrió solo al dar de baja al agente (${motivo})`, req.user.id, usuario.nombre]);
