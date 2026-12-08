@@ -30,6 +30,8 @@ const JER_LIDER = ['Team Leader', 'Responsable de área', 'Head'];
 const SIN_RECURSOS = ['candidato', 'no_tomado'];
 // Sistemas cuyas credenciales carga el encargado de credenciales
 const SISTEMAS_CREDENCIALES = ['crm', 'croco', 'voiso'];
+// Los que carga y revoca Credenciales: los 3 obligatorios + Theatlant (opcional)
+const SISTEMAS_TICKET = [...SISTEMAS_CREDENCIALES, 'theatlant'];
 
 const quien = (req) => req.user.nombre || req.user.usuario;
 const usuarioDe = (req) => ({ id: req.user.id, nombre: quien(req) });
@@ -924,7 +926,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         // ¿Baja temprana? Se va mientras su alta todavía esperaba correo o
         // credenciales y sin ningún sistema activo: no hay nada que revocar.
         const { rows: [{ con_acceso }] } = await db.query(
-          `SELECT COUNT(*)::int AS con_acceso FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado = 'activo'`, [id, SISTEMAS_CREDENCIALES]);
+          `SELECT COUNT(*)::int AS con_acceso FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado = 'activo'`, [id, SISTEMAS_TICKET]);
         const { rows: altasPend } = await db.query(
           `SELECT id, estado FROM tickets WHERE persona_id = $1 AND categoria = 'credenciales' AND estado <> 'resuelto' FOR UPDATE`, [id]);
         const temprana = !con_acceso && altasPend.some(t => ['esperando_correo', 'abierto'].includes(t.estado));
@@ -955,11 +957,11 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         // Ticket urgente para revocar solo lo que de verdad tiene (activo o suspendido)
         const { rows: conAcceso } = await db.query(
           `SELECT DISTINCT sistema FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado IN ('activo','suspendido') ORDER BY sistema`,
-          [id, SISTEMAS_CREDENCIALES]);
+          [id, SISTEMAS_TICKET]);
         const vivos = conAcceso.length;
         let ticketRev = null;
         if (vivos) {
-          const nombresSis = SISTEMAS_CREDENCIALES.filter(x => conAcceso.some(c => c.sistema === x)).map(x => cat.nombreDe(cat.SISTEMAS, x));
+          const nombresSis = SISTEMAS_TICKET.filter(x => conAcceso.some(c => c.sistema === x)).map(x => cat.nombreDe(cat.SISTEMAS, x));
           const listaSis = nombresSis.length > 1 ? `${nombresSis.slice(0, -1).join(', ')} y ${nombresSis[nombresSis.length - 1]}` : nombresSis[0];
           const { rows: [tipoRev] } = await db.query(`SELECT id FROM ticket_tipos WHERE accion = 'revocacion' ORDER BY id LIMIT 1`);
           const { rows: encargados } = await db.query(
@@ -1244,6 +1246,7 @@ module.exports.moverPertenencia = moverPertenencia;
 module.exports.unirFichas = unirFichas;
 module.exports.SIN_RECURSOS = SIN_RECURSOS;
 module.exports.SISTEMAS_CREDENCIALES = SISTEMAS_CREDENCIALES;
+module.exports.SISTEMAS_TICKET = SISTEMAS_TICKET;
 module.exports.asegurarClaves = asegurarClaves;
 module.exports.cifrarClave = cifrarClave;
 module.exports.verClave = verClave;

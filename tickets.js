@@ -23,7 +23,7 @@ const express = require('express');
 const { initPromise } = require('./database');
 const { emitir } = require('./eventos');
 const { codigoAgente } = require('./personas');
-const { registrarEvento, SISTEMAS_CREDENCIALES, asegurarClaves, cifrarClave, verClave } = require('./fichaAgente');
+const { registrarEvento, SISTEMAS_CREDENCIALES, SISTEMAS_TICKET, asegurarClaves, cifrarClave, verClave } = require('./fichaAgente');
 const catAgente = require('./catalogosAgente');
 const seguimiento = require('./seguimiento');
 const evidencias = require('./evidencias');
@@ -476,16 +476,16 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       `SELECT DISTINCT ON (sistema) id, sistema, usuario, extension, marca, rol, estado, activo_en,
               (clave_cifrada IS NOT NULL) AS tiene_clave, clave_actualizada
          FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'
-        ORDER BY sistema, (estado = 'activo') DESC, id DESC`, [personaId, SISTEMAS_CREDENCIALES]);
+        ORDER BY sistema, (estado = 'activo') DESC, id DESC`, [personaId, SISTEMAS_TICKET]);
     // Marcas: las conocidas más los proyectos de Correos (igual que la ficha)
     const { rows: proyectos } = await db.query(`SELECT DISTINCT proyecto FROM correo_equipos WHERE TRIM(proyecto) <> '' ORDER BY 1`);
     const marcas = [...catAgente.MARCAS_CRM, ...proyectos.map(x => x.proyecto).filter(v => !catAgente.MARCAS_CRM.some(m => m.id === v)).map(v => ({ id: v, nombre: v }))];
     return {
       agente: p ? { ...p, codigo: codigoAgente(p.id) } : null,
       correo: p ? await seguimiento.correoDe(db, p.id) : null,
-      sistemas: SISTEMAS_CREDENCIALES.map(id => {
+      sistemas: SISTEMAS_TICKET.map(id => {
         const def = catAgente.SISTEMAS.find(x => x.id === id);
-        return { id, nombre: def?.nombre || id, campos: def?.campos || ['usuario'], perfil: perfiles.find(x => x.sistema === id) || null };
+        return { id, nombre: def?.nombre || id, campos: def?.campos || ['usuario'], opcional: !SISTEMAS_CREDENCIALES.includes(id), perfil: perfiles.find(x => x.sistema === id) || null };
       }),
       roles_crm: catAgente.ROLES_CRM, marcas_crm: marcas, campos_perfil: catAgente.CAMPOS_PERFIL,
     };
@@ -510,7 +510,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       if (!t.persona_id) return res.status(400).json({ error: 'El ticket no tiene agente' });
       const limpio = (v, max) => String(v ?? '').trim().slice(0, max);
       const entradas = [];
-      for (const s of SISTEMAS_CREDENCIALES) {
+      for (const s of SISTEMAS_TICKET) {
         const x = b[s];
         if (!x) continue;
         const def = catAgente.SISTEMAS.find(d => d.id === s);
@@ -553,7 +553,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       }
       const datos = await datosCredenciales(client, t.persona_id);
       const listos = datos.sistemas.filter(x => x.perfil?.estado === 'activo');
-      const completo = listos.length === SISTEMAS_CREDENCIALES.length;
+      const completo = SISTEMAS_CREDENCIALES.every(id => listos.some(x => x.id === id)); // Theatlant es opcional
       const resumen = listos.map(x => `${x.nombre}: ${x.perfil.usuario}${x.perfil.extension ? ` (ext. ${x.perfil.extension})` : ''}`).join(' · ');
       if (completo) {
         await client.query(
@@ -604,7 +604,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       const id = parseInt(req.params.id);
       const t = Number.isInteger(id) ? await cargarTicket(pool, id, req) : null;
       if (!t || !CATEGORIAS_CRED.includes(t.categoria) || !t.persona_id) return res.status(404).json({ error: 'Ese ticket de credenciales no existe' });
-      if (!SISTEMAS_CREDENCIALES.includes(req.params.sistema)) return res.status(400).json({ error: 'Sistema inválido' });
+      if (!SISTEMAS_TICKET.includes(req.params.sistema)) return res.status(400).json({ error: 'Sistema inválido' });
       const { rows: [x] } = await pool.query(
         `SELECT * FROM persona_perfiles WHERE persona_id = $1 AND sistema = $2 AND clave_cifrada IS NOT NULL
           ORDER BY (estado = 'activo') DESC, (estado <> 'revocado') DESC, id DESC LIMIT 1`, [t.persona_id, req.params.sistema]);
@@ -622,7 +622,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
     const { rows: perfiles } = await db.query(
       `SELECT DISTINCT ON (sistema) id, sistema, usuario, extension, estado, revocado_en
          FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2)
-        ORDER BY sistema, (estado <> 'revocado') DESC, id DESC`, [personaId, SISTEMAS_CREDENCIALES]);
+        ORDER BY sistema, (estado <> 'revocado') DESC, id DESC`, [personaId, SISTEMAS_TICKET]);
     const pend = await seguimiento.pendientesDeBaja(db, personaId);
     return {
       agente: base.agente,
@@ -645,7 +645,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       const t = Number.isInteger(id) ? await cargarTicket(client, id, req) : null;
       if (!t || t.categoria !== 'revocacion') return res.status(404).json({ error: 'Ese ticket de revocación no existe' });
       if (t.estado === 'resuelto') return res.status(400).json({ error: 'Este ticket ya está cerrado' });
-      const sistemas = (Array.isArray(b.sistemas) ? b.sistemas : []).filter(x => SISTEMAS_CREDENCIALES.includes(x));
+      const sistemas = (Array.isArray(b.sistemas) ? b.sistemas : []).filter(x => SISTEMAS_TICKET.includes(x));
       if (!sistemas.length) return res.status(400).json({ error: 'Marca al menos un sistema' });
       const nota = String(b.nota || '').trim().slice(0, 500);
       const usuario = { id: req.user.id, nombre: quien(req) };
@@ -660,7 +660,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       }
       const { rows: [{ vivos }] } = await client.query(
         `SELECT COUNT(*)::int AS vivos FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'`,
-        [t.persona_id, SISTEMAS_CREDENCIALES]);
+        [t.persona_id, SISTEMAS_TICKET]);
       const nombres = hechos.map(h => catAgente.nombreDe(catAgente.SISTEMAS, h.sistema)).join(', ') || 'nada nuevo';
       if (!vivos) {
         await client.query(

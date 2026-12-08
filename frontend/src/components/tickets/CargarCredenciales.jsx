@@ -141,10 +141,13 @@ export default function CargarCredenciales({ ticket, puedeCargar, puedeVer, onHe
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
-  const listos = datos.sistemas.filter(s => s.perfil?.estado === 'activo').length;
+  // Los obligatorios (CRM, CROCO, Voiso) cierran el ticket; Theatlant es opcional
+  const obligatorios = datos.sistemas.filter(s => !s.opcional);
+  const listos = obligatorios.filter(s => s.perfil?.estado === 'activo').length;
   const a = datos.agente;
   const cambiar = (sis, campo, v) => setForm(f => ({ ...f, [sis]: { ...f[sis], [campo]: v } }));
   const conUsuario = datos.sistemas.filter(s => form[s.id].usuario.trim()).length;
+  const cierra = obligatorios.every(s => s.perfil?.estado === 'activo' || form[s.id].usuario.trim());
   const sinUsuario = datos.sistemas.find(s => !form[s.id].usuario.trim() && form[s.id].clave.trim());
   const verClave = (s) => (puedeVer && s.perfil?.tiene_clave ? () => verClaveCredencial(ticket.id, s.id) : undefined);
 
@@ -164,7 +167,7 @@ export default function CargarCredenciales({ ticket, puedeCargar, puedeVer, onHe
 
   return (
     <Seccion id="sec-credenciales" icono={KeyRound} titulo="Credenciales del agente"
-      ayuda={cerrado ? 'Ya se cargaron las tres. Este ticket quedó cerrado.' : 'Escribe el usuario y la contraseña que creaste en cada sistema. Con los tres, el ticket se cierra solo y se avisa por Telegram.'}>
+      ayuda={cerrado ? 'Ya se cargaron las tres. Este ticket quedó cerrado.' : 'Escribe el usuario y la contraseña que creaste en cada sistema. Con CRM, CROCO y Voiso el ticket se cierra solo y se avisa por Telegram; Theatlant es opcional.'}>
       {a && (
         <div className="cc-agente">
           <span><User size={15} /> <b>{a.nombre}</b> <code>{a.codigo}</code>{a.nombre_real && a.nombre_real !== a.nombre ? ` · ${a.nombre_real}` : ''}</span>
@@ -180,18 +183,18 @@ export default function CargarCredenciales({ ticket, puedeCargar, puedeVer, onHe
           </button>
         </div>
       )}
-      <Progreso valor={listos} total={datos.sistemas.length} etiqueta="sistemas listos" />
+      <Progreso valor={listos} total={obligatorios.length} etiqueta="sistemas listos" />
 
       <div className="cc-sistemas">
         {datos.sistemas.map(s => {
           const activo = s.perfil?.estado === 'activo';
           const editable = puedeCargar && !cerrado;
           return (
-            <div key={s.id} className={`cc-sistema ui-tono-${activo ? 'ok' : 'ambar'}`}>
+            <div key={s.id} className={`cc-sistema ui-tono-${activo ? 'ok' : s.opcional ? 'neutro' : 'ambar'}`}>
               <div className="cc-cabeza">
                 {activo ? <CheckCircle2 size={18} /> : <Clock size={18} />}
-                <b>{s.nombre}</b>
-                <Indicador tono={activo ? 'ok' : 'ambar'}>{activo ? 'Listo' : 'Pendiente'}</Indicador>
+                <b>{s.nombre}</b>{s.opcional && <small className="cc-opcional">opcional</small>}
+                <Indicador tono={activo ? 'ok' : s.opcional ? 'neutro' : 'ambar'}>{activo ? 'Listo' : s.opcional ? 'Sin cargar' : 'Pendiente'}</Indicador>
               </div>
               {editable ? (
                 <CamposPerfil sistema={s} defs={defs} valores={form[s.id]} onCambiar={(c, v) => cambiar(s.id, c, v)}
@@ -213,7 +216,7 @@ export default function CargarCredenciales({ ticket, puedeCargar, puedeVer, onHe
           {sinUsuario && <p className="form-error">Escribe el usuario de {sinUsuario.nombre}: sin usuario no se guarda su contraseña.</p>}
           {error && <p className="form-error">{error}</p>}
           <button className="btn btn-primary" disabled={guardando || !conUsuario || !!sinUsuario} onClick={guardar}>
-            <Save size={15} /> {conUsuario === datos.sistemas.length ? 'Guardar y cerrar el ticket' : 'Guardar lo que tengo'}
+            <Save size={15} /> {cierra ? 'Guardar y cerrar el ticket' : 'Guardar lo que tengo'}
           </button>
         </div>
       )}

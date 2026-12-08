@@ -92,3 +92,4 @@
 .cp-guardada-txt { display: inline-flex; align-items: center; gap: 5px; color: var(--neon-green, var(--text-muted)); }
 .cp-visible { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .cp-visible code { padding: 2px 8px; border-radius: 6px; background: rgba(0,245,255,.08); border: 1px solid rgba(0,245,255,.3); user-select: all; word-break: break-all; }
+.cc-opcional { font-size: var(--fs-xs); color: var(--text-muted); margin-left: 6px; font-weight: 400; }
