@@ -96,7 +96,7 @@ const GUIAS = [
   [/^\/(inventario|equipos)/, 'Solo consulta: los equipos se cargan al dar de alta un agente en Edificios 3D.'],
   [/^\/dashboard/, 'Números para mirar: toca una barra o tarjeta para ver esos equipos.'],
   [/^\/gastos/, 'Compras y suscripciones de IT, mes a mes.'],
-  [/^\/boton-magico/, 'Estado en vivo de Action1 por número de serie y wipe remoto, equipo por equipo o edificio completo.'],
+  [/^\/boton-magico/, 'Estado en vivo por número de serie y wipe remoto, equipo por equipo o edificio completo.'],
   [/^\/gobernanza/, 'El SGSI en capas: qué protegemos, cómo y qué falta para cumplir.'],
   [/^\/(usuarios|integraciones|catalogos|sistema)/, 'Quién entra al sistema, los avisos por Telegram y las listas de opciones.'],
 ];

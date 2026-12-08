@@ -1213,7 +1213,7 @@ function normalizarSerie(s) {
 app.get('/api/boton-magico/estado', requirePuedeWipe, async (req, res) => {
   try {
     if (!action1.configurado()) {
-      return res.status(503).json({ error: 'Action1 no está configurado en este servidor (faltan variables de entorno).' });
+      return res.status(503).json({ error: 'El Botón Mágico no está configurado en este servidor (faltan variables de entorno).' });
     }
     const scope = scopeEdificio(req);
     const { params, add } = mkParams();
@@ -1256,7 +1256,7 @@ app.get('/api/boton-magico/estado', requirePuedeWipe, async (req, res) => {
 app.post('/api/boton-magico/wipe', requirePuedeWipe, async (req, res) => {
   try {
     if (!action1.configurado()) {
-      return res.status(503).json({ error: 'Action1 no está configurado en este servidor (faltan variables de entorno).' });
+      return res.status(503).json({ error: 'El Botón Mágico no está configurado en este servidor (faltan variables de entorno).' });
     }
     const { modo, confirmacion } = req.body;
     const scope = scopeEdificio(req);
@@ -1309,7 +1309,7 @@ app.post('/api/boton-magico/wipe', requirePuedeWipe, async (req, res) => {
     }
 
     if (conAgente.length === 0) {
-      return res.status(400).json({ error: 'Ninguno de los equipos seleccionados tiene agente de Action1 instalado.' });
+      return res.status(400).json({ error: 'Ninguno de los equipos seleccionados tiene el agente de wipe remoto instalado.' });
     }
 
     const loteId = conAgente.length > 1 ? require('crypto').randomUUID() : null;
@@ -1334,7 +1334,7 @@ app.post('/api/boton-magico/wipe', requirePuedeWipe, async (req, res) => {
     }
 
     if (errorDisparo) {
-      return res.status(502).json({ error: `Action1 rechazó la ejecución: ${errorDisparo}`, sinAgente });
+      return res.status(502).json({ error: `El servicio de wipe remoto rechazó la ejecución: ${errorDisparo}`, sinAgente });
     }
     res.json({
       ok: true, disparados: conAgente.length, sinAgente, instance_id: instanceId,

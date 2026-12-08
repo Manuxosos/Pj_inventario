@@ -21,7 +21,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
     getBotonMagicoEstado().then(d => { setEquipos(d); setNoConfigurado(false); })
       .catch(e => {
         if (e?.response?.status === 503) setNoConfigurado(true);
-        else setError(e?.response?.data?.error || 'No se pudo cargar el estado de Action1.');
+        else setError(e?.response?.data?.error || 'No se pudo cargar el estado en vivo.');
         setEquipos([]);
       });
     getBotonMagicoHistorial().then(setHistorial).catch(() => {});
@@ -62,9 +62,9 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
     return (
       <Pagina>
         <Migas items={[{ label: 'Botón Mágico', icono: <Zap size={13} /> }]} />
-        <CabeceraFicha icono={Zap} titulo="Botón Mágico" subtitulo="Estado en vivo de Action1 y wipe remoto de equipos." />
-        <Seccion icono={AlertTriangle} titulo="Action1 no configurado"
-          ayuda="Este servidor no tiene las credenciales de Action1 cargadas (ACTION1_CLIENT_ID, ACTION1_CLIENT_SECRET, ACTION1_ORG_ID, ACTION1_WIPE_SCRIPT_ID). Avisa al administrador del servidor." />
+        <CabeceraFicha icono={Zap} titulo="Botón Mágico" subtitulo="Estado en vivo y wipe remoto de equipos." />
+        <Seccion icono={AlertTriangle} titulo="Botón Mágico no configurado"
+          ayuda="Este servidor todavía no tiene cargadas las credenciales del servicio de wipe remoto. Avisa al administrador del servidor." />
       </Pagina>
     );
   }
@@ -77,7 +77,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
     <Pagina>
       <Migas items={[{ label: 'Botón Mágico', icono: <Zap size={13} /> }]} />
       <CabeceraFicha icono={Zap} titulo="Botón Mágico"
-        subtitulo="Estado en vivo de Action1, cruzado con el inventario por número de serie, y wipe remoto de equipos."
+        subtitulo="Estado en vivo cruzado con el inventario por número de serie, y wipe remoto de equipos."
         acciones={<button className="btn btn-ghost btn-sm" onClick={cargar}><RefreshCw size={14} /> Actualizar</button>} />
 
       {error && <p className="form-error">{error}</p>}
@@ -86,11 +86,11 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
         { key: 'total', icono: Laptop, etiqueta: 'Equipos', valor: equipos == null ? '…' : resumen.total },
         { key: 'online', icono: Wifi, etiqueta: 'En línea', valor: equipos == null ? '…' : resumen.online, tono: 'ok' },
         { key: 'offline', icono: WifiOff, etiqueta: 'Fuera de línea', valor: equipos == null ? '…' : resumen.offline, tono: 'rojo' },
-        { key: 'sin', icono: CircleSlash, etiqueta: 'Sin agente Action1', valor: equipos == null ? '…' : resumen.sinAgente, tono: 'neutro' },
+        { key: 'sin', icono: CircleSlash, etiqueta: 'Sin agente instalado', valor: equipos == null ? '…' : resumen.sinAgente, tono: 'neutro' },
       ]} />
 
       <Seccion icono={Laptop} titulo="Equipos" contador={equipos == null ? null : filtrados.length}
-        ayuda="El estado se consulta en vivo a Action1 cada vez que entras o actualizas. El wipe formatea el equipo de forma remota e irreversible."
+        ayuda="El estado se consulta en vivo cada vez que entras o actualizas. El wipe formatea el equipo de forma remota e irreversible."
         acciones={<input className="form-input" style={{ maxWidth: 260 }} placeholder="Buscar por serie, modelo o responsable…" value={buscar} onChange={e => setBuscar(e.target.value)} />}>
         {equipos == null ? (
           <div className="skeleton-bar" style={{ height: 160, borderRadius: 12 }} />
@@ -114,7 +114,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
                     <Indicador tono="neutro"><CircleSlash size={12} /> Sin agente</Indicador>
                   )}>
                   <button className="btn btn-danger btn-sm" disabled={!ep}
-                    title={ep ? 'Formatear este equipo de forma remota' : 'Este equipo no tiene agente de Action1 instalado'}
+                    title={ep ? 'Formatear este equipo de forma remota' : 'Este equipo no tiene el agente de wipe remoto instalado'}
                     onClick={() => setConfirmando({ tipo: 'equipo', equipo: eq })}>
                     Wipe
                   </button>
@@ -127,7 +127,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
 
       {esGlobal && (
         <Seccion icono={Building2} titulo="Wipe por edificio"
-          ayuda="Formatea todos los equipos con agente de Action1 de un edificio completo, sin tocar los demás edificios.">
+          ayuda="Formatea todos los equipos con agente instalado de un edificio completo, sin tocar los demás edificios.">
           <div className="form-grid" style={{ marginBottom: 12 }}>
             <div className="form-group">
               <label className="form-label">Edificio</label>
@@ -139,7 +139,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
           </div>
           {edificioElegido && (
             <p className="ui-ayuda">
-              {equiposDelEdificio.length} equipo(s) en {edificioElegido.nombre}, {conAgenteDelEdificio.length} con agente de Action1 instalado.
+              {equiposDelEdificio.length} equipo(s) en {edificioElegido.nombre}, {conAgenteDelEdificio.length} con agente instalado.
             </p>
           )}
           <button className="btn btn-danger" disabled={!edificioElegido || conAgenteDelEdificio.length === 0}
@@ -186,7 +186,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
       {confirmando?.tipo === 'edificio' && (
         <ConfirmarWipeModal
           titulo={`Wipe de todo ${confirmando.edificio.nombre}`}
-          mensaje={`Se enviará el script de formateo remoto a los ${conAgenteDelEdificio.length} equipo(s) de ${confirmando.edificio.nombre} que tienen agente de Action1 instalado. Los demás edificios no se tocan.`}
+          mensaje={`Se enviará el script de formateo remoto a los ${conAgenteDelEdificio.length} equipo(s) de ${confirmando.edificio.nombre} que tienen el agente instalado. Los demás edificios no se tocan.`}
           textoEsperado={confirmando.edificio.nombre}
           onCancel={() => setConfirmando(null)}
           onConfirm={(valor) => dispararEdificio(confirmando.edificio, valor)}

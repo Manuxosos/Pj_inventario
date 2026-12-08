@@ -24,7 +24,7 @@ async function obtenerToken() {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET }).toString(),
   });
-  if (!res.ok) throw new Error(`Action1: no se pudo autenticar (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(`No se pudo autenticar con el servicio de wipe remoto (HTTP ${res.status})`);
   const data = await res.json();
   // Renovamos 60s antes de que expire de verdad, para no quedarnos sin margen a mitad de una llamada.
   tokenCache = { token: data.access_token, expiraEn: Date.now() + (data.expires_in - 60) * 1000 };
@@ -42,7 +42,7 @@ async function llamar(path, opciones = {}) {
   try { data = texto ? JSON.parse(texto) : {}; } catch { data = { raw: texto }; }
   if (!res.ok) {
     const msg = data?.user_message || data?.developer_message || `HTTP ${res.status}`;
-    throw Object.assign(new Error(`Action1: ${msg}`), { status: res.status, data });
+    throw Object.assign(new Error(msg), { status: res.status, data });
   }
   return data;
 }
