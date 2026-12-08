@@ -35,7 +35,21 @@ textarea:focus-visible {
   --danger:        var(--neon-pink);
   --success:       var(--neon-green);
   --warning:       var(--neon-amber);
-  --radius: 8px;
+
+  /* Escala tipográfica única (6 niveles) */
+  --fs-xs:  12px; /* etiquetas, badges, códigos, ayudas */
+  --fs-sm:  13px; /* metadatos, migas, botones compactos */
+  --fs-md:  14px; /* texto base de UI, tablas, inputs */
+  --fs-lg:  16px; /* títulos de sección, filas principales */
+  --fs-xl:  20px; /* títulos de ficha y modales */
+  --fs-2xl: 28px; /* KPIs y métricas grandes */
+
+  /* Escala de radios única (4 niveles) */
+  --r-sm:   6px;
+  --r-md:   10px;
+  --r-lg:   14px;
+  --r-pill: 999px;
+  --radius: var(--r-md);
 
   /* Dark only */
   --bg:               #030810;

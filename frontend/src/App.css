@@ -35,26 +35,10 @@
   font-weight: 700;
   color: var(--neon-cyan);
   margin: 0;
-  text-shadow: 0 0 12px rgba(0,245,255,0.5);
   letter-spacing: 0.02em;
 }
 
 .sidebar-nav { display: flex; flex-direction: column; gap: 3px; }
-
-.sidebar-grupo { display: flex; flex-direction: column; gap: 3px; margin-top: 14px; }
-
-.sidebar-grupo-label {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-muted);
-  opacity: 0.65;
-  padding: 0 10px;
-  margin-bottom: 4px;
-}
-
-.edificio-selector { display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
 
 /* ── Links de navegación (sidebar) ── */
 .nav-tab {
@@ -68,8 +52,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  transition: all 0.2s;
   width: 100%;
+  position: relative;
+  transition: color var(--dur-rapida), background var(--dur-rapida), border-color var(--dur-rapida);
 }
 .nav-tab:hover {
   color: var(--neon-cyan);
@@ -81,7 +66,6 @@
   border-color: rgba(0,245,255,0.35);
   background: rgba(0,245,255,0.08);
   font-weight: 600;
-  box-shadow: 0 0 12px rgba(0,245,255,0.15), inset 0 0 12px rgba(0,245,255,0.05);
 }
 
 /* ── Menú: contador junto a un módulo ── */
@@ -99,10 +83,9 @@
   position: sticky;
   top: 0;
   z-index: 90;
-  box-shadow: 0 0 30px rgba(0,245,255,0.06);
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(240px, 460px) 1fr;
   align-items: center;
-  justify-content: flex-end;
   gap: 16px;
   min-height: 56px;
 }
@@ -112,7 +95,7 @@
 /* ── Menú lateral: ancho o solo íconos ── */
 .app-sidebar { transition: width .28s cubic-bezier(.4,0,.2,1), padding .28s, box-shadow .28s; overflow-x: hidden; }
 .sidebar-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; }
-.sidebar-brand h1, .nav-txt, .sidebar-grupo-label { white-space: nowrap; transition: opacity .2s, transform .25s; }
+.sidebar-brand h1, .nav-txt { white-space: nowrap; transition: opacity .2s, transform .25s; }
 .sidebar-toggle { flex-shrink: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; cursor: pointer;
   color: var(--text-muted); background: transparent; border: 1px solid transparent; transition: color .2s, border-color .2s, background .2s, transform .2s; }
 .sidebar-toggle:hover { color: var(--neon-cyan); border-color: rgba(0,245,255,.3); background: rgba(0,245,255,.06); }
@@ -125,9 +108,7 @@
 .app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-brand { padding: 0; }
 .app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-brand h1,
 .app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-txt { opacity: 0; width: 0; overflow: hidden; transform: translateX(-8px); }
-.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 6px; background: var(--glass-border); opacity: 1; }
 .app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-tab { justify-content: center; padding: 10px 0; gap: 0; }
-.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-tab:hover { transform: scale(1.08); }
 .app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 15px; padding: 0 4px; font-size: 9.5px; }
 .app-sidebar.colapsada:not(.app-sidebar-abierta) .ico-abrir { display: block; }
 .app-sidebar.colapsada:not(.app-sidebar-abierta) .ico-cerrar { display: none; }
@@ -141,7 +122,6 @@
   .app-sidebar:not(.app-sidebar-abierta) .sidebar-brand { padding: 0; }
   .app-sidebar:not(.app-sidebar-abierta) .sidebar-brand h1,
   .app-sidebar:not(.app-sidebar-abierta) .nav-txt { opacity: 0; width: 0; overflow: hidden; }
-  .app-sidebar:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 6px; background: var(--glass-border); opacity: 1; }
   .app-sidebar:not(.app-sidebar-abierta) .nav-tab { justify-content: center; padding: 10px 0; gap: 0; }
   .app-sidebar:not(.app-sidebar-abierta) .nav-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 15px; padding: 0 4px; font-size: 9.5px; }
   .app-sidebar:not(.app-sidebar-abierta) .ico-abrir { display: block; }
@@ -152,11 +132,12 @@
 }
 
 /* ── Barra superior: sección | buscador | edificio y usuario ── */
-.app-topbar { display: grid; grid-template-columns: 1fr minmax(240px, 460px) 1fr; justify-content: initial; }
-.topbar-izq { min-width: 0; }
+.topbar-izq { min-width: 0; display: flex; align-items: center; gap: 12px; }
 .topbar-seccion { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.topbar-seccion svg { color: var(--neon-cyan); filter: drop-shadow(0 0 6px rgba(0,245,255,.5)); }
+.topbar-seccion svg { color: var(--neon-cyan); }
+/* Si la pantalla ya tiene migas, el título de la barra sobra */
+.app-content:has(.ui-migas) .topbar-seccion { display: none; }
 .topbar-buscar { display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 8px 0 14px; border-radius: 12px; cursor: text; font: inherit;
   color: var(--text-muted); background: rgba(0,245,255,.04); border: 1px solid var(--glass-border); transition: border-color .2s, box-shadow .25s, background .2s; }
 .topbar-buscar span { flex: 1; text-align: left; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -164,9 +145,15 @@
 .topbar-buscar:hover, .topbar-buscar:focus-visible { border-color: rgba(0,245,255,.5); background: rgba(0,245,255,.07); box-shadow: 0 0 18px rgba(0,245,255,.15); outline: none; }
 .topbar-buscar:hover svg { color: var(--neon-cyan); }
 .app-topbar-right { flex-wrap: nowrap; }
-.topbar-edificio { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
-  color: var(--neon-cyan); background: rgba(0,245,255,.06); border: 1px solid rgba(0,245,255,.3); white-space: nowrap; transition: background .2s, box-shadow .2s; }
-.topbar-edificio:hover { background: rgba(0,245,255,.12); box-shadow: 0 0 14px rgba(0,245,255,.25); }
+.topbar-edificio { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 12px; border-radius: var(--r-pill);
+  color: var(--neon-cyan); background: rgba(0,245,255,.06); border: 1px solid rgba(0,245,255,.3); }
+.topbar-edificio:focus-within { border-color: var(--neon-cyan); }
+.topbar-edificio select { appearance: none; -webkit-appearance: none; border: none; background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 600;
+  padding: 0 22px 0 0; height: 100%; cursor: pointer; max-width: 190px; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 11px) 50%, calc(100% - 6px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.topbar-edificio select:focus-visible { outline: none; }
+.topbar-edificio option { background: var(--surface2); color: var(--text); }
 @media (max-width: 1100px) {
   .app-topbar { grid-template-columns: auto minmax(160px, 1fr) auto; gap: 12px; padding: 0 14px; }
   .topbar-buscar span, .topbar-buscar kbd { display: none; }
@@ -174,7 +161,7 @@
   .user-badge > div:last-child { display: none; }
   .user-badge { padding: 5px; }
 }
-@media (max-width: 600px) { .topbar-seccion { font-size: 0; } .topbar-edificio span { display: none; } }
+@media (max-width: 600px) { .topbar-seccion { font-size: 0; } .topbar-edificio select { max-width: 110px; } }
 
 /* ── Base compartida de los modales (overlay flotante centrado) ──
    Vive acá, en el CSS que carga siempre desde el arranque, y no en el
@@ -194,7 +181,6 @@
   justify-content: center;
   z-index: 1000;
   padding: 24px;
-  backdrop-filter: blur(4px);
   animation: modal-overlay-in 0.15s ease-out;
 }
 
@@ -294,8 +280,8 @@
   box-shadow: 0 0 16px color-mix(in srgb, var(--c) 18%, transparent), inset 0 0 16px color-mix(in srgb, var(--c) 6%, transparent);
 }
 
-.stat-icon { color: var(--c); filter: drop-shadow(0 0 4px var(--c)); line-height: 0; }
-.stat-num { font-family: var(--font-display); letter-spacing: -0.02em; font-size: 35px; font-weight: 800; color: var(--c); line-height: 1; text-shadow: 0 0 14px color-mix(in srgb, var(--c) 50%, transparent); }
+.stat-icon { color: var(--c); line-height: 0; }
+.stat-num { font-family: var(--font-display); letter-spacing: -0.02em; font-size: 35px; font-weight: 800; color: var(--c); line-height: 1; }
 .stat-label { font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
 
 /* ── Tabla genérica y utilitarios de texto (.equip-table, .text-muted, etc.) ──
@@ -370,7 +356,6 @@
 .model-cell { font-weight: 500; }
 .text-muted { color: var(--text-muted); }
 .small { font-size: 13px; }
-.mono { font-family: 'Consolas', 'Courier New', monospace; }
 
 .actions-cell {
   display: flex;
@@ -415,10 +400,7 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
-.legend-text {
-  font-size: 12px;
-  color: #94a3b8;
-}
+.legend-text { font-size: var(--fs-xs); color: var(--text-muted); }
 
 /* ── Logout icon ── */
 .btn-icon-neon {
@@ -602,11 +584,12 @@
 .full-width { grid-column: 1 / -1; }
 
 .form-error {
-  background: #fee2e2;
-  color: #991b1b;
+  background: color-mix(in srgb, var(--neon-pink) 12%, transparent);
+  color: var(--neon-pink);
+  border: 1px solid color-mix(in srgb, var(--neon-pink) 40%, transparent);
   padding: 10px 14px;
-  border-radius: var(--radius);
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
 }
 
 .form-hint {
@@ -627,12 +610,12 @@
   letter-spacing: 0.04em;
 }
 
-.badge-green  { background: rgba(0,255,157,0.1);  color: var(--neon-green);  border: 1px solid rgba(0,255,157,0.25);  text-shadow: 0 0 8px rgba(0,255,157,0.5); }
-.badge-blue   { background: rgba(0,245,255,0.1);  color: var(--neon-cyan);   border: 1px solid rgba(0,245,255,0.25);  text-shadow: 0 0 8px rgba(0,245,255,0.5); }
-.badge-yellow { background: rgba(255,184,0,0.1);  color: var(--neon-amber);  border: 1px solid rgba(255,184,0,0.25);  text-shadow: 0 0 8px rgba(255,184,0,0.5); }
-.badge-red    { background: rgba(255,61,127,0.1); color: var(--neon-pink);   border: 1px solid rgba(255,61,127,0.25); text-shadow: 0 0 8px rgba(255,61,127,0.5); }
+.badge-green  { background: rgba(0,255,157,0.1);  color: var(--neon-green);  border: 1px solid rgba(0,255,157,0.25); }
+.badge-blue   { background: rgba(0,245,255,0.1);  color: var(--neon-cyan);   border: 1px solid rgba(0,245,255,0.25); }
+.badge-yellow { background: rgba(255,184,0,0.1);  color: var(--neon-amber);  border: 1px solid rgba(255,184,0,0.25); }
+.badge-red    { background: rgba(255,61,127,0.1); color: var(--neon-pink);   border: 1px solid rgba(255,61,127,0.25); }
 .badge-gray   { background: rgba(58,106,136,0.1); color: var(--text-muted);  border: 1px solid rgba(58,106,136,0.25); }
-.badge-purple { background: rgba(191,95,255,0.1); color: var(--neon-purple); border: 1px solid rgba(191,95,255,0.25); text-shadow: 0 0 8px rgba(191,95,255,0.5); }
+.badge-purple { background: rgba(191,95,255,0.1); color: var(--neon-purple); border: 1px solid rgba(191,95,255,0.25); }
 
 /* Estado de equipo: color reservado + icono + texto */
 .badge-estado {
@@ -641,10 +624,9 @@
   background: color-mix(in srgb, var(--c) 12%, transparent);
   color: var(--c);
   border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
-  text-shadow: 0 0 8px color-mix(in srgb, var(--c) 50%, transparent);
   white-space: nowrap;
 }
-.badge-estado svg { flex-shrink: 0; filter: drop-shadow(0 0 3px var(--c)); }
+.badge-estado svg { flex-shrink: 0; }
 .badge-estado-uso        { --c: var(--estado-uso); }
 .badge-estado-disponible { --c: var(--estado-disponible); }
 .badge-estado-revision   { --c: var(--estado-revision); }
@@ -699,48 +681,8 @@
 .leyenda-estados li { display: inline-flex; align-items: center; gap: 5px; }
 .leyenda-estados li svg { color: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
 
-/* ══ Menú reactivo ══════════════════════════════════════════════════════ */
-.nav-tab { position: relative; overflow: hidden; transition: color .18s, background .18s, border-color .18s, box-shadow .25s, transform .18s cubic-bezier(.34,1.56,.64,1); }
-.nav-tab svg { transition: transform .3s cubic-bezier(.34,1.56,.64,1), filter .2s; flex-shrink: 0; }
-.nav-tab:hover { transform: translateX(4px); }
-.nav-tab:hover svg { transform: scale(1.18) rotate(-6deg); filter: drop-shadow(0 0 6px var(--neon-cyan)); }
-.nav-tab:active { transform: translateX(2px) scale(.97); }
-/* barra luminosa que crece al activar */
+/* ══ Menú: sobrio. Cambia el color y el activo lleva su barra a la izquierda ══ */
+.nav-tab svg { flex-shrink: 0; }
 .nav-tab::before { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 3px; border-radius: 0 3px 3px 0;
-  background: var(--neon-cyan); box-shadow: 0 0 10px var(--neon-cyan); transform: scaleY(0); transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
-.nav-tab.active::before { transform: scaleY(1); }
-/* brillo que barre el botón al pasar */
-.nav-tab::after { content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, rgba(0,245,255,.14) 50%, transparent 70%); transform: translateX(-110%); }
-.nav-tab:hover::after { transform: translateX(110%); transition: transform .6s ease; }
-/* sin animación del ícono activo: distrae */
-@keyframes nav-icono-pop { 0% { transform: scale(.6) rotateY(180deg); } 100% { transform: none; } }
-/* sin latido del contador: distrae */
-@keyframes nav-badge-late { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--neon-amber) 40%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
-
-/* ══ Armado holográfico ═════════════════════════════════════════════════ */
-/* Lo hace animacion3d.js bloque por bloque (solo transform/opacity). Mientras
-   dura, el bloque lleva un borde cian fijo que no se repinta. */
-.holo-on { box-shadow: 0 0 0 1px rgba(0,245,255,.85), 0 0 18px rgba(0,245,255,.45) !important; will-change: transform, opacity; }
-
-@media (prefers-reduced-motion: reduce) {
-  .nav-tab.active svg, .nav-badge { animation: none; }
-  .nav-tab:hover, .nav-tab:active, .nav-tab:hover svg { transform: none; }
-}
-
-/* Láser de escaneo que recorre la página al entrar (estilo HUD) */
-.app-main { position: relative; }
-.hud-scan { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
-.hud-scan::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 100%;
-  background: linear-gradient(to bottom, transparent calc(100% - 90px), rgba(0,245,255,.10) calc(100% - 2px), #00f5ff calc(100% - 2px));
-  transform: translateY(-100%); animation: hud-scan .7s cubic-bezier(.4,0,.2,1) forwards; will-change: transform; }
-@keyframes hud-scan { 85% { opacity: 1; } to { transform: translateY(0); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .hud-scan { display: none; } }
-
-/* Botón de inicio: vuelve a la pantalla de todos los edificios */
-.topbar-izq { display: flex; align-items: center; gap: 12px; }
-.topbar-home { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; cursor: pointer;
-  color: var(--neon-cyan); background: rgba(0,245,255,.06); border: 1px solid rgba(0,245,255,.3); transition: background .2s, box-shadow .25s, transform .2s cubic-bezier(.34,1.56,.64,1); }
-.topbar-home:hover { background: rgba(0,245,255,.14); box-shadow: 0 0 16px rgba(0,245,255,.35); transform: translateY(-1px) scale(1.05); }
-.topbar-home:active { transform: scale(.92); }
-@media (prefers-reduced-motion: reduce) { .topbar-home:hover, .topbar-home:active { transform: none; } }
+  background: var(--neon-cyan); opacity: 0; transition: opacity var(--dur-rapida); }
+.nav-tab.active::before { opacity: 1; }

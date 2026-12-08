@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } from 'react';
+import { useState, useEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText, ListTodo, Settings } from 'lucide-react';
 import Login from './components/Login';
@@ -6,7 +6,6 @@ import { getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo, get
 import Toast from './components/Toast';
 import { pestanaDe } from './adminPestanas';
 import { colorAgente } from './agenteColor';
-import { desarmar, vigilarArmado, PIEZAS_PAGINA } from './animacion3d';
 import './App.css';
 
 // Si se subió una versión nueva mientras la pestaña estaba abierta (o el
@@ -132,10 +131,6 @@ export default function App() {
   // Todo equipo se abre en su ficha, dentro de su recorrido
   const handleOpenEquipo = (equipoId) => { setMenuAbierto(false); navigate(`/equipos/${equipoId}`); };
 
-  // Al entrar a una sección, sus bloques se arman como holograma (también los
-  // que llegan después, cuando responde el servidor).
-  useLayoutEffect(() => vigilarArmado(document.querySelector('.app-main')), [location.key]);
-
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
   }, []);
@@ -152,6 +147,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [autenticado, esCredenciales]);
 
+  // Los contadores del menú se refrescan al cambiar de sección (Edificios,
+  // Tickets, Pendientes…), no en cada paso del recorrido Edificio › Piso › Mesa.
+  const seccionActual = location.pathname.split('/')[1] || '';
+
   // Contador de tareas abiertas junto a "Tareas" en el menú
   const [tareasAbiertas, setTareasAbiertas] = useState(0);
   useEffect(() => {
@@ -159,7 +158,7 @@ export default function App() {
     getTareas()
       .then(ts => setTareasAbiertas(ts.filter(t => t.estado === 'Pendiente' || t.estado === 'En curso').length))
       .catch(() => {});
-  }, [autenticado, esCredenciales, location.pathname, refresh, edificioSel]);
+  }, [autenticado, esCredenciales, seccionActual, refresh, edificioSel]);
 
   // Tickets sin cerrar, junto a "Tickets" en el menú
   const [ticketsAbiertos, setTicketsAbiertos] = useState(0);
@@ -168,30 +167,43 @@ export default function App() {
     getColaTickets({ estado: 'abierto,en_curso,esperando' })
       .then(d => setTicketsAbiertos((d.tickets || []).length))
       .catch(() => {});
-  }, [autenticado, location.pathname, refresh, edificioSel]);
+  }, [autenticado, seccionActual, refresh, edificioSel]);
 
   // Pedidos de valores nuevos para los catálogos (los hacen los IT)
   const [pedidosCatalogo, setPedidosCatalogo] = useState(0);
   useEffect(() => {
     if (!autenticado || !esAdmin) return;
     getSolicitudesCatalogo('pendiente').then(l => setPedidosCatalogo(l.length)).catch(() => {});
-  }, [autenticado, esAdmin, location.pathname, refresh]);
+  }, [autenticado, esAdmin, seccionActual, refresh]);
 
   useEffect(() => {
     if (!esGlobal) return;
     getEdificios().then(setEdificios).catch(() => {});
   }, [esGlobal]);
 
-  // El edificio que se recorre pasa a ser el edificio en foco: Inventario,
-  // Tickets, Reportes y Gastos se abren filtrados por él.
+  // Edificio en foco: Inventario, Tickets, Reportes y Gastos se filtran por él.
+  // Se cambia desde el selector de la barra superior (null = todos) o al
+  // entrar a un edificio del recorrido.
+  const fijarEdificio = (id) => {
+    setEdificioSel(id);
+    setEdificioActivo(id);
+    if (id == null) sessionStorage.removeItem(EDIFICIO_KEY);
+    else sessionStorage.setItem(EDIFICIO_KEY, String(id));
+  };
+  const cambiarEdificio = (id) => {
+    fijarEdificio(id);
+    // Si se está recorriendo un edificio, se pasa al elegido (o a la lista)
+    if (/^\/edificios\/\d+/.test(location.pathname)) navigate(id != null ? `/edificios/${id}` : '/edificios');
+  };
+  // Entrar a /edificios/:id lo deja en foco. Solo cuando la dirección cambia
+  // de edificio: después el selector manda (ya no queda "atrapado").
   const edificioEnRuta = /^\/edificios\/(\d+)/.exec(location.pathname)?.[1];
   const idEnRuta = esGlobal && edificioEnRuta != null ? parseInt(edificioEnRuta) : null;
-  if (idEnRuta != null && idEnRuta !== edificioSel) setEdificioSel(idEnRuta);
-  useEffect(() => {
-    if (idEnRuta == null) return;
-    setEdificioActivo(idEnRuta);
-    sessionStorage.setItem(EDIFICIO_KEY, String(idEnRuta));
-  }, [idEnRuta]);
+  const [idEnRutaPrevio, setIdEnRutaPrevio] = useState(undefined); // undefined: primera vez
+  if (idEnRuta !== idEnRutaPrevio) {
+    setIdEnRutaPrevio(idEnRuta);
+    if (idEnRuta != null && idEnRuta !== edificioSel) fijarEdificio(idEnRuta);
+  }
 
   // Logout automático por inactividad (15 min sin mouse/teclado/scroll).
   useEffect(() => {
@@ -231,18 +243,6 @@ export default function App() {
   const showToast = (message, type = 'success') => setToast({ message, type });
 
   const navClass = ({ isActive }) => `nav-tab ${isActive ? 'active' : ''}`;
-  // Cambio de página en 3D: primero se desarman los bloques de la página
-  // actual y después navega; la nueva se arma sola (CSS .tab-fade).
-  const navegar3D = (e) => {
-    cerrarMenu();
-    const a = e.currentTarget;
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    if (a.getAttribute('aria-current') === 'page') return;
-    e.preventDefault();
-    const to = a.getAttribute('href');
-    const state = to === '/inventario' ? { filtros: null } : undefined;
-    desarmar(PIEZAS_PAGINA).then(() => navigate(to, { state }));
-  };
   const cerrarMenu = () => setMenuAbierto(false);
 
   const userBadge = userInfo && (
@@ -269,7 +269,7 @@ export default function App() {
     { to: '/tickets', icono: Ticket, label: 'Tickets', badge: ticketsAbiertos, activo: location.pathname === '/tickets' || location.pathname.startsWith('/tickets/') },
     { to: '/inventario', icono: ClipboardList, label: 'Inventario', activo: location.pathname === '/inventario' || location.pathname.startsWith('/equipos/') },
     { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
-    { to: esAdmin ? '/gobernanza' : '/gastos', icono: Settings, label: 'Administración', activo: enAdmin, badge: esAdmin ? pedidosCatalogo : 0 },
+    { to: esAdmin ? '/gobernanza' : '/gastos', icono: esAdmin ? Settings : Wallet, label: esAdmin ? 'Administración' : 'Gastos y reportes', activo: enAdmin, badge: esAdmin ? pedidosCatalogo : 0 },
   ];
 
   const sidebar = (
@@ -277,7 +277,7 @@ export default function App() {
       <aside className={`app-sidebar ${colapsado ? 'colapsada' : ''} ${menuAbierto ? 'app-sidebar-abierta' : ''}`}>
         <div className="sidebar-cabeza">
           <Link to="/edificios" className="sidebar-brand" onClick={cerrarMenu} title="OfficeTech">
-            <Monitor size={24} color="#60a5fa" />
+            <Monitor size={24} color="var(--neon-cyan)" />
             <h1>OfficeTech</h1>
           </Link>
           <button className="sidebar-toggle" onClick={alternarMenu}
@@ -288,7 +288,7 @@ export default function App() {
 
         <nav className="sidebar-nav">
           {MENU.filter(it => it.ver !== false && (!esCredenciales || it.to === '/tickets')).map(({ to, icono: Icono, label, badge, activo }) => (
-            <NavLink key={label} to={to} className={({ isActive }) => navClass({ isActive: activo ?? isActive })} title={label} onClick={navegar3D}
+            <NavLink key={label} to={to} className={({ isActive }) => navClass({ isActive: activo ?? isActive })} title={label} onClick={cerrarMenu}
               state={to === '/inventario' ? { filtros: null } : undefined}>
               <Icono size={16} /> <span className="nav-txt">{label}</span>
               {badge > 0 && <span className="nav-badge" aria-label={`${badge} pendientes`}>{badge}</span>}
@@ -308,12 +308,11 @@ export default function App() {
   };
   const pestana = pestanaDe(location.pathname);
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
-    || (pestana ? [Settings, `Administración · ${pestana[1]}`] : null)
+    || (pestana ? [Settings, esAdmin ? `Administración · ${pestana[1]}` : pestana[1]] : null)
     || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente']
       : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios']
       : location.pathname.startsWith('/tickets/') ? [Ticket, 'Ticket']
       : location.pathname.startsWith('/equipos/') ? [ClipboardList, 'Ficha del equipo'] : [Sun, '']);
-  const nombreEdificio = edificioSel == null ? 'Todos los edificios' : (edificios.find(e => e.id === edificioSel)?.nombre || 'Edificio');
 
   const topbar = (
     <header className="app-topbar">
@@ -329,9 +328,15 @@ export default function App() {
 
       <div className="app-topbar-right">
         {esGlobal && (
-          <button className="topbar-edificio" onClick={() => navigate(edificioSel != null ? `/edificios/${edificioSel}` : '/edificios')} title="Ir al edificio en foco">
-            <Building2 size={14} /> <span>{nombreEdificio}</span>
-          </button>
+          <label className="topbar-edificio" title="Edificio en foco: filtra Inventario, Tickets, Gastos y Reportes">
+            <Building2 size={14} aria-hidden="true" />
+            <select value={edificioSel ?? ''} aria-label="Edificio en foco"
+              onChange={(e) => cambiarEdificio(e.target.value === '' ? null : parseInt(e.target.value))}>
+              <option value="">Todos los edificios</option>
+              {edificioSel != null && !edificios.some(e => e.id === edificioSel) && <option value={edificioSel}>Edificio</option>}
+              {edificios.map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}
+            </select>
+          </label>
         )}
         {userBadge}
         <button className="btn-icon-neon" onClick={handleLogout} title="Cerrar sesión" aria-label="Cerrar sesión">
@@ -350,7 +355,8 @@ export default function App() {
       <div className="app-content">
         {topbar}
         <main className="app-main">
-          <div key={location.key} className="tab-fade">
+          {/* Cambiar el edificio en foco vuelve a cargar la pantalla con el filtro nuevo */}
+          <div key={`${location.key}|${edificioSel ?? 'todos'}`} className="tab-fade">
             <Suspense fallback={<div className="tab-suspense-fallback">Cargando…</div>}>
               {contenido}
             </Suspense>

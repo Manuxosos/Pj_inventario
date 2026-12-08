@@ -3,7 +3,7 @@
 // migas arriba, cabecera de la ficha, el siguiente paso, tarjetas de resumen,
 // "qué falta aquí" y secciones apiladas. Los flujos de más de un paso usan
 // FlujoGuiado.
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, ArrowRight, AlertTriangle, CheckCircle2, X, ChevronLeft } from 'lucide-react';
 import './ui.css';
@@ -70,12 +70,16 @@ export function SiguientePaso({ etiqueta = 'Siguiente paso', texto, detalle, pas
 export function TarjetasResumen({ items }) {
   return (
     <div className="ui-tarjetas">
-      {items.map(({ key, icono: Icono, etiqueta, valor, tono = 'neutro', onClick }) => (
-        <button key={key} type="button" className={`ui-tarjeta ui-tono-${tono}`} onClick={onClick} disabled={!onClick}>
-          <span className="ui-tarjeta-etq">{Icono && <Icono size={14} />} {etiqueta}</span>
-          <b>{valor}</b>
-        </button>
-      ))}
+      {items.map(({ key, icono: Icono, etiqueta, valor, tono = 'neutro', onClick, title }) => {
+        // Sin acción es un dato, no un botón deshabilitado (lectores de pantalla y teclado)
+        const Tag = onClick ? 'button' : 'div';
+        return (
+          <Tag key={key} type={onClick ? 'button' : undefined} className={`ui-tarjeta ui-tono-${tono}`} onClick={onClick} title={title}>
+            <span className="ui-tarjeta-etq">{Icono && <Icono size={14} />} {etiqueta}</span>
+            <b>{valor}</b>
+          </Tag>
+        );
+      })}
     </div>
   );
 }
@@ -140,14 +144,25 @@ export function Indicador({ tono = 'neutro', children, title }) {
 export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal = 'Confirmar', resumen, tituloResumen = 'Confirmar' }) {
   const [i, setI] = useState(0);
   const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState('');
+  // Escape cierra (salvo mientras guarda)
+  useEffect(() => {
+    const alTeclear = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !enviando) onCerrar?.(); };
+    window.addEventListener('keydown', alTeclear);
+    return () => window.removeEventListener('keydown', alTeclear);
+  }, [enviando, onCerrar]);
   const total = pasos.length + (resumen ? 1 : 0);
   const enResumen = resumen && i === pasos.length;
   const actual = pasos[i];
   const ultimo = i === total - 1;
   const siguiente = async () => {
+    setError('');
     if (!ultimo) { setI(i + 1); return; }
     setEnviando(true);
-    try { await onFinalizar(); } finally { setEnviando(false); }
+    try { await onFinalizar(); } catch (e) {
+      // Si quien llama no mostró el error, se muestra aquí en vez de quedar en silencio
+      setError(e?.response?.data?.error || e?.message || 'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
+    } finally { setEnviando(false); }
   };
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onCerrar()}>
@@ -162,8 +177,9 @@ export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal =
           ))}
         </ol>
         <div className="modal-body">{enResumen ? resumen() : actual.render()}</div>
+        {error && <p className="form-error ui-flujo-error" role="alert">{error}</p>}
         <div className="modal-footer">
-          {i > 0 ? <button className="btn btn-ghost" onClick={() => setI(i - 1)}><ChevronLeft size={14} /> Atrás</button> : <button className="btn btn-ghost" onClick={onCerrar}>Cancelar</button>}
+          {i > 0 ? <button className="btn btn-ghost" onClick={() => { setError(''); setI(i - 1); }}><ChevronLeft size={14} /> Atrás</button> : <button className="btn btn-ghost" onClick={onCerrar}>Cancelar</button>}
           <button className="btn btn-primary" disabled={enviando || (!enResumen && actual?.valido === false)} onClick={siguiente}>
             {enviando ? 'Guardando…' : ultimo ? textoFinal : 'Siguiente'}
           </button>
