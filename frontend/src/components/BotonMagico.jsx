@@ -4,10 +4,34 @@ import { getBotonMagicoEstado, getBotonMagicoHistorial, dispararWipe } from '../
 import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Seccion, Indicador } from './ui';
 import { fmtDate } from './Dashboard';
 
-// TODO: confirmar con un ejemplo real qué texto exacto devuelve el servicio
-// para "conectado ahora" — por ahora se asume que contiene "online".
+// El servicio usa "Connected"/"Disconnected" para el estado de conexión
+// (confirmado con un equipo real) — "online_status" es otro campo (si el
+// último chequeo de conexión se pudo hacer), no la conexión en sí.
 function esOnline(ep) {
-  return !!ep && /online/i.test(ep.status || '');
+  return !!ep && (ep.status || '').trim().toLowerCase() === 'connected';
+}
+
+// Las fechas del servicio vienen como "2026-11-30_14-23-51", que Date() no
+// puede parsear directo — se convierte a un formato ISO-like antes de usar
+// fmtDate.
+function fechaAction1(v) {
+  if (!v) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})$/.exec(v);
+  return m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}` : v;
+}
+
+// missing_updates y vulnerabilities vienen como {"critical":1,"other":13}
+// (a veces ya objeto, a veces el JSON como texto)
+function fmtConteo(raw) {
+  if (raw == null) return '—';
+  let o = raw;
+  if (typeof raw === 'string') {
+    try { o = JSON.parse(raw); } catch { return raw; }
+  }
+  const partes = [];
+  if (o.critical) partes.push(`${o.critical} crítica${o.critical === 1 ? '' : 's'}`);
+  if (o.other) partes.push(`${o.other} otra${o.other === 1 ? '' : 's'}`);
+  return partes.length ? partes.join(' · ') : 'Ninguna';
 }
 
 // Reservado a admin y a la(s) cuenta(s) con puede_wipe=true (ver App.jsx y
@@ -85,11 +109,11 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
         </span>
         <span className="ui-fila-extra">
           {ep ? (
-            <Indicador tono={tono} title={ep.last_seen ? `Última conexión: ${fmtDate(ep.last_seen)}` : ''}>
+            <Indicador tono={tono} title={ep.last_seen ? `Última conexión: ${fmtDate(fechaAction1(ep.last_seen))}` : ''}>
               <span style={{ color: `var(--${online ? 'neon-green' : 'neon-pink'})`, display: 'inline-flex' }}>
                 {online ? <Wifi size={12} /> : <WifiOff size={12} />}
               </span>
-              {ep.status || 'Desconocido'}
+              {online ? 'Conectado' : 'Desconectado'}
             </Indicador>
           ) : (
             <Indicador tono="neutro"><CircleSlash size={12} /> Sin agente</Indicador>
@@ -245,30 +269,14 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
   );
 }
 
-// Nombres más legibles para los campos que devuelve el servicio en vivo
-// (fields=*); lo que no esté acá se muestra tal cual vino.
-const ETIQUETA_CAMPO = {
-  OS: 'Sistema operativo', os: 'Sistema operativo', status: 'Estado',
-  last_seen: 'Última conexión', missing_updates: 'Actualizaciones pendientes',
-  vulnerabilities: 'Vulnerabilidades', installed_software: 'Software instalado',
-  software: 'Software instalado', applications: 'Software instalado',
-  ip_address: 'Dirección IP', ip: 'Dirección IP', domain: 'Dominio',
-};
-const etiquetaCampo = (k) => ETIQUETA_CAMPO[k] || k;
+const legible = (v) => (v == null || v === '' ? '—' : String(v));
+const SI_NO = { Yes: 'Sí', No: 'No' };
 
-function valorLegible(v) {
-  if (v == null || v === '') return '—';
-  if (Array.isArray(v)) {
-    if (v.length === 0) return 'Ninguno';
-    return v.map(x => (typeof x === 'object' ? (x.name || x.title || JSON.stringify(x)) : String(x))).join(', ');
-  }
-  if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
-}
-
-// Datos en vivo del equipo (lo que el rol dado de alta en el servicio puede
-// ver): se muestra todo lo que llega, sin filtrar campo por campo, porque no
-// sabemos de antemano qué nombre usa el servicio para "software instalado".
+// Lo importante para un admin o un jefe mirando un equipo puntual: estado,
+// quién y qué sistema operativo tiene, salud básica (parches,
+// vulnerabilidades, reinicio pendiente). Se deja afuera todo lo interno del
+// servicio (URLs de la API, grupos de Active Directory, atributos
+// personalizados vacíos, etc.)
 function DetalleEquipoModal({ eq, onClose }) {
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose(); };
@@ -277,12 +285,24 @@ function DetalleEquipoModal({ eq, onClose }) {
   }, [onClose]);
 
   const ep = eq.action1;
-  const OCULTOS = new Set(['id', 'serial', 'name', 'device_name']);
-  const campos = ep ? Object.entries(ep).filter(([k]) => !OCULTOS.has(k)) : [];
+  const online = ep && esOnline(ep);
+  const filas = ep ? [
+    ['Estado', online ? 'Conectado' : 'Desconectado'],
+    ['Última conexión', ep.last_seen ? fmtDate(fechaAction1(ep.last_seen)) : '—'],
+    ['Dirección IP', legible(ep.address)],
+    ['Usuario de Windows', legible(ep.user)],
+    ['Sistema operativo', legible(ep.OS)],
+    ['Procesador', [ep.CPU_name, ep.CPU_size].filter(Boolean).join(' · ') || '—'],
+    ['RAM', legible(ep.RAM)],
+    ['Disco', legible(ep.disk)],
+    ['Actualizaciones pendientes', fmtConteo(ep.missing_updates)],
+    ['Vulnerabilidades', fmtConteo(ep.vulnerabilities)],
+    ['Reinicio pendiente', SI_NO[ep.reboot_required] || legible(ep.reboot_required)],
+  ] : [];
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: 560, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-box" style={{ maxWidth: 480, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <h2>{eq.marca_modelo || eq.numero_serie || `Equipo #${eq.equipo_id}`}</h2>
           <button className="modal-close" onClick={onClose} aria-label="Cerrar">✕</button>
@@ -293,14 +313,12 @@ function DetalleEquipoModal({ eq, onClose }) {
           </p>
           {!ep ? (
             <p className="ui-ayuda">Este equipo no tiene el agente de wipe remoto instalado — no hay datos en vivo para mostrar.</p>
-          ) : campos.length === 0 ? (
-            <p className="ui-ayuda">El servicio no devolvió más datos para este equipo.</p>
           ) : (
-            <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, auto) 1fr', gap: '10px 16px', margin: 0 }}>
-              {campos.map(([k, v]) => (
-                <Fragment key={k}>
-                  <dt style={{ color: 'var(--text-muted)', fontSize: 13 }}>{etiquetaCampo(k)}</dt>
-                  <dd style={{ margin: 0, wordBreak: 'break-word' }}>{k === 'last_seen' && v ? fmtDate(v) : valorLegible(v)}</dd>
+            <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(160px, auto) 1fr', gap: '10px 16px', margin: 0 }}>
+              {filas.map(([label, valor]) => (
+                <Fragment key={label}>
+                  <dt style={{ color: 'var(--text-muted)', fontSize: 13 }}>{label}</dt>
+                  <dd style={{ margin: 0, wordBreak: 'break-word' }}>{valor}</dd>
                 </Fragment>
               ))}
             </dl>
