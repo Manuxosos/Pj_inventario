@@ -181,3 +181,6 @@ button.ui-check:hover { background: color-mix(in srgb, var(--t) 8%, transparent)
 .ui-flujo-salir-caja b { font-size: var(--fs-lg); }
 .ui-flujo-salir-caja p { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
 .ui-flujo-salir-acciones { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+
+/* Aviso corto bajo un campo mal llenado */
+.form-error-txt { display: block; margin-top: 4px; font-size: var(--fs-xs); color: var(--neon-pink); }

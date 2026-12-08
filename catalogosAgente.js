@@ -95,6 +95,8 @@ const SISTEMAS = [
   { id: 'crm', nombre: 'CRM', campos: ['usuario', 'clave', 'marca', 'rol'] },
   { id: 'voiso', nombre: 'Voiso', campos: ['usuario', 'clave', 'extension'] },
   { id: 'croco', nombre: 'CROCO', campos: ['usuario', 'clave'] },
+  // Theatlant (telefonía): opcional, no cuenta para "listo para trabajar"
+  { id: 'theatlant', nombre: 'Theatlant', campos: ['usuario', 'clave'] },
   { id: 'telegram', nombre: 'Telegram', campos: ['usuario'] },
 ];
 

@@ -13,6 +13,7 @@ import { TIPOS_EQUIPO, tituloEquipo } from './inventario/equipo';
 import { IconoEquipo } from './inventario/FilaEquipo';
 import { rutaAgente } from '../recorrido';
 import { errorDe } from '../fichaAgente';
+import { nombrePropio, soloLetras, limpiarDocumento, documentoValido, SOLO_NUMEROS, limpiarCorreo, correoValido as correoBienEscrito } from '../validar';
 import './FichaAgente.css';
 import './inventario/inventario.css';
 import './SelectorAgente.css';
@@ -21,7 +22,6 @@ import './AltaAgente.css';
 const NUEVO_VACIO = { tipo: 'LAP', marca_modelo: '', numero_serie: '', procesador: '', ram: '', disco_duro: '', so: '' };
 const ACCESORIOS = [['cargador', 'Cargador'], ['mouse', 'Mouse'], ['audifonos', 'Audífonos']];
 const nombreEquipo = (eq) => `${eq.id_activo || 'Sin ID'} · ${tituloEquipo(eq)}`;
-const CORREO_RX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // "Esta persona ya pasó por la empresa…": el documento ya tiene ficha
 function AvisoAntecedente({ a }) {
@@ -98,7 +98,8 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
   const [nuevo, setNuevo] = useState(NUEVO_VACIO);
   const [acc, setAcc] = useState({ cargador: false, mouse: false, audifonos: false });
   const [correo, setCorreo] = useState({ modo: null, direccion: '' }); // modo: 'ahora' | 'pendiente'
-  const correoValido = correo.modo === 'pendiente' || (correo.modo === 'ahora' && CORREO_RX.test(correo.direccion.trim()));
+  const correoValido = correo.modo === 'pendiente' || (correo.modo === 'ahora' && correoBienEscrito(correo.direccion));
+  const docOk = documentoValido(f.doc_tipo, f.doc_numero);
   const [antecedente, setAntecedente] = useState(null);
   const [error, setError] = useState('');
 
@@ -143,12 +144,12 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
     try {
       const r = await crearAgente({
         edificio_id: edId, piso: f.piso, mesa: f.mesa.trim(),
-        nombre_real: f.nombre_real.trim(), nombre: f.nombre.trim(), doc_tipo: f.doc_tipo, doc_numero: f.doc_numero.trim(),
+        nombre_real: nombrePropio(f.nombre_real), nombre: nombrePropio(f.nombre), doc_tipo: f.doc_tipo, doc_numero: limpiarDocumento(f.doc_tipo, f.doc_numero),
         jerarquia: f.jerarquia, area: f.area, team_leader_id: f.team_leader_id ? Number(f.team_leader_id) : null, nota: f.nota.trim(),
         equipo: datosEquipo, accesorios: acc,
-        correo: correo.modo === 'ahora' ? { modo: 'ahora', direccion: correo.direccion.trim() } : { modo: 'pendiente' },
+        correo: correo.modo === 'ahora' ? { modo: 'ahora', direccion: limpiarCorreo(correo.direccion) } : { modo: 'pendiente' },
       });
-      onCreado?.({ ...r, nombre: f.nombre.trim() || f.nombre_real.trim() });
+      onCreado?.({ ...r, nombre: nombrePropio(f.nombre) || nombrePropio(f.nombre_real) });
     } catch (e) {
       setError(errorDe(e, 'No se pudo crear el agente'));
       if (e.response?.data?.antecedente) setAntecedente(e.response.data.antecedente);
@@ -160,14 +161,25 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
     : null;
 
   const pasos = [
-    { titulo: 'Persona', valido: !!(cat && f.nombre_real.trim() && f.doc_tipo && f.doc_numero.trim() && correoValido), render: () => cargando || (
+    { titulo: 'Persona', valido: !!(cat && nombrePropio(f.nombre_real).includes(' ') && f.doc_tipo && docOk && correoValido), render: () => cargando || (
       <div className="fa-form">
-        <Campo label="Nombre real (como en el documento)" ancho><input className="form-input" autoFocus value={f.nombre_real} onChange={set('nombre_real')} /></Campo>
-        <Campo label="Nombre de uso (opcional)" ancho><input className="form-input" value={f.nombre} onChange={set('nombre')} placeholder="Si se deja vacío, el nombre real" /></Campo>
-        <Campo label="Tipo de documento">
-          <select className="form-input" value={f.doc_tipo} onChange={set('doc_tipo')}>{cat.tiposDocumento.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select>
+        <Campo label="Nombre real (como en el documento)" ancho>
+          <input className="form-input" autoFocus value={f.nombre_real} placeholder="Nombre y apellido" autoComplete="off"
+            onChange={e => setF(x => ({ ...x, nombre_real: soloLetras(e.target.value) }))}
+            onBlur={() => setF(x => ({ ...x, nombre_real: nombrePropio(x.nombre_real) }))} />
+          {f.nombre_real.trim() && !nombrePropio(f.nombre_real).includes(' ') && <small className="form-error-txt">Escribe nombre y apellido</small>}
         </Campo>
-        <Campo label="Número de documento"><input className="form-input" value={f.doc_numero} onChange={set('doc_numero')} onBlur={revisarDoc} /></Campo>
+        <Campo label="Nombre de uso (opcional)" ancho><input className="form-input" value={f.nombre} placeholder="Si se deja vacío, el nombre real" autoComplete="off"
+          onChange={e => setF(x => ({ ...x, nombre: soloLetras(e.target.value) }))} onBlur={() => setF(x => ({ ...x, nombre: nombrePropio(x.nombre) }))} /></Campo>
+        <Campo label="Tipo de documento">
+          <select className="form-input" value={f.doc_tipo} onChange={e => setF(x => ({ ...x, doc_tipo: e.target.value, doc_numero: limpiarDocumento(e.target.value, x.doc_numero) }))}>{cat.tiposDocumento.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select>
+        </Campo>
+        <Campo label="Número de documento">
+          <input className="form-input" value={f.doc_numero} maxLength={20} autoComplete="off"
+            inputMode={SOLO_NUMEROS.has(f.doc_tipo) ? 'numeric' : 'text'} placeholder={SOLO_NUMEROS.has(f.doc_tipo) ? 'Solo números' : 'Letras y números'}
+            onChange={e => setF(x => ({ ...x, doc_numero: limpiarDocumento(x.doc_tipo, e.target.value) }))} onBlur={revisarDoc} />
+          {f.doc_numero && !docOk && <small className="form-error-txt">{SOLO_NUMEROS.has(f.doc_tipo) ? 'La cédula lleva solo números (mínimo 5)' : 'Mínimo 4 letras o números'}</small>}
+        </Campo>
         {antecedente && <div className="full-width"><AvisoAntecedente a={antecedente} /></div>}
         <Campo label="Jerarquía">
           <select className="form-input" value={f.jerarquia} onChange={set('jerarquia')}>{cat.jerarquias.map(j => <option key={j.id} value={j.id}>{j.nombre}</option>)}</select>
@@ -195,9 +207,10 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
           </div>
           {correo.modo === 'ahora' && (
             <input className="form-input" type="email" autoComplete="off" value={correo.direccion} placeholder="nombre@dominio.com"
-              aria-label="Correo corporativo" onChange={e => setCorreo(c => ({ ...c, direccion: e.target.value }))} />
+              aria-label="Correo corporativo" onChange={e => setCorreo(c => ({ ...c, direccion: e.target.value.replace(/\s/g, '') }))}
+              onBlur={() => setCorreo(c => ({ ...c, direccion: limpiarCorreo(c.direccion) }))} />
           )}
-          {correo.modo === 'ahora' && correo.direccion.trim() && !CORREO_RX.test(correo.direccion.trim()) && <p className="form-error">Escribe el correo completo (nombre@dominio)</p>}
+          {correo.modo === 'ahora' && correo.direccion.trim() && !correoBienEscrito(correo.direccion) && <p className="form-error">Escribe el correo completo (nombre@dominio)</p>}
           {correo.modo === 'pendiente' && (
             <p className="ui-ayuda">El ticket de credenciales <b>espera</b> hasta que cargues el correo en Correos; recién ahí se avisa al encargado.</p>
           )}
