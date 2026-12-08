@@ -4,7 +4,7 @@
 // (candidato → tomado → activo, no tomado, baja y reingreso) con el checklist
 // de ingreso del proceso PRO-01, línea de tiempo de RRHH (unida con el
 // historial de Correos, de sus equipos y sus tickets), pertenencia a
-// oficinas, perfiles en sistemas (CRM, Voiso, CROCO, Telegram), correos,
+// oficinas, perfiles en sistemas (CRM, VOISO, CROCO, Telegram), correos,
 // equipos y tickets.
 //
 // Permisos: admin todo; IT solo personas de su edificio (por su oficina, sus
@@ -22,7 +22,7 @@ const seguimiento = require('./seguimiento');
 const evidencias = require('./evidencias');
 
 const CONTEXTO_DOC = 'agentes-documentos';
-// Contraseñas de los perfiles en sistemas (CRM, CROCO, Voiso): llave propia
+// Contraseñas de los perfiles en sistemas (CRM, CROCO, VOISO): llave propia
 const CONTEXTO_CLAVE = 'perfil_clave';
 const MAX_DOC = 5 * 1024 * 1024;
 const JER_LIDER = ['Team Leader', 'Responsable de área', 'Head'];
@@ -30,8 +30,17 @@ const JER_LIDER = ['Team Leader', 'Responsable de área', 'Head'];
 const SIN_RECURSOS = ['candidato', 'no_tomado'];
 // Sistemas cuyas credenciales carga el encargado de credenciales
 const SISTEMAS_CREDENCIALES = ['crm', 'croco', 'voiso'];
-// Los que carga y revoca Credenciales: los 3 obligatorios + Theatlant (opcional)
+// Los que carga y revoca Credenciales: los 3 obligatorios + THEATLANT (opcional)
 const SISTEMAS_TICKET = [...SISTEMAS_CREDENCIALES, 'theatlant'];
+// Servicios que usa un agente: los pedidos en su alta o cargados después
+// (perfiles no revocados). No todos usan todos; sin ninguno registrado
+// (agentes viejos) se toman los habituales.
+async function serviciosDe(db, personaId) {
+  const { rows } = await db.query(
+    `SELECT DISTINCT sistema FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'`, [personaId, SISTEMAS_TICKET]);
+  const ids = rows.map(r => r.sistema);
+  return ids.length ? SISTEMAS_TICKET.filter(s => ids.includes(s)) : [...SISTEMAS_CREDENCIALES];
+}
 
 const quien = (req) => req.user.nombre || req.user.usuario;
 const usuarioDe = (req) => ({ id: req.user.id, nombre: quien(req) });
@@ -431,7 +440,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
   // ── Alta de agente (IT, desde su piso) ───────────────────────────────────
   // El IT crea al agente ya activo, ubicado en edificio › piso › mesa, y le
   // asigna su equipo (uno disponible del edificio o uno nuevo que se registra
-  // acá). Quedan pedidos sus perfiles de CRM, CROCO y Voiso, se abre el ticket
+  // acá). Quedan pedidos sus perfiles de CRM, CROCO y VOISO, se abre el ticket
   // de credenciales y se avisa por Telegram. Las credenciales las carga otra
   // persona (rol "credenciales") desde ese ticket: ver tickets.js.
   // body: { edificio_id, piso, mesa, nombre_real, nombre, doc_tipo, doc_numero,
@@ -456,6 +465,9 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     const piso = txt(b.piso, 40).toUpperCase();
     const mesa = txt(b.mesa, 100);
     const nota = txt(b.nota);
+    // Servicios que va a usar (CRM, CROCO, VOISO, THEATLANT): no todos usan todos
+    const pedidos = Array.isArray(b.sistemas) ? SISTEMAS_TICKET.filter(s => b.sistemas.includes(s)) : [...SISTEMAS_CREDENCIALES];
+    const nombresPedidos = pedidos.map(s => cat.nombreDe(cat.SISTEMAS, s));
     if (!nombreReal) throw new ErrorFicha(400, 'Falta el nombre real (como figura en el documento)');
     if (/\d/.test(nombreReal) || /\d/.test(txt(b.nombre, 200))) throw new ErrorFicha(400, 'El nombre no lleva números');
     if (!cat.ids(cat.TIPOS_DOCUMENTO).includes(docTipo)) throw new ErrorFicha(400, 'Elige el tipo de documento');
@@ -573,8 +585,8 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
             nuevo: [eq.marca_modelo, accesorios.length ? `con ${accesorios.join(', ')}` : ''].filter(Boolean).join(' · ') }, usuario);
         }
 
-        // Perfiles pedidos en los tres sistemas
-        for (const s of SISTEMAS_CREDENCIALES) {
+        // Perfiles pedidos solo en los sistemas que va a usar
+        for (const s of pedidos) {
           await db.query(`INSERT INTO persona_perfiles (persona_id, sistema, estado, pedido_en) VALUES ($1,$2,'pedido',CURRENT_DATE)`, [p.id, s]);
         }
 
@@ -605,11 +617,13 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
 
         // Ticket de credenciales: si hay un solo encargado posible, queda asignado a él.
         // Sin correo nace "esperando_correo": lo libera Correos (ver seguimiento.js)
+        // Sin ningún sistema que pedir, no hay ticket de credenciales
+        if (!pedidos.length) return { id: p.id, codigo, ticket_id: null, equipo_id: eq?.id ?? null, correo: direccion, esperando_correo: false, sin_sistemas: true };
         const { rows: [tipo] } = await db.query(`SELECT id, nombre FROM ticket_tipos WHERE accion = 'credenciales' ORDER BY id LIMIT 1`);
         const { rows: encargados } = await db.query(
           `SELECT id, nombre FROM usuarios WHERE activo AND rol = 'credenciales' AND (edificio_id IS NULL OR edificio_id = $1)`, [edificioId]);
         const asignado = encargados.length === 1 ? encargados[0] : null;
-        const descripcion = ['Asignar credenciales CRM, CROCO y Voiso', `${codigo} ${p.nombre}`, lugar].join(' · ');
+        const descripcion = [`Asignar credenciales ${nombresPedidos.join(', ')}`, `${codigo} ${p.nombre}`, lugar].join(' · ');
         const { rows: [t] } = await db.query(
           `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id, equipo_id,
                                 resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, actualizado_en, activado_en)
@@ -632,6 +646,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
           avisar('agente_tomado', {
             persona_id: p.id, nombre: p.nombre, codigo, edificio_id: edificioId, edificio: ed.nombre, piso, mesa,
             team_leader: lider?.nombre || '', equipo: etiquetaEq, ticket_id: t.id, correo: direccion, usuario: usuario.nombre,
+            sistemas: nombresPedidos,
           });
         }
         return { id: p.id, codigo, ticket_id: t.id, equipo_id: eq?.id ?? null, correo: direccion, esperando_correo: !direccion };
@@ -1247,6 +1262,7 @@ module.exports.unirFichas = unirFichas;
 module.exports.SIN_RECURSOS = SIN_RECURSOS;
 module.exports.SISTEMAS_CREDENCIALES = SISTEMAS_CREDENCIALES;
 module.exports.SISTEMAS_TICKET = SISTEMAS_TICKET;
+module.exports.serviciosDe = serviciosDe;
 module.exports.asegurarClaves = asegurarClaves;
 module.exports.cifrarClave = cifrarClave;
 module.exports.verClave = verClave;

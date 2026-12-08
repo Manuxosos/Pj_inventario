@@ -5,7 +5,7 @@ import { FlujoGuiado, TarjetasResumen, ListaPendientes } from './ui';
 import './SubirAgentes.css';
 
 // Subir agentes desde Excel: una fila = un agente con todo lo suyo (lugar,
-// datos, correo, CRM, CROCO, Voiso, Theatlant y equipo). Primero se revisa
+// datos, correo, CRM, CROCO, VOISO, THEATLANT y equipo). Primero se revisa
 // (nada se guarda) y después se carga.
 const errorDe = (e, txt) => e?.response?.data?.error || txt;
 
@@ -52,7 +52,7 @@ export default function SubirAgentes({ onCerrar, onHecho, showToast }) {
         <div className="sub-paso">
           <a className="btn btn-ghost" href="/plantillas/plantilla-subir-agentes.xlsx" download><Download size={14} /> Descargar la plantilla</a>
           <ul className="sub-lineas">
-            <li>Una fila = un agente, con todo lo suyo: lugar, datos, correo, CRM, CROCO, Voiso, Theatlant y equipo.</li>
+            <li>Una fila = un agente, con todo lo suyo: lugar, datos, correo, CRM, CROCO, VOISO, THEATLANT y equipo.</li>
             <li>Solo el <b>Nombre real</b> es obligatorio. Una celda vacía no cambia nada.</li>
             <li>Las contraseñas se guardan cifradas. Borra el archivo cuando termines.</li>
           </ul>

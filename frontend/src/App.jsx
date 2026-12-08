@@ -143,7 +143,7 @@ export default function App() {
   const userInfo = autenticado ? getUserInfo() : null;
   const inicio = inicioDe(userInfo);
   const rol      = userInfo?.rol || 'observador';
-  // Encargado de credenciales: solo ve sus tickets (CRM, CROCO y Voiso)
+  // Encargado de credenciales: solo ve sus tickets (CRM, CROCO y VOISO)
   const esCredenciales = rol === 'credenciales';
   const esAdmin      = rol === 'admin';
   const esObservador = rol === 'observador';

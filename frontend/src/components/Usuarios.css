@@ -43,3 +43,8 @@
 /* ── Historial de cambios de permisos ── */
 .permisos-historial { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-sm); }
 .permisos-historial li { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* Edificios con su marca del proyecto */
+.usr-edificios-marca { display: flex; flex-direction: column; gap: 6px; }
+.usr-marca { display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.usr-marca-estado { font-size: var(--fs-xs); color: var(--text-muted); }

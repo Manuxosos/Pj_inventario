@@ -24,7 +24,9 @@ const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(p 
 const MAX_DOC = 5 * 1024 * 1024;
 const CORREO_OK = ['Activo', 'Creado'];
 const CORREO_PEDIDO = ['Pendiente', 'Solicitado'];
+// Los habituales; cada agente usa los suyos (perfiles sin revocar)
 const SISTEMAS_INGRESO = ['crm', 'voiso', 'croco'];
+const SISTEMAS_TICKET = ['crm', 'croco', 'voiso', 'theatlant'];
 const TONO_ESTADO = { candidato: 'neutro', tomado: 'ambar', activo: 'ok', no_tomado: 'neutro', baja: 'rojo' };
 
 const irA = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -75,7 +77,7 @@ function nodosDelAgente({ d, p, r, accesorios, puedeCorreos, navigate, onPedirCo
       accion: r.correo === 'pedido' && puedeCorreos ? { label: 'Cargar correo aquí', onClick: () => irA('sec-correo') }
         : r.correo === 'falta' && editar ? { label: 'Pedir correo', onClick: onPedirCorreo } : null },
     r.sistemas >= r.nSistemas
-      ? { key: 'si', titulo: 'Credenciales', responsable: 'Credenciales', icono: KeyRound, tono: 'ok', estado: 'CRM · CROCO · Voiso listos' }
+      ? { key: 'si', titulo: 'Credenciales', responsable: 'Credenciales', icono: KeyRound, tono: 'ok', estado: `${r.nombresSis} listos` }
       : r.correo !== 'ok'
         ? { key: 'si', titulo: 'Credenciales', responsable: 'Credenciales', icono: Lock, tono: 'neutro', estado: 'Esperando correo',
             detalle: 'Se activa solo cuando el correo esté creado.' }
@@ -93,10 +95,13 @@ function resumenDe(d, cat) {
   const p = d.persona;
   const correos = d.correos.filter(c => c.estado !== 'Dado de baja');
   const correo = correos.some(c => CORREO_OK.includes(c.estado)) ? 'ok' : correos.some(c => CORREO_PEDIDO.includes(c.estado)) ? 'pedido' : 'falta';
-  const sistemas = SISTEMAS_INGRESO.filter(s => d.perfiles.some(x => x.sistema === s && x.estado === 'activo')).length;
+  const pedidos = SISTEMAS_TICKET.filter(s => d.perfiles.some(x => x.sistema === s && x.estado !== 'revocado'));
+  const usa = pedidos.length ? pedidos : SISTEMAS_INGRESO;
+  const sistemas = usa.filter(s => d.perfiles.some(x => x.sistema === s && x.estado === 'activo')).length;
+  const nombresSis = usa.map(s => cat.sistemas.find(x => x.id === s)?.nombre || s.toUpperCase()).join(', ');
   const ticketsAbiertos = d.tickets.filter(t => t.resultado !== 'resuelto').length;
   const trabajando = p.estado === 'activo' || p.estado === 'tomado';
-  return { p, correo, correos, sistemas, ticketsAbiertos, trabajando, nSistemas: SISTEMAS_INGRESO.length, cat };
+  return { p, correo, correos, sistemas, ticketsAbiertos, trabajando, nSistemas: usa.length, nombresSis, cat };
 }
 
 // Ficha única del agente (docs/DISENO_UX.md §3): migas de su ubicación,
@@ -267,7 +272,7 @@ function Siguiente({ d, r, puedeEditar, puedeCorreos, onAccion, navigate, onPedi
       accion={puedeCorreos ? (r.correo === 'pedido' ? { label: 'Ver en Correos', onClick: () => navigate('/correos') } : { label: 'Pedir correo', onClick: onPedirCorreo }) : null} />;
   }
   if (r.sistemas < r.nSistemas) {
-    return <SiguientePaso tono="ambar" texto="Completar sus accesos" detalle={`Tiene ${r.sistemas} de ${r.nSistemas} sistemas activos (CRM, Voiso, CROCO).`}
+    return <SiguientePaso tono="ambar" texto="Completar sus accesos" detalle={`Tiene ${r.sistemas} de ${r.nSistemas} sistemas activos (${r.nombresSis}).`}
       accion={{ label: 'Ver sistemas', onClick: () => irA('sec-sistemas') }} />;
   }
   if (r.ticketsAbiertos) {
@@ -291,8 +296,8 @@ export function DialogoEstado({ accion, ctx, onClose }) {
     reingreso: `Reingreso de ${p.nombre}`, repostular: `${p.nombre} vuelve a postular`,
   };
   const ayudas = {
-    tomar: 'Empieza su ingreso: se crea el checklist de PRO-01 (nombre interno, Team Leader, correo, CRM, CROCO, Voiso, equipos, capacitación y verificación final).',
-    no_tomar: 'Queda el registro con su documento, nombre real, la fecha, quién decidió y el motivo. No se le crea correo, CRM, Voiso ni equipo. Si vuelve a postular, el sistema lo avisa.',
+    tomar: 'Empieza su ingreso: se crea el checklist de PRO-01 (nombre interno, Team Leader, correo, CRM, CROCO, VOISO, equipos, capacitación y verificación final).',
+    no_tomar: 'Queda el registro con su documento, nombre real, la fecha, quién decidió y el motivo. No se le crea correo, CRM, VOISO ni equipo. Si vuelve a postular, el sistema lo avisa.',
     baja: 'Después de la baja, la ficha muestra lo que falta revocar o recuperar: correos, perfiles en sistemas y equipos.',
     reingreso: 'Vuelve a la empresa: empieza un ingreso nuevo con su checklist.',
     repostular: 'Vuelve a quedar como candidato. Su historial anterior se conserva en la línea de tiempo.',
@@ -754,7 +759,7 @@ function Oficinas({ ctx }) {
   );
 }
 
-// ── Perfiles en sistemas (CRM, Voiso, CROCO, Telegram) ───────────────────────
+// ── Perfiles en sistemas (CRM, VOISO, CROCO, Telegram) ───────────────────────
 // Los campos salen de SISTEMAS / CAMPOS_PERFIL (los mismos del ticket de
 // credenciales): Usuario, Contraseña y lo propio de cada sistema.
 function Sistemas({ ctx }) {

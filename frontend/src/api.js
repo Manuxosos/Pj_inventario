@@ -259,7 +259,7 @@ export const getTicket           = (id)           => api.get(`/cola/${id}`).then
 export const crearTicketCola     = (data)         => api.post('/cola', data).then(r => r.data);
 export const cambiarTicket       = (id, data)     => api.patch(`/cola/${id}`, data).then(r => r.data);
 export const comentarTicket      = (id, texto)    => api.post(`/cola/${id}/comentarios`, { texto }).then(r => r.data);
-// El encargado de credenciales carga los usuarios de CRM, CROCO y Voiso; con los tres el ticket se cierra solo
+// El encargado de credenciales carga los usuarios de CRM, CROCO y VOISO; con los tres el ticket se cierra solo
 export const cargarCredenciales  = (id, data)     => api.post(`/cola/${id}/credenciales`, data).then(r => r.data);
 export const revocarAccesos     = (id, data)     => api.post(`/cola/${id}/revocar`, data).then(r => r.data);
 // Agentes y equipos elegibles para un ticket (sin limitar al edificio activo)
@@ -288,14 +288,14 @@ export const devolverAccesorio     = (id, data)       => api.post(`/inventario/a
 export const getAccesoriosEntregados = (edificio)     => api.get('/inventario/accesorios-entregados', conEdificio(edificio)).then(r => r.data);
 // ── Alta directa de un agente (recorrido Edificio › Piso › Mesa) ──
 // Crea al agente ya activo con su dispositivo; el servidor abre el ticket de
-// credenciales (CRM, CROCO, Voiso) y avisa por Telegram.
+// credenciales (CRM, CROCO, VOISO) y avisa por Telegram.
 export const crearAgente           = (datos)          => api.post('/fichas/alta', datos).then(r => r.data);
 // ── Evidencias de los controles (manuales y automáticas del alta/baja) ──
 // params: { control_id, origen: 'automatica'|'manual', sla: 'vencido' }
 export const getEvidencias          = (params)   => api.get('/gobernanza/evidencias', { params }).then(r => r.data);
 export const crearEvidencia         = (d)        => api.post('/gobernanza/evidencias', d).then(r => r.data);
 
-// Contraseña guardada (cifrada) de un perfil en CRM / CROCO / Voiso. Cada
+// Contraseña guardada (cifrada) de un perfil en CRM / CROCO / VOISO. Cada
 // vista queda registrada en la línea de tiempo del agente, sin el valor.
 export const verClavePerfil      = (id, pid)          => api.post(`/fichas/${id}/perfiles/${pid}/clave/ver`).then(r => r.data);
 export const verClaveCredencial  = (ticketId, sistema) => api.post(`/cola/${ticketId}/credenciales/${sistema}/clave/ver`).then(r => r.data);
@@ -305,3 +305,5 @@ export const subirAgentesExcel   = (data)             => api.post('/importar-age
 // Prueba de todos los avisos de Telegram
 export const getTelegramMuestras  = ()         => api.get('/telegram/muestras').then(r => r.data);
 export const enviarTelegramMuestras = (eventos) => api.post('/telegram/muestras/enviar', { eventos }, { timeout: 600000 }).then(r => r.data);
+// Marca del proyecto de un edificio (CRM de sus agentes y nombre de su grupo de Telegram)
+export const setMarcaEdificio = (id, marca) => api.put(`/edificios/${id}/marca`, { marca }).then(r => r.data);

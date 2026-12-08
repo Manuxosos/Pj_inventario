@@ -6,7 +6,7 @@
 //          (en Correos), el ticket pasa a Abierto, empieza a correr su reloj
 //          (activado_en) y Telegram avisa al encargado de credenciales.
 //
-//   Baja:  la baja abre un ticket de "revocacion" (CRM, CROCO y Voiso). La
+//   Baja:  la baja abre un ticket de "revocacion" (CRM, CROCO y VOISO). La
 //          baja queda "en cierre" hasta que no quede nada vivo: ningún perfil
 //          activo, ningún correo Creado/Activo y ningún equipo asignado.
 //          Entonces pasa a "Baja definitiva" (baja_cerrada_en) y Telegram
@@ -91,7 +91,12 @@ async function liberarPorCorreo(db, personaIds = null) {
       `INSERT INTO ticket_eventos (ticket_id, tipo, valor_ant, valor_nuevo, texto, usuario_nombre) VALUES ($1,'estado','esperando_correo','abierto',$2,'Automático')`,
       [t.id, `Correo listo (${correo}): ya se pueden cargar las credenciales`]);
     const ms = Date.now() - new Date(t.created_at).getTime();
+    // Los sistemas que usa (para que el aviso diga qué cargar)
+    const { serviciosDe } = require('./fichaAgente');
+    const { nombreDe, SISTEMAS } = require('./catalogosAgente');
+    const sistemas = (await serviciosDe(db, t.persona_id)).map(x => nombreDe(SISTEMAS, x));
     avisos.push(['agente_tomado', {
+      sistemas,
       persona_id: t.persona_id, nombre: t.nombre, codigo: codigoAgente(t.persona_id), edificio_id: t.edificio_id, edificio: t.edificio,
       piso: t.piso, mesa: t.mesa, team_leader: t.team_leader || '', equipo: t.id_activo || t.numero_serie || null,
       ticket_id: t.id, correo, correo_tardio: true, duracion_correo: duracion(ms), usuario: 'Automático',

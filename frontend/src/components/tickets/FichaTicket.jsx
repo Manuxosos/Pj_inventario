@@ -125,12 +125,12 @@ export default function FichaTicket({ rol, miId, showToast }) {
       detalle={`Agente creado hace ${transcurrido(t, ahora)}. Cuando el IT cargue su correo en Correos, este ticket se abre solo y se avisa al encargado por Telegram.`}
       accion={rol !== 'credenciales' && t.persona_id ? { label: 'Cargar su correo', onClick: () => navigate(`${rutaAgente(t.persona_id)}#sec-correo`) } : null} />;
   } else if (deRevocacion && t.estado !== 'resuelto') {
-    siguiente = <SiguientePaso tono="rojo" texto="BAJA: revocar CRM, CROCO y Voiso ya"
+    siguiente = <SiguientePaso tono="rojo" texto="BAJA: revocar CRM, CROCO y VOISO ya"
       detalle={`Dado de baja hace ${transcurrido(t, ahora)}${t.asignado_nombre ? ` · lo atiende ${t.asignado_nombre}` : ' · sin asignar'}`}
       accion={t.puede_cargar_credenciales ? { label: 'Revocar ahora', onClick: irA('sec-revocar') } : null} />;
   } else if (deCredenciales && t.estado !== 'resuelto') {
     const desdeCorreo = t.activado_en ? duracion(ahora - new Date(t.activado_en)) : transcurrido(t, ahora);
-    siguiente = <SiguientePaso tono={t.estado === 'esperando' ? 'ambar' : 'rojo'} texto="Cargar las credenciales de CRM, CROCO y Voiso"
+    siguiente = <SiguientePaso tono={t.estado === 'esperando' ? 'ambar' : 'rojo'} texto="Cargar las credenciales de CRM, CROCO y VOISO"
       detalle={`Con correo hace ${desdeCorreo}${t.asignado_nombre ? ` · lo atiende ${t.asignado_nombre}` : ' · sin asignar'}`}
       accion={t.puede_cargar_credenciales ? { label: 'Cargar ahora', onClick: irACredenciales } : null} />;
   } else if (t.estado === 'resuelto') {

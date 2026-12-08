@@ -1,7 +1,7 @@
 // ── Avisos por Telegram ───────────────────────────────────────────────────────
 // Escucha los eventos del sistema (eventos.js) y los convierte en mensajes a
 // los destinos configurados en Integraciones → Telegram:
-//   - agente_tomado            → pedido de credenciales (CRM, CROCO, Voiso) y pedido de equipos a IT
+//   - agente_tomado            → pedido de credenciales (CRM, CROCO, VOISO) y pedido de equipos a IT
 //   - agente_paso_completado / agente_listo → avance, como respuesta al pedido original
 //   - agente_no_tomado / agente_baja       → revocar accesos y recuperar equipos
 //   - ticket_creado            → IT del edificio
@@ -23,7 +23,7 @@ const personasReg = require('./personas');
 const e = telegram.escapar;
 
 const TIPOS = {
-  credenciales: 'Credenciales (CRM, CROCO, Voiso)',
+  credenciales: 'Credenciales (CRM, CROCO, VOISO)',
   equipos_it:   'Pedido de equipos a IT',
   it_edificio:  'IT del edificio',
   correos:      'Correos (gestores)',
@@ -65,8 +65,8 @@ const DE_SEGUIMIENTO = new Set(['agente_paso_completado', 'agente_listo', 'crede
 // Datos inventados para probar cada aviso (nadie real; "AG-0000")
 const AG = { persona_id: null, nombre: 'Agente de Prueba', codigo: 'AG-0000', edificio: 'Edificio de prueba', piso: 'PISO 1', mesa: 'Mesa 1' };
 const MUESTRAS = {
-  agente_tomado: { ...AG, team_leader: 'Líder de Prueba', correo: 'agente.prueba@dominio-ejemplo.com', equipo: 'LAP-0000 · Equipo de prueba', ticket_id: 1234 },
-  credenciales_listas: { ...AG, sistemas: [{ nombre: 'CRM', usuario: 'agente.prueba' }, { nombre: 'CROCO', usuario: 'agente.prueba' }, { nombre: 'Voiso', usuario: 'agente.prueba', extension: '1000' }], duracion: '25 min', ticket_id: 1234 },
+  agente_tomado: { ...AG, sistemas: ['CRM', 'CROCO', 'VOISO', 'THEATLANT'], team_leader: 'Líder de Prueba', correo: 'agente.prueba@dominio-ejemplo.com', equipo: 'LAP-0000 · Equipo de prueba', ticket_id: 1234 },
+  credenciales_listas: { ...AG, sistemas: [{ nombre: 'CRM', usuario: 'agente.prueba' }, { nombre: 'CROCO', usuario: 'agente.prueba' }, { nombre: 'VOISO', usuario: 'agente.prueba', extension: '1000' }], duracion: '25 min', ticket_id: 1234 },
   agente_paso_completado: { ...AG, paso: 'Capacitación' },
   agente_listo: { ...AG },
   agente_no_tomado: { ...AG, motivo: 'No se presentó' },
@@ -76,7 +76,7 @@ const MUESTRAS = {
   ticket_creado: { ticket_id: 1234, edificio: AG.edificio, tipo: 'Entrega de mouse + Entrega de audífonos', agente: 'AG-0000 Agente de Prueba', equipo: 'LAP-0000', resultado: 'Abierto · prioridad media' },
   ticket_resuelto: { ticket_id: 1234, edificio: AG.edificio, tipo: 'Entrega de mouse', agente: 'AG-0000 Agente de Prueba', equipo: 'LAP-0000', duracion: '12 min', nota: 'Entregado en el puesto' },
   agente_actualizado: { ...AG, cambios: [{ campo: 'Jerarquía', antes: 'Agente', despues: 'Team Leader' }, { campo: 'Mesa', antes: 'Mesa 1', despues: 'Mesa 2' }] },
-  agente_sistema: { ...AG, sistema: 'Theatlant', accion: 'acceso agregado', usuario_sistema: 'agente.prueba', estado: 'Activo' },
+  agente_sistema: { ...AG, sistema: 'THEATLANT', accion: 'acceso agregado', usuario_sistema: 'agente.prueba', estado: 'Activo' },
   equipo_asignado: { ...AG, equipo: 'LAP-0000 · Equipo de prueba' },
   equipo_devuelto: { ...AG, equipo: 'LAP-0000 · Equipo de prueba', destino: 'En bodega, disponible' },
   correo_pedido: { ...AG, direccion: 'agente.prueba@dominio-ejemplo.com' },
@@ -121,7 +121,7 @@ function plantilla(evento, tipo, p) {
       if (tipo === 'credenciales') return unir(
         titulo,
         `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), correo, tardo,
-        'Proceder con la asignación de credenciales de los 3 sistemas: <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>.',
+        `Proceder con la asignación de credenciales de: ${(Array.isArray(p.sistemas) && p.sistemas.length ? p.sistemas : ['CRM', 'CROCO', 'VOISO']).map(x => `<b>${e(x)}</b>`).join(', ')}.`,
         ticket, 'Cárguenlas en OfficeTech → Tickets; al terminar el ticket se cierra solo.', pie(p));
       if (esIT(tipo)) return unir(
         titulo,
@@ -149,7 +149,7 @@ function plantilla(evento, tipo, p) {
 
     case 'agente_no_tomado':
       return unir('<b>Agente no tomado</b>', `Agente: ${agente(p)}`, linea('Edificio', p.edificio), linea('Motivo', p.motivo),
-        tipo === 'credenciales' ? 'Revocar sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b> (si se llegaron a crear).'
+        tipo === 'credenciales' ? 'Revocar sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>VOISO</b> (si se llegaron a crear).'
           : esIT(tipo) ? 'Recuperar los equipos y accesorios que tenga asignados.' : null, pie(p));
 
     case 'agente_baja': {
@@ -157,8 +157,8 @@ function plantilla(evento, tipo, p) {
       const correos = Array.isArray(p.correos) ? p.correos : [];
       const equipos = Array.isArray(p.equipos) ? p.equipos : [];
       const revocar = p.ticket_id
-        ? `🔴 <b>Revocar ya</b> sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>: ticket <b>#${e(p.ticket_id)}</b> (urgente).`
-        : 'No tenía accesos a CRM, CROCO ni Voiso.';
+        ? `🔴 <b>Revocar ya</b> sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>VOISO</b>: ticket <b>#${e(p.ticket_id)}</b> (urgente).`
+        : 'No tenía accesos a CRM, CROCO ni VOISO.';
       const it = [
         correos.length ? `Suspender correo: <b>${e(correos.join(', '))}</b>` : null,
         equipos.length ? `Recuperar equipo: <b>${e(equipos.join(', '))}</b>` : null,
@@ -177,7 +177,7 @@ function plantilla(evento, tipo, p) {
       const QUE = {
         correo: ['⏰ <b>Correo pendiente</b>', `Lleva <b>${e(p.duracion)}</b> sin correo. Crearlo y cargarlo en OfficeTech → Correos para que se puedan pedir las credenciales.`],
         credenciales: ['⏰ <b>Credenciales sin cargar</b>', `El ticket #${e(p.ticket_id)} lleva <b>${e(p.duracion)}</b> abierto sin que nadie lo tome.`],
-        revocacion: ['🔴 <b>Baja sin revocar</b>', `El ticket #${e(p.ticket_id)} lleva <b>${e(p.duracion)}</b>: revocar CRM, CROCO y Voiso.`],
+        revocacion: ['🔴 <b>Baja sin revocar</b>', `El ticket #${e(p.ticket_id)} lleva <b>${e(p.duracion)}</b>: revocar CRM, CROCO y VOISO.`],
       }[p.que];
       if (!QUE) return null;
       return unir(QUE[0], `Agente: ${agente(p)}`, linea('Edificio', p.edificio), QUE[1], pie(p));

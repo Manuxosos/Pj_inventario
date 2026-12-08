@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio, getPermisosUsuarios } from '../api';
+import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio, getPermisosUsuarios, setMarcaEdificio } from '../api';
 import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus, KeyRound, History, Users, Settings } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { GrupoChip } from './Etiquetas';
@@ -163,11 +163,9 @@ export default function Usuarios({ miId, refresh }) {
       </Seccion>
 
       <Seccion icono={Building2} titulo="Edificios" contador={edificios.length}
-        ayuda="Las cuentas IT quedan asociadas a un edificio y solo ven lo suyo.">
-        <div className="usr-edificios">
-          {edificios.map(ed => (
-            <GrupoChip key={ed.id} edificio={ed.nombre} />
-          ))}
+        ayuda="Las cuentas IT quedan asociadas a un edificio y solo ven lo suyo. La marca del proyecto es la que lleva el CRM de sus agentes y el nombre de su grupo de Telegram.">
+        <div className="usr-edificios-marca">
+          {edificios.map(ed => <FilaMarca key={ed.id} ed={ed} onGuardado={cargarEdificios} />)}
           {edificios.length === 0 && <span className="text-muted">Sin edificios registrados todavía.</span>}
         </div>
         <form onSubmit={handleCrearEdificio} className="usr-edificio-form">
@@ -319,7 +317,7 @@ function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
                 <select className="form-input" value={form.rol} onChange={e => cambiarRol(e.target.value)}>
                   <option value="admin">Admin — acceso total + gestión de usuarios</option>
                   <option value="it">IT — crea agentes en su edificio y atiende tickets</option>
-                  <option value="credenciales">Credenciales — solo carga usuarios de CRM, CROCO y Voiso</option>
+                  <option value="credenciales">Credenciales — solo carga usuarios de CRM, CROCO y VOISO</option>
                   <option value="observador">Observador — solo lectura</option>
                 </select>
               </div>
@@ -392,5 +390,25 @@ function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
         </form>
       </div>
     </div>
+  );
+}
+
+// Un edificio con su marca del proyecto: se escribe y se guarda al salir del campo
+function FilaMarca({ ed, onGuardado }) {
+  const [marca, setMarca] = useState(ed.marca || '');
+  const [estado, setEstado] = useState('');
+  const guardar = async () => {
+    if (marca.trim() === (ed.marca || '')) return;
+    setEstado('Guardando…');
+    try { await setMarcaEdificio(ed.id, marca); setEstado('Guardado'); onGuardado?.(); }
+    catch { setEstado('No se pudo guardar'); }
+  };
+  return (
+    <label className="usr-marca">
+      <span className="usr-marca-ed"><GrupoChip edificio={ed.nombre} /></span>
+      <input className="form-input" value={marca} placeholder="Marca del proyecto / grupo de Telegram" aria-label={`Marca de ${ed.nombre}`}
+        onChange={e => { setMarca(e.target.value); setEstado(''); }} onBlur={guardar} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+      {estado && <small className="usr-marca-estado">{estado}</small>}
+    </label>
   );
 }

@@ -1,5 +1,5 @@
 // Ticket de BAJA (se abre solo al dar de baja a un agente): el encargado de
-// credenciales marca CRM, CROCO y Voiso como revocados. Con los tres, el
+// credenciales marca CRM, CROCO y VOISO como revocados. Con los tres, el
 // ticket se cierra solo. La baja queda definitiva cuando además el IT del
 // edificio suspendió el correo y recuperó el equipo (se muestra abajo, para
 // ver el avance completo).

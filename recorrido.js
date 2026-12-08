@@ -28,7 +28,8 @@ function turnoDe(a) {
 }
 const CORREO_OK = ['Activo', 'Creado'];
 const CORREO_PEDIDO = ['Pendiente', 'Solicitado'];
-const SISTEMAS_INGRESO = ['crm', 'voiso', 'croco']; // ids de catalogosAgente.SISTEMAS
+const SISTEMAS_INGRESO = ['crm', 'voiso', 'croco']; // los habituales (si el agente no tiene ninguno registrado)
+const SISTEMAS_TICKET = [...SISTEMAS_INGRESO, 'theatlant'];
 
 const ordenPiso = (a, b) => (a === SIN_PISO) - (b === SIN_PISO) || String(a).localeCompare(String(b), 'es', { numeric: true });
 const ordenTexto = (a, b) => String(a).localeCompare(String(b), 'es', { numeric: true });
@@ -55,6 +56,8 @@ module.exports = function recorridoRouter({ pool, error500 }) {
               (SELECT array_agg(c.estado) FROM correo_cuentas c WHERE c.persona_id = p.id AND c.estado <> 'Dado de baja') AS correos,
               (SELECT COUNT(DISTINCT pf.sistema)::int FROM persona_perfiles pf
                 WHERE pf.persona_id = p.id AND pf.estado = 'activo' AND pf.sistema = ANY($${params.length + 1}::text[])) AS sistemas,
+              (SELECT COUNT(DISTINCT pf.sistema)::int FROM persona_perfiles pf
+                WHERE pf.persona_id = p.id AND pf.estado <> 'revocado' AND pf.sistema = ANY($${params.length + 1}::text[])) AS sistemas_usa,
               (SELECT COUNT(*)::int FROM tickets t WHERE t.persona_id = p.id AND t.resultado <> 'resuelto') AS tickets_abiertos,
               EXISTS (SELECT 1 FROM tickets t WHERE t.persona_id = p.id AND t.estado NOT IN ('resuelto', 'esperando_correo')
                        AND ((t.categoria = 'credenciales' AND COALESCE(t.activado_en, t.created_at) < NOW() - make_interval(mins => ${SLA_CRED}))
@@ -66,7 +69,7 @@ module.exports = function recorridoRouter({ pool, error500 }) {
                -- Las bajas que siguen cerrándose se ven en el plano, marcadas como salida
                OR (p.estado = 'baja' AND p.baja_iniciada_en IS NOT NULL AND p.baja_cerrada_en IS NULL))
           AND o.edificio_id IS NOT NULL ${cond}`,
-      [...params, SISTEMAS_INGRESO]);
+      [...params, SISTEMAS_TICKET]);
     return rows.map(a => {
       const correos = a.correos || [];
       const ag = {
@@ -75,7 +78,8 @@ module.exports = function recorridoRouter({ pool, error500 }) {
         team_leader: a.team_leader || '',
         equipos: a.equipos, en_revision: a.en_revision,
         correo: correos.some(e => CORREO_OK.includes(e)) ? 'ok' : correos.some(e => CORREO_PEDIDO.includes(e)) ? 'pedido' : 'falta',
-        sistemas: a.sistemas, sistemas_total: SISTEMAS_INGRESO.length,
+        // No todos usan todos: cuenta los que usa (pedidos o cargados, sin revocar)
+        sistemas: a.sistemas, sistemas_total: a.sistemas_usa || SISTEMAS_INGRESO.length,
         tickets_abiertos: a.tickets_abiertos, en_baja: a.en_baja, vencido: a.vencido,
       };
       return { ...ag, ...turnoDe(ag) };

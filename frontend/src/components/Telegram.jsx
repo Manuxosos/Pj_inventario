@@ -314,7 +314,13 @@ function DestinoModal({ destino, estado, edificios, onClose, onSaved }) {
             </div>
             <div className="form-group">
               <label className="form-label">Edificio</label>
-              <select className="form-input" value={f.edificio_id} onChange={e => set('edificio_id', e.target.value)}>
+              <select className="form-input" value={f.edificio_id} onChange={e => {
+                // El grupo de un edificio se llama como su marca del proyecto (son lo mismo)
+                const ed = edificios.find(x => String(x.id) === e.target.value);
+                const marcaAnt = edificios.find(x => String(x.id) === String(f.edificio_id))?.marca;
+                setF(x => ({ ...x, edificio_id: e.target.value,
+                  nombre: ed?.marca && (!x.nombre.trim() || x.nombre === marcaAnt) ? ed.marca : x.nombre }));
+              }}>
                 <option value="">{f.tipo === 'it_edificio' ? 'Elegir…' : 'Todos los edificios'}</option>
                 {edificios.map(ed => <option key={ed.id} value={ed.id}>{ed.nombre}</option>)}
               </select>

@@ -68,7 +68,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
     <>
       <Migas items={[{ label: 'Tickets', icono: <Ticket size={13} /> }]} />
       <CabeceraFicha icono={Ticket} titulo="Tickets" subtitulo={rol === 'credenciales'
-        ? 'ALTA: agentes nuevos que esperan sus usuarios de CRM, CROCO y Voiso. BAJA: accesos que hay que revocar ya. Cada ticket se cierra solo al terminar.'
+        ? 'ALTA: agentes nuevos que esperan sus usuarios de CRM, CROCO y VOISO. BAJA: accesos que hay que revocar ya. Cada ticket se cierra solo al terminar.'
         : 'Cola de trabajo: lo pedido, quién lo atiende y cuánto lleva. Cada ticket es de un agente o de un equipo.'}
         acciones={puedeEditar && (
           <>
@@ -93,7 +93,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
   const misAbiertos = abiertos.filter(t => t.asignado_id === miId).length;
 
   const pendientes = [
-    ['bajas', 'rojo', (n) => `${n} ${n === 1 ? 'baja' : 'bajas'}: revocar CRM, CROCO y Voiso ya`, 'Ver'],
+    ['bajas', 'rojo', (n) => `${n} ${n === 1 ? 'baja' : 'bajas'}: revocar CRM, CROCO y VOISO ya`, 'Ver'],
     ['credenciales', 'ambar', (n) => `${n} ${n === 1 ? 'agente nuevo espera' : 'agentes nuevos esperan'} sus credenciales`, 'Ver'],
     ['sin_correo', 'ambar', (n) => `${n} ${n === 1 ? 'agente espera' : 'agentes esperan'} su correo para pedir credenciales`, 'Ver'],
     ['sin_asignar', 'rojo', (n) => `${n} ${n === 1 ? 'ticket sin asignar' : 'tickets sin asignar'}`, 'Tomar'],

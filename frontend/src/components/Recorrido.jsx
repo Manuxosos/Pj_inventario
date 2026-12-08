@@ -257,9 +257,10 @@ export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToas
   const agenteVisto = ver?.tipo === 'agente' && datos.agentes?.find(a => a.id === ver.key);
   const alCrear = (r) => {
     setAlta(false);
-    const msg = r.esperando_correo
-      ? `Agente creado · falta su correo: cárgalo en Correos y el ticket #${r.ticket_id} de credenciales se abre solo`
-      : `Agente creado · ticket #${r.ticket_id} de credenciales abierto`;
+    const msg = r.sin_sistemas ? 'Agente creado · no usa sistemas: no hace falta ticket de credenciales'
+      : r.esperando_correo
+        ? `Agente creado · falta su correo: cárgalo en Correos y el ticket #${r.ticket_id} de credenciales se abre solo`
+        : `Agente creado · ticket #${r.ticket_id} de credenciales abierto`;
     showToast?.(msg);
     setCreadoSel({ lugar, r: { ...r, msg } });
     setRecarga(n => n + 1);

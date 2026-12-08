@@ -1,5 +1,5 @@
 // Ticket de credenciales (se abre solo al crear un agente): el encargado de
-// credenciales carga los accesos de CRM, CROCO y Voiso. Cada sistema se ve
+// credenciales carga los accesos de CRM, CROCO y VOISO. Cada sistema se ve
 // como una tarjeta con su estado; con los tres activos el ticket se cierra
 // solo y Telegram avisa cuánto se tardó.
 //
@@ -73,7 +73,7 @@ export function ClaveGuardada({ fecha, onVer, showToast, children }) {
 }
 
 // Los campos de un perfil, en el orden del sistema: Usuario, Contraseña y
-// luego lo propio (CRM: Marca y Rol; Voiso: Extensión).
+// luego lo propio (CRM: Marca y Rol; VOISO: Extensión).
 //   defs       = CAMPOS_PERFIL (etiqueta, ayuda, largo máximo)
 //   valores    = { usuario, clave, extension, marca, rol }
 //   perfil     = el guardado (para saber si ya tiene contraseña)
@@ -136,12 +136,12 @@ export default function CargarCredenciales({ ticket, puedeCargar, puedeVer, onHe
   const cerrado = ticket.estado === 'resuelto';
   const defs = datos.campos_perfil || {};
   const [form, setForm] = useState(() => Object.fromEntries(datos.sistemas.map(s => [s.id, {
-    usuario: s.perfil?.usuario || '', clave: '', extension: s.perfil?.extension || '', marca: s.perfil?.marca || '', rol: s.perfil?.rol || '',
+    usuario: s.perfil?.usuario || '', clave: '', extension: s.perfil?.extension || '', marca: s.perfil?.marca || (s.id === 'crm' ? datos.agente?.marca_edificio || '' : ''), rol: s.perfil?.rol || '',
   }])));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
-  // Los obligatorios (CRM, CROCO, Voiso) cierran el ticket; Theatlant es opcional
+  // Los obligatorios (CRM, CROCO, VOISO) cierran el ticket; THEATLANT es opcional
   const obligatorios = datos.sistemas.filter(s => !s.opcional);
   const listos = obligatorios.filter(s => s.perfil?.estado === 'activo').length;
   const a = datos.agente;
@@ -167,7 +167,7 @@ export default function CargarCredenciales({ ticket, puedeCargar, puedeVer, onHe
 
   return (
     <Seccion id="sec-credenciales" icono={KeyRound} titulo="Credenciales del agente"
-      ayuda={cerrado ? 'Ya se cargaron las tres. Este ticket quedó cerrado.' : 'Escribe el usuario y la contraseña que creaste en cada sistema. Con CRM, CROCO y Voiso el ticket se cierra solo y se avisa por Telegram; Theatlant es opcional.'}>
+      ayuda={cerrado ? 'Ya se cargaron todas. Este ticket quedó cerrado.' : `Escribe el usuario y la contraseña que creaste en cada sistema. Con los que usa (${obligatorios.map(s => s.nombre).join(', ')}) el ticket se cierra solo y se avisa por Telegram.`}>
       {a && (
         <div className="cc-agente">
           <span><User size={15} /> <b>{a.nombre}</b> <code>{a.codigo}</code>{a.nombre_real && a.nombre_real !== a.nombre ? ` · ${a.nombre_real}` : ''}</span>
@@ -193,7 +193,7 @@ export default function CargarCredenciales({ ticket, puedeCargar, puedeVer, onHe
             <div key={s.id} className={`cc-sistema ui-tono-${activo ? 'ok' : s.opcional ? 'neutro' : 'ambar'}`}>
               <div className="cc-cabeza">
                 {activo ? <CheckCircle2 size={18} /> : <Clock size={18} />}
-                <b>{s.nombre}</b>{s.opcional && <small className="cc-opcional">opcional</small>}
+                <b>{s.nombre}</b>{s.opcional && <small className="cc-opcional">no lo pidió</small>}
                 <Indicador tono={activo ? 'ok' : s.opcional ? 'neutro' : 'ambar'}>{activo ? 'Listo' : s.opcional ? 'Sin cargar' : 'Pendiente'}</Indicador>
               </div>
               {editable ? (

@@ -104,7 +104,7 @@ app.post('/api/login', loginLimiter, async (req, res) => {
 app.use('/api', verificarToken);
 
 // El encargado de credenciales (rol "credenciales") solo trabaja sus
-// tickets: cargar los accesos de CRM, CROCO y Voiso de los agentes nuevos.
+// tickets: cargar los accesos de CRM, CROCO y VOISO de los agentes nuevos.
 // Todo lo demás de la API le queda cerrado (el router de tickets además
 // le filtra solo los tickets de credenciales).
 app.use('/api', (req, res, next) => {
@@ -1475,7 +1475,7 @@ app.put('/api/agentes/trasladar', requireRol('admin', 'it'), async (req, res) =>
 // necesita saber qué otros edificios existen.
 app.get('/api/agentes/destinos-traslado', requireRol('admin', 'it'), async (req, res) => {
   try {
-    const { rows } = await pool.query('SELECT id, nombre FROM edificios ORDER BY nombre');
+    const { rows } = await pool.query('SELECT id, nombre, marca FROM edificios ORDER BY nombre');
     res.json(rows);
   } catch (err) {
     error500(res, err);
@@ -1490,7 +1490,7 @@ app.get('/api/edificios', requireRol('admin', 'observador'), async (req, res) =>
     if (req.user.edificio_id != null) {
       return res.status(403).json({ error: 'No tienes permisos para esta acción' });
     }
-    const { rows } = await pool.query('SELECT id, nombre FROM edificios ORDER BY nombre');
+    const { rows } = await pool.query('SELECT id, nombre, marca FROM edificios ORDER BY nombre');
     res.json(rows);
   } catch (err) {
     error500(res, err);
@@ -1511,6 +1511,17 @@ app.post('/api/edificios', requireRol('admin'), async (req, res) => {
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un edificio con ese nombre' });
     error500(res, err);
   }
+});
+
+// PUT /api/edificios/:id/marca { marca } — marca del proyecto del edificio
+// (CRM de sus agentes y nombre de su grupo de Telegram)
+app.put('/api/edificios/:id/marca', requireRol('admin'), async (req, res) => {
+  try {
+    const marca = String(req.body?.marca ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const { rows: [ed] } = await pool.query('UPDATE edificios SET marca = $1 WHERE id = $2 RETURNING id, nombre, marca', [marca, parseInt(req.params.id)]);
+    if (!ed) return res.status(404).json({ error: 'El edificio no existe' });
+    res.json(ed);
+  } catch (err) { error500(res, err); }
 });
 
 // PUT /api/edificios/capacidad-mesa — cuántos agentes entran por mesa antes de

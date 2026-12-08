@@ -1,7 +1,7 @@
 // ── Subir agentes desde Excel (una fila = un agente) ─────────────────────────
 // POST / { nombre, archivo (base64 .xlsx o .csv), aplicar }
 // Cada fila trae todo lo del agente: lugar (edificio › piso › mesa), persona,
-// correo, CRM, CROCO, Voiso, Theatlant (opcional) y su equipo. Nombres,
+// correo, CRM, CROCO, VOISO, THEATLANT (opcional) y su equipo. Nombres,
 // documento y correo pasan por validar.js (mismas reglas que el alta). Busca a la persona por documento o
 // por nombre real dentro del edificio; si no está, la crea ya activa. Solo
 // cambia lo que la fila trae (una celda vacía no toca nada). Contraseñas
@@ -52,16 +52,16 @@ const COLUMNAS = [
   { key: 'crm_rol', h: 'CRM rol', grupo: 'CRM', nota: 'Elige de la lista.', lista: 'rolesCrm' },
   { key: 'croco_usuario', h: 'CROCO usuario', grupo: 'CROCO', nota: 'Usuario en CROCO.' },
   { key: 'croco_clave', h: 'CROCO contraseña', grupo: 'CROCO', nota: 'Se guarda cifrada. Necesita el usuario.', alias: ['CROCO CLAVE'] },
-  { key: 'voiso_usuario', h: 'Voiso usuario', grupo: 'Voiso', nota: 'Usuario en Voiso.' },
-  { key: 'voiso_clave', h: 'Voiso contraseña', grupo: 'Voiso', nota: 'Se guarda cifrada. Necesita el usuario.', alias: ['VOISO CLAVE'] },
-  { key: 'voiso_extension', h: 'Voiso extensión', grupo: 'Voiso', nota: 'Ej. 1043' },
-  { key: 'theatlant_usuario', h: 'Theatlant usuario', grupo: 'Theatlant', nota: 'Usuario en Theatlant (opcional).' },
-  { key: 'theatlant_clave', h: 'Theatlant contraseña', grupo: 'Theatlant', nota: 'Se guarda cifrada. Necesita el usuario.', alias: ['THEATLANT CLAVE'] },
+  { key: 'voiso_usuario', h: 'VOISO usuario', grupo: 'VOISO', nota: 'Usuario en VOISO.' },
+  { key: 'voiso_clave', h: 'VOISO contraseña', grupo: 'VOISO', nota: 'Se guarda cifrada. Necesita el usuario.', alias: ['VOISO CLAVE'] },
+  { key: 'voiso_extension', h: 'VOISO extensión', grupo: 'VOISO', nota: 'Ej. 1043' },
+  { key: 'theatlant_usuario', h: 'THEATLANT usuario', grupo: 'THEATLANT', nota: 'Usuario en THEATLANT (opcional).' },
+  { key: 'theatlant_clave', h: 'THEATLANT contraseña', grupo: 'THEATLANT', nota: 'Se guarda cifrada. Necesita el usuario.', alias: ['THEATLANT CLAVE'] },
   { key: 'equipo', h: 'Equipo (ID de activo o serie)', grupo: 'Equipo', nota: 'ID de activo o número de serie de un equipo del edificio. Se le asigna si está libre.' },
   { key: 'nota', h: 'Nota', grupo: 'Equipo', nota: 'Comentario libre. Las filas cuya nota empieza con EJEMPLO se ignoran.' },
 ];
 // Sistemas que se cargan desde la fila: los 3 de credenciales (cuentan para
-// "faltantes") más Theatlant, opcional. Campos según catalogosAgente.SISTEMAS.
+// "faltantes") más THEATLANT, opcional. Campos según catalogosAgente.SISTEMAS.
 const SISTEMAS_FILA = [...SISTEMAS_CREDENCIALES, 'theatlant'];
 // Campo de la fila → campo de cada sistema (definidos en catalogosAgente.SISTEMAS)
 const CAMPO_SISTEMA = { usuario: 'usuario', clave: 'clave', marca: 'marca', rol: 'rol', extension: 'extension' };
@@ -163,7 +163,7 @@ module.exports = function importarAgentesRouter({ pool, error500 }) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      ({ rows: edificios } = await client.query('SELECT id, nombre, sigla FROM edificios'));
+      ({ rows: edificios } = await client.query('SELECT id, nombre, sigla, marca FROM edificios'));
 
       for (const reg of registros) {
         const F = `Fila ${reg.fila}`;
@@ -412,14 +412,14 @@ module.exports = function importarAgentesRouter({ pool, error500 }) {
         }
       }
 
-      // Perfiles en CRM, CROCO y Voiso (activos), igual que el ticket de credenciales
+      // Perfiles en CRM, CROCO y VOISO (activos), igual que el ticket de credenciales
       for (const d of sistemas) {
         const { rows: [ant] } = await db.query(
           `SELECT * FROM persona_perfiles WHERE persona_id = $1 AND sistema = $2 AND estado <> 'revocado'
             ORDER BY (estado = 'activo') DESC, id DESC LIMIT 1 FOR UPDATE`, [p.id, d.sistema]);
         const val = (c) => (d[c] !== undefined ? d[c] : '');
         // Lo que viene vacío en la fila no borra lo que había
-        const marca = val('marca') || ant?.marca || '', rol = val('rol') || ant?.rol || '', extension = val('extension') || ant?.extension || '';
+        const marca = val('marca') || ant?.marca || (d.sistema === 'crm' ? (ed?.marca || '') : ''), rol = val('rol') || ant?.rol || '', extension = val('extension') || ant?.extension || '';
         const clave = d.clave ? cifrarClave(d.clave) : null;
         const igual = ant && ant.estado === 'activo' && ant.usuario === d.usuario && ant.marca === marca && ant.rol === rol && ant.extension === extension && !clave;
         if (igual) continue;

@@ -165,7 +165,7 @@ async function initSchema() {
   `);
 
   // Rol "credenciales": persona que solo carga los accesos de CRM, CROCO y
-  // Voiso de los agentes nuevos (ver tickets.js, POST /:id/credenciales)
+  // VOISO de los agentes nuevos (ver tickets.js, POST /:id/credenciales)
   await pool.query(`ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_rol_check`);
   await pool.query(`ALTER TABLE usuarios ADD CONSTRAINT usuarios_rol_check CHECK (rol IN ('admin', 'it', 'observador', 'credenciales'))`);
 
@@ -280,6 +280,10 @@ async function initSchema() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  // Marca del proyecto del edificio: la que va en el CRM de sus agentes y el
+  // nombre de su grupo de Telegram (son la misma)
+  await pool.query(`ALTER TABLE edificios ADD COLUMN IF NOT EXISTS marca TEXT NOT NULL DEFAULT ''`);
+  await pool.query(`UPDATE edificios SET marca = 'SEUL HG - M. Diaz' WHERE marca = '' AND lower(nombre) LIKE 'ulloa%'`);
 
   await pool.query(`ALTER TABLE equipos ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id)`);
   await pool.query(`ALTER TABLE tareas ADD COLUMN IF NOT EXISTS edificio_id INTEGER REFERENCES edificios(id)`);
@@ -1270,7 +1274,7 @@ async function initSchema() {
     )
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS persona_pertenencias_persona_idx ON persona_pertenencias (persona_id)`);
-  // Perfiles en sistemas (CRM, Voiso, CROCO, Telegram). Sin contraseñas.
+  // Perfiles en sistemas (CRM, VOISO, CROCO, Telegram). Sin contraseñas.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS persona_perfiles (
       id          SERIAL PRIMARY KEY,

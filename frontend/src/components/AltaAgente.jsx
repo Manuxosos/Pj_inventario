@@ -1,7 +1,7 @@
 // Alta de un agente desde el recorrido Edificio › Piso › Mesa.
 // El IT lo crea ya activo, en su lugar, con su correo y su dispositivo, en un
 // solo flujo. Al guardar, el servidor abre el ticket "Asignar credenciales
-// CRM, CROCO y Voiso". Si el correo quedó pendiente, el ticket espera: se
+// CRM, CROCO y VOISO". Si el correo quedó pendiente, el ticket espera: se
 // abre solo (y avisa por Telegram) cuando el IT carga el correo en Correos.
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
@@ -98,6 +98,9 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
   const [nuevo, setNuevo] = useState(NUEVO_VACIO);
   const [acc, setAcc] = useState({ cargador: false, mouse: false, audifonos: false });
   const [correo, setCorreo] = useState({ modo: null, direccion: '' }); // modo: 'ahora' | 'pendiente'
+  // Servicios que va a usar: no todos usan todos (vienen marcados los habituales)
+  const [sistemas, setSistemas] = useState(['crm', 'croco', 'voiso']);
+  const alternarSistema = (id) => setSistemas(l => (l.includes(id) ? l.filter(x => x !== id) : [...l, id]));
   const correoValido = correo.modo === 'pendiente' || (correo.modo === 'ahora' && correoBienEscrito(correo.direccion));
   const docOk = documentoValido(f.doc_tipo, f.doc_numero);
   // Qué le falta al paso "Persona" (no deja seguir hasta que esté bien)
@@ -159,6 +162,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
         jerarquia: f.jerarquia, area: f.area, team_leader_id: f.team_leader_id ? Number(f.team_leader_id) : null, nota: f.nota.trim(),
         equipo: datosEquipo, accesorios: acc,
         correo: correo.modo === 'ahora' ? { modo: 'ahora', direccion: limpiarCorreo(correo.direccion) } : { modo: 'pendiente' },
+        sistemas,
       });
       onCreado?.({ ...r, nombre: nombrePropio(f.nombre) || nombrePropio(f.nombre_real) });
     } catch (e) {
@@ -225,6 +229,17 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
           {correo.modo === 'pendiente' && (
             <p className="ui-ayuda">El ticket de credenciales <b>espera</b> hasta que cargues el correo en Correos; recién ahí se avisa al encargado.</p>
           )}
+        </fieldset>
+        <fieldset className="aa-sistemas full-width">
+          <legend className="form-label">Sistemas que va a usar</legend>
+          <div className="aa-sistemas-lista">
+            {(cat?.sistemas || []).filter(x => ['crm', 'croco', 'voiso', 'theatlant'].includes(x.id)).map(x => (
+              <label key={x.id} className={`aa-sistema ${sistemas.includes(x.id) ? 'activo' : ''}`}>
+                <input type="checkbox" checked={sistemas.includes(x.id)} onChange={() => alternarSistema(x.id)} /> {x.nombre}
+              </label>
+            ))}
+          </div>
+          <p className="ui-ayuda">Credenciales carga solo los marcados. {sistemas.length ? '' : 'Sin ninguno, no se abre ticket de credenciales.'}</p>
         </fieldset>
       </div>
     ) },
@@ -310,6 +325,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
             <div><dt>Lugar</dt><dd>{[edificio.nombre, f.piso, f.mesa.trim() || 'Sin mesa'].join(' › ')}</dd></div>
             <div><dt>Dispositivo</dt><dd>{modo === 'sin' ? <Indicador tono="ambar">Todavía no tiene equipo</Indicador> : textoEquipo}</dd></div>
             <div><dt>Accesorios</dt><dd>{textoAcc}</dd></div>
+            <div><dt>Sistemas</dt><dd>{sistemas.length ? (cat?.sistemas || []).filter(x => sistemas.includes(x.id)).map(x => x.nombre).join(' · ') : 'Ninguno'}</dd></div>
             <div><dt>Correo</dt><dd>{correo.modo === 'ahora' ? correo.direccion.trim() : <Indicador tono="ambar">Pendiente: lo creo después en Correos</Indicador>}</dd></div>
             <div><dt>Estado</dt><dd><Indicador tono="ok">Activo</Indicador></dd></div>
           </dl>
@@ -321,7 +337,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
           {error && <p className="form-error">{error}</p>}
           <p className="ui-ayuda aa-pie">
             {correo.modo === 'ahora'
-              ? 'Al crear, se abre el ticket para que el encargado cargue sus credenciales de CRM, CROCO y Voiso, y se avisa por Telegram.'
+              ? 'Al crear, se abre el ticket para que el encargado cargue sus credenciales de CRM, CROCO y VOISO, y se avisa por Telegram.'
               : 'Al crear, el ticket de credenciales queda esperando el correo. Cuando lo cargues en Correos se abre solo y se avisa por Telegram.'}
           </p>
         </div>

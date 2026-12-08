@@ -23,7 +23,7 @@ const express = require('express');
 const { initPromise } = require('./database');
 const { emitir } = require('./eventos');
 const { codigoAgente } = require('./personas');
-const { registrarEvento, SISTEMAS_CREDENCIALES, SISTEMAS_TICKET, asegurarClaves, cifrarClave, verClave } = require('./fichaAgente');
+const { registrarEvento, SISTEMAS_CREDENCIALES, SISTEMAS_TICKET, serviciosDe, asegurarClaves, cifrarClave, verClave } = require('./fichaAgente');
 const catAgente = require('./catalogosAgente');
 const seguimiento = require('./seguimiento');
 const evidencias = require('./evidencias');
@@ -90,13 +90,25 @@ async function init(pool) {
     )
   `);
   await q(`CREATE INDEX IF NOT EXISTS idx_ticket_eventos_ticket ON ticket_eventos (ticket_id)`);
+  // Nombres de sistemas en mayúsculas también en lo ya guardado. Va antes de
+  // sembrar los tipos: si por una versión anterior ya existe el nombre nuevo
+  // (duplicado sin usar), se borra ese y se renombra el original.
+  await q(`DELETE FROM ticket_tipos n
+            WHERE n.nombre ~ '(VOISO|THEATLANT)'
+              AND EXISTS (SELECT 1 FROM ticket_tipos v WHERE v.id <> n.id
+                           AND regexp_replace(regexp_replace(v.nombre, 'Voiso', 'VOISO', 'g'), 'Theatlant', 'THEATLANT', 'g') = n.nombre)
+              AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.tipo_id = n.id OR n.id = ANY(COALESCE(t.tipo_ids, '{}')))`);
+  await q(`UPDATE ticket_tipos SET nombre = regexp_replace(regexp_replace(nombre, 'Voiso', 'VOISO', 'g'), 'Theatlant', 'THEATLANT', 'g')
+            WHERE nombre ~ '(Voiso|Theatlant)'
+              AND NOT EXISTS (SELECT 1 FROM ticket_tipos x WHERE x.nombre = regexp_replace(regexp_replace(ticket_tipos.nombre, 'Voiso', 'VOISO', 'g'), 'Theatlant', 'THEATLANT', 'g'))`);
+  await q(`UPDATE tickets SET descripcion = regexp_replace(regexp_replace(descripcion, 'Voiso', 'VOISO', 'g'), 'Theatlant', 'THEATLANT', 'g') WHERE descripcion ~ '(Voiso|Theatlant)'`);
   // Tipo que se abre solo al crear un agente (no se elige a mano)
   await q(`INSERT INTO ticket_tipos (categoria, nombre, accion, orden)
-           VALUES ('credenciales', 'Asignar credenciales (CRM, CROCO y Voiso)', 'credenciales', 0)
+           VALUES ('credenciales', 'Asignar credenciales (CRM, CROCO y VOISO)', 'credenciales', 0)
            ON CONFLICT (nombre) DO UPDATE SET categoria = 'credenciales', accion = 'credenciales', activo = TRUE`);
   // Y el que se abre solo al dar de baja a un agente
   await q(`INSERT INTO ticket_tipos (categoria, nombre, accion, orden)
-           VALUES ('revocacion', 'Revocar accesos (CRM, CROCO y Voiso)', 'revocacion', 0)
+           VALUES ('revocacion', 'Revocar accesos (CRM, CROCO y VOISO)', 'revocacion', 0)
            ON CONFLICT (nombre) DO UPDATE SET categoria = 'revocacion', accion = 'revocacion', activo = TRUE`);
   await q(`UPDATE tickets SET activado_en = created_at WHERE activado_en IS NULL AND estado <> 'esperando_correo'`);
   await seguimiento.asegurarColumnas(pool);
@@ -464,11 +476,11 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
 
   // ── Credenciales de un agente nuevo ─────────────────────────────────────
   // Lo que el encargado necesita para cargar los accesos: quién es, dónde
-  // trabaja y cómo están sus perfiles de CRM, CROCO y Voiso.
+  // trabaja y cómo están sus perfiles de CRM, CROCO y VOISO.
   async function datosCredenciales(db, personaId) {
     const { rows: [p] } = await db.query(
       `SELECT p.id, p.nombre, p.nombre_real, p.jerarquia, p.area, NULLIF(TRIM(p.equipo), '') AS mesa, NULLIF(TRIM(p.piso), '') AS piso,
-              e.nombre AS edificio, tl.nombre AS team_leader
+              e.nombre AS edificio, NULLIF(e.marca, '') AS marca_edificio, tl.nombre AS team_leader
          FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id LEFT JOIN edificios e ON e.id = o.edificio_id
          LEFT JOIN correo_personas tl ON tl.id = p.team_leader_id WHERE p.id = $1`, [personaId]);
     // Nunca la contraseña: solo si hay una guardada y desde cuándo
@@ -480,12 +492,18 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
     // Marcas: las conocidas más los proyectos de Correos (igual que la ficha)
     const { rows: proyectos } = await db.query(`SELECT DISTINCT proyecto FROM correo_equipos WHERE TRIM(proyecto) <> '' ORDER BY 1`);
     const marcas = [...catAgente.MARCAS_CRM, ...proyectos.map(x => x.proyecto).filter(v => !catAgente.MARCAS_CRM.some(m => m.id === v)).map(v => ({ id: v, nombre: v }))];
+    // La marca del edificio del agente siempre está en la lista (y viene elegida)
+    if (p?.marca_edificio && !marcas.some(m => m.id === p.marca_edificio)) marcas.unshift({ id: p.marca_edificio, nombre: p.marca_edificio });
+    // Los que usa el agente van primero y son los que cierran el ticket; el
+    // resto queda "no lo pidió" (se puede cargar igual si hace falta)
+    const usa = await serviciosDe(db, personaId);
     return {
       agente: p ? { ...p, codigo: codigoAgente(p.id) } : null,
       correo: p ? await seguimiento.correoDe(db, p.id) : null,
-      sistemas: SISTEMAS_TICKET.map(id => {
+      usa,
+      sistemas: [...usa, ...SISTEMAS_TICKET.filter(x => !usa.includes(x))].map(id => {
         const def = catAgente.SISTEMAS.find(x => x.id === id);
-        return { id, nombre: def?.nombre || id, campos: def?.campos || ['usuario'], opcional: !SISTEMAS_CREDENCIALES.includes(id), perfil: perfiles.find(x => x.sistema === id) || null };
+        return { id, nombre: def?.nombre || id, campos: def?.campos || ['usuario'], opcional: !usa.includes(id), perfil: perfiles.find(x => x.sistema === id) || null };
       }),
       roles_crm: catAgente.ROLES_CRM, marcas_crm: marcas, campos_perfil: catAgente.CAMPOS_PERFIL,
     };
@@ -553,7 +571,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       }
       const datos = await datosCredenciales(client, t.persona_id);
       const listos = datos.sistemas.filter(x => x.perfil?.estado === 'activo');
-      const completo = SISTEMAS_CREDENCIALES.every(id => listos.some(x => x.id === id)); // Theatlant es opcional
+      const completo = datos.usa.every(id => listos.some(x => x.id === id)); // solo los que usa el agente
       const resumen = listos.map(x => `${x.nombre}: ${x.perfil.usuario}${x.perfil.extension ? ` (ext. ${x.perfil.extension})` : ''}`).join(' · ');
       if (completo) {
         await client.query(
@@ -616,7 +634,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
   });
 
   // ── Revocación (baja de un agente) ──────────────────────────────────────
-  // Los accesos que tiene o se le pidieron en CRM, CROCO y Voiso
+  // Los accesos que tiene o se le pidieron en CRM, CROCO y VOISO
   async function datosRevocacion(db, personaId) {
     const base = await datosCredenciales(db, personaId);
     const { rows: perfiles } = await db.query(

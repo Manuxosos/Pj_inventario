@@ -4,7 +4,7 @@
 //     que ya tenía cada control).
 //   · automática: la deja el sistema cuando pasa algo que demuestra que el
 //     control funciona. Hoy:
-//       alta_completa  el agente quedó con equipo, correo y CRM/CROCO/Voiso.
+//       alta_completa  el agente quedó con equipo, correo y CRM/CROCO/VOISO.
 //       baja_cerrada   la baja quedó definitiva (sin accesos, correos ni equipos).
 //       baja_temprana  la baja llegó antes de que se le crearan los accesos y
 //                      se cerró sola (no hubo nada que revocar).
@@ -31,7 +31,7 @@ const SLA_MIN = {
   credenciales: () => Number(process.env.SEGUIMIENTO_CREDENCIALES_MIN) || 60,
   revocacion: () => Number(process.env.SEGUIMIENTO_REVOCACION_MIN) || 60,
 };
-const SISTEMAS = [['crm', 'CRM'], ['croco', 'CROCO'], ['voiso', 'Voiso']];
+const SISTEMAS = [['crm', 'CRM'], ['croco', 'CROCO'], ['voiso', 'VOISO']];
 
 // Controles que se marcan solos la primera vez (ISO 27001:2022). Se buscan
 // por el código del anexo en el nombre o por cómo está redactado el control.

@@ -63,7 +63,7 @@ const PASOS_INGRESO = [
   { id: 'correo', nombre: 'Correo corporativo', auto: true, ayuda: 'Se marca solo cuando tiene un correo Creado o Activo en Correos.' },
   { id: 'crm', nombre: 'Credenciales de CRM', auto: true, ayuda: 'Se marca solo cuando su perfil de CRM está Activo.' },
   { id: 'croco', nombre: 'Credenciales de CROCO', auto: true, ayuda: 'Se marca solo cuando su perfil de CROCO está Activo.' },
-  { id: 'voiso', nombre: 'Credenciales de Voiso', auto: true, ayuda: 'Se marca solo cuando su perfil de Voiso está Activo.' },
+  { id: 'voiso', nombre: 'Credenciales de VOISO', auto: true, ayuda: 'Se marca solo cuando su perfil de VOISO está Activo.' },
   { id: 'equipos', nombre: 'Equipos entregados por IT', auto: true, ayuda: 'Se marca solo cuando tiene al menos un equipo asignado en el Inventario.' },
   { id: 'capacitacion', nombre: 'Prueba de equipos y capacitación', auto: false },
   { id: 'usuario', nombre: 'Usuario asignado (máscara)', auto: false },
@@ -93,11 +93,11 @@ const CAMPOS_PERFIL = {
 // luego lo propio de cada sistema.
 const SISTEMAS = [
   { id: 'crm', nombre: 'CRM', campos: ['usuario', 'clave', 'marca', 'rol'] },
-  { id: 'voiso', nombre: 'Voiso', campos: ['usuario', 'clave', 'extension'] },
+  { id: 'voiso', nombre: 'VOISO', campos: ['usuario', 'clave', 'extension'] },
   { id: 'croco', nombre: 'CROCO', campos: ['usuario', 'clave'] },
-  // Theatlant (telefonía): opcional, no cuenta para "listo para trabajar"
-  { id: 'theatlant', nombre: 'Theatlant', campos: ['usuario', 'clave'] },
-  { id: 'telegram', nombre: 'Telegram', campos: ['usuario'] },
+  // THEATLANT (telefonía): opcional, no cuenta para "listo para trabajar"
+  { id: 'theatlant', nombre: 'THEATLANT', campos: ['usuario', 'clave'] },
+  { id: 'telegram', nombre: 'TELEGRAM', campos: ['usuario'] },
 ];
 
 // Valor limpio de un campo de perfil (sin espacios a los lados y con su largo máximo)

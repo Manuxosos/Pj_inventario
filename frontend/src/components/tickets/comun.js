@@ -65,7 +65,7 @@ export function slaDe(t) {
   return { min, ok: min <= SLA_MIN };
 }
 
-// Contraseñas de los perfiles en sistemas (CRM, CROCO, Voiso)
+// Contraseñas de los perfiles en sistemas (CRM, CROCO, VOISO)
 export const AVISO_CLAVE = 'La contraseña se guarda cifrada; solo se ve con «Ver» y queda registrado quién la vio.';
 // Lo que se manda al servidor: los valores de un perfil sin espacios a los lados
 export const limpiarPerfil = (v) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
