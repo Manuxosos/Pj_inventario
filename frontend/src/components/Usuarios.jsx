@@ -1,14 +1,17 @@
 import { useState, useEffect } from 'react';
-import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio } from '../api';
-import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus } from 'lucide-react';
+import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio, getPermisosUsuarios, setMarcaEdificio } from '../api';
+import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus, KeyRound, History, Users, Settings } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { GrupoChip } from './Etiquetas';
+import { Pagina, Migas, CabeceraFicha, Seccion } from './ui';
 import './Usuarios.css';
 
-const ROL_LABEL = { admin: 'Admin', it: 'IT', observador: 'Observador' };
-const ROL_CLASS = { admin: 'rol-admin', it: 'rol-it', observador: 'rol-obs' };
+const ROL_LABEL = { admin: 'Admin', it: 'IT', observador: 'Observador', credenciales: 'Credenciales' };
+const ROL_CLASS = { admin: 'rol-admin', it: 'rol-it', observador: 'rol-obs', credenciales: 'rol-cred' };
 
-const emptyForm = { nombre: '', usuario: '', password: '', rol: 'it', activo: true, edificio_id: '' };
+const emptyForm = { nombre: '', usuario: '', password: '', rol: 'it', activo: true, edificio_id: '', permisos: [] };
+// Permisos de área que ya no corresponden al rol elegido se quitan solos
+const permisosParaRol = (permisos, rol, catalogo) => (permisos || []).filter(id => catalogo.find(p => p.id === id)?.roles.includes(rol));
 
 export default function Usuarios({ miId, refresh }) {
   const [usuarios, setUsuarios] = useState([]);
@@ -20,15 +23,27 @@ export default function Usuarios({ miId, refresh }) {
   const [nuevoEdificio, setNuevoEdificio] = useState('');
   const [creandoEdificio, setCreandoEdificio] = useState(false);
   const [errorEdificio, setErrorEdificio] = useState('');
+  const [permisos, setPermisos] = useState({ catalogo: [], puedeCambiar: [], historial: [] });
+  const [verHistorial, setVerHistorial] = useState(false);
 
   const cargar = () => {
     setLoading(true);
     getUsuarios().then(d => { setUsuarios(d); setLoading(false); });
+    getPermisosUsuarios().then(setPermisos).catch(() => {});
   };
+  const nombrePermiso = (id) => permisos.catalogo.find(p => p.id === id)?.nombre || id;
 
   const cargarEdificios = () => getEdificios().then(setEdificios).catch(() => {});
 
-  useEffect(() => { cargar(); cargarEdificios(); }, [refresh]);
+  // Carga inicial y al recibir un refresh; los setState van en las promesas
+  // (no en el cuerpo del efecto) y se ignoran si la pantalla ya se desmontó
+  useEffect(() => {
+    let vivo = true;
+    getUsuarios().then(d => { if (vivo) { setUsuarios(d); setLoading(false); } });
+    getPermisosUsuarios().then(p => { if (vivo) setPermisos(p); }).catch(() => {});
+    getEdificios().then(e => { if (vivo) setEdificios(e); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [refresh]);
 
   const nombreEdificio = (id) => edificios.find(e => e.id === id)?.nombre || '—';
 
@@ -58,108 +73,142 @@ export default function Usuarios({ miId, refresh }) {
   };
 
   return (
-    <div className="usuarios-page">
-      <div className="usuarios-header">
-        <div>
-          <h2 className="usuarios-title">Gestión de usuarios</h2>
-          <p className="usuarios-sub">Crea y administra los accesos al sistema</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setModal({ mode: 'create', data: { ...emptyForm } })}>
-          <UserPlus size={14} /> Nuevo usuario
-        </button>
-      </div>
+    <Pagina>
+      <Migas items={[
+        { label: 'Usuarios y sistema', icono: <Settings size={13} /> },
+        { label: 'Usuarios' },
+      ]} />
 
-      <div className="card" style={{ marginBottom: 16, padding: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <Building2 size={16} />
-          <strong>Edificios</strong>
+      <CabeceraFicha
+        icono={Users}
+        titulo="Usuarios"
+        subtitulo="Crea y administra los accesos al sistema"
+        acciones={(
+          <button className="btn btn-primary" onClick={() => setModal({ mode: 'create', data: { ...emptyForm } })}>
+            <UserPlus size={14} /> Nuevo usuario
+          </button>
+        )}
+      />
+
+      <Seccion icono={Users} titulo="Cuentas" contador={loading ? null : usuarios.length}
+        ayuda="Rol, edificio y permisos de área de cada persona. Las cuentas inactivas no pueden iniciar sesión.">
+        <div className="table-wrapper">
+          {loading ? (
+            <div className="table-loading">Cargando...</div>
+          ) : (
+            <table className="equip-table">
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th>Usuario</th>
+                  <th>Rol</th>
+                  <th>Edificio</th>
+                  <th>Permisos</th>
+                  <th>Estado</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {usuarios.map(u => (
+                  <tr key={u.id} className="equip-row">
+                    <td className="usr-nombre">{u.nombre}</td>
+                    <td className="mono text-muted">{u.usuario}</td>
+                    <td>
+                      <span className={`rol-badge ${ROL_CLASS[u.rol]}`}>
+                        {u.rol === 'admin' && <ShieldCheck size={11} />}
+                        {u.rol === 'it'    && <Wrench size={11} />}
+                        {u.rol === 'observador' && <Eye size={11} />}
+                        {u.rol === 'credenciales' && <KeyRound size={11} />}
+                        {ROL_LABEL[u.rol]}
+                      </span>
+                    </td>
+                    <td className="text-muted">
+                      {u.edificio_id == null ? 'Todos (global)' : nombreEdificio(u.edificio_id)}
+                    </td>
+                    <td>
+                      {(u.permisos || []).length
+                        ? <span className="permisos-chips">{u.permisos.map(id => <span key={id} className="permiso-chip"><KeyRound size={10} /> {nombrePermiso(id)}</span>)}</span>
+                        : <span className="text-muted">—</span>}
+                    </td>
+                    <td>
+                      <span className={u.activo ? 'badge badge-green' : 'badge badge-red'}>
+                        {u.activo ? 'Activo' : 'Inactivo'}
+                      </span>
+                    </td>
+                    <td className="actions-cell">
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        title="Editar"
+                        aria-label={`Editar a ${u.nombre}`}
+                        onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '', permisos: u.permisos || [] } })}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        className="btn btn-ghost btn-sm danger-btn"
+                        title="Eliminar"
+                        aria-label={`Eliminar a ${u.nombre}`}
+                        disabled={u.id === miId || deleting === u.id}
+                        onClick={() => setConfirmDelete({ id: u.id, nombre: u.nombre })}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-          {edificios.map(ed => (
-            <GrupoChip key={ed.id} edificio={ed.nombre} />
-          ))}
+      </Seccion>
+
+      <Seccion icono={Building2} titulo="Edificios" contador={edificios.length}
+        ayuda="Las cuentas IT quedan asociadas a un edificio y solo ven lo suyo. La marca del proyecto es la que lleva el CRM de sus agentes y el nombre de su grupo de Telegram.">
+        <div className="usr-edificios-marca">
+          {edificios.map(ed => <FilaMarca key={ed.id} ed={ed} onGuardado={cargarEdificios} />)}
           {edificios.length === 0 && <span className="text-muted">Sin edificios registrados todavía.</span>}
         </div>
-        <form onSubmit={handleCrearEdificio} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <form onSubmit={handleCrearEdificio} className="usr-edificio-form">
           <input
             className="form-input"
-            style={{ maxWidth: 220 }}
             placeholder="Nombre del edificio nuevo"
+            aria-label="Nombre del edificio nuevo"
             value={nuevoEdificio}
             onChange={e => setNuevoEdificio(e.target.value)}
           />
           <button type="submit" className="btn btn-secondary" disabled={creandoEdificio}>
             <Plus size={14} /> Agregar
           </button>
-          {errorEdificio && <span className="form-error" style={{ margin: 0 }}>{errorEdificio}</span>}
+          {errorEdificio && <span className="form-error usr-edificio-error">{errorEdificio}</span>}
         </form>
-      </div>
+      </Seccion>
 
-      <div className="table-wrapper card">
-        {loading ? (
-          <div className="table-loading">Cargando...</div>
-        ) : (
-          <table className="equip-table">
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Usuario</th>
-                <th>Rol</th>
-                <th>Edificio</th>
-                <th>Estado</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {usuarios.map(u => (
-                <tr key={u.id} className="equip-row">
-                  <td style={{ fontWeight: 500 }}>{u.nombre}</td>
-                  <td className="mono text-muted">{u.usuario}</td>
-                  <td>
-                    <span className={`rol-badge ${ROL_CLASS[u.rol]}`}>
-                      {u.rol === 'admin' && <ShieldCheck size={11} />}
-                      {u.rol === 'it'    && <Wrench size={11} />}
-                      {u.rol === 'observador' && <Eye size={11} />}
-                      {ROL_LABEL[u.rol]}
-                    </span>
-                  </td>
-                  <td className="text-muted">
-                    {u.edificio_id == null ? 'Todos (global)' : nombreEdificio(u.edificio_id)}
-                  </td>
-                  <td>
-                    <span className={u.activo ? 'badge badge-green' : 'badge badge-red'}>
-                      {u.activo ? 'Activo' : 'Inactivo'}
-                    </span>
-                  </td>
-                  <td className="actions-cell">
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      title="Editar"
-                      onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '' } })}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-sm danger-btn"
-                      title="Eliminar"
-                      disabled={u.id === miId || deleting === u.id}
-                      onClick={() => setConfirmDelete({ id: u.id, nombre: u.nombre })}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </td>
-                </tr>
+      <Seccion icono={History} titulo="Cambios de permisos" contador={permisos.historial.length}
+        acciones={(
+          <button className="btn btn-ghost btn-sm" aria-expanded={verHistorial} onClick={() => setVerHistorial(v => !v)}>
+            {verHistorial ? 'Ocultar' : 'Ver cambios'}
+          </button>
+        )}>
+        {verHistorial && (
+          permisos.historial.length === 0 ? <p className="ui-ayuda">Todavía no hay cambios de permisos.</p> : (
+            <ul className="permisos-historial">
+              {permisos.historial.map(h => (
+                <li key={h.id}>
+                  <span className="text-muted mono">{new Date(h.created_at).toLocaleString('es-CL')}</span>
+                  <span><b>{h.por_nombre}</b> {h.accion === 'otorgado' ? 'otorgó' : 'quitó'} <b>{nombrePermiso(h.permiso)}</b> {h.accion === 'otorgado' ? 'a' : 'de'} {h.usuario_nombre}</span>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          )
         )}
-      </div>
+      </Seccion>
 
       {modal && (
         <UsuarioModal
           mode={modal.mode}
           data={modal.data}
           edificios={edificios}
+          permisos={permisos}
           onClose={() => setModal(null)}
           onSaved={() => { setModal(null); cargar(); }}
         />
@@ -173,11 +222,11 @@ export default function Usuarios({ miId, refresh }) {
           onCancel={() => setConfirmDelete(null)}
         />
       )}
-    </div>
+    </Pagina>
   );
 }
 
-function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
+function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
   const [form, setForm]   = useState(data);
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState('');
@@ -210,7 +259,8 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
     setSaving(true);
     setError('');
     try {
-      const payload = { ...form, edificio_id: form.rol === 'admin' ? null : (form.edificio_id || null) };
+      const payload = { ...form, edificio_id: form.rol === 'admin' ? null : (form.edificio_id || null),
+        permisos: permisosParaRol(form.permisos, form.rol, permisos.catalogo) };
       if (isEdit) {
         await updateUsuario(form.id, payload);
       } else {
@@ -224,10 +274,13 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
   };
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const cambiarRol = (rol) => setForm(f => ({ ...f, rol, permisos: permisosParaRol(f.permisos, rol, permisos.catalogo) }));
+  const alternarPermiso = (id, on) => setForm(f => ({ ...f, permisos: on ? [...new Set([...(f.permisos || []), id])] : (f.permisos || []).filter(x => x !== id) }));
+  const areas = [...new Set(permisos.catalogo.map(p => p.areaNombre))];
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: 460 }}>
+      <div className="modal-box" style={{ maxWidth: 520 }}>
         <div className="modal-header">
           <h2>{isEdit ? 'Editar usuario' : 'Nuevo usuario'}</h2>
           <button className="modal-close" onClick={onClose} aria-label="Cerrar">✕</button>
@@ -256,14 +309,15 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
                 <input className="form-input" type="password" value={form.password}
                   onChange={e => set('password', e.target.value)}
                   placeholder={isEdit ? 'Dejar vacío para mantener' : 'Contraseña'} />
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Mínimo 8 caracteres.</span>
+                <span className="usr-hint">Mínimo 8 caracteres.</span>
               </div>
 
               <div className="form-group">
                 <label className="form-label">Rol</label>
-                <select className="form-input" value={form.rol} onChange={e => set('rol', e.target.value)}>
+                <select className="form-input" value={form.rol} onChange={e => cambiarRol(e.target.value)}>
                   <option value="admin">Admin — acceso total + gestión de usuarios</option>
-                  <option value="it">IT — agregar, editar y eliminar equipos</option>
+                  <option value="it">IT — crea agentes en su edificio y atiende tickets</option>
+                  <option value="credenciales">Credenciales — solo carga usuarios de CRM, CROCO y VOISO</option>
                   <option value="observador">Observador — solo lectura</option>
                 </select>
               </div>
@@ -271,10 +325,10 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
               {form.rol !== 'admin' && (
                 <div className="form-group">
                   <label className="form-label">
-                    Edificio{form.rol === 'it' ? '' : ' (dejar en "Todos" para observador global)'}
+                    Edificio{form.rol === 'it' ? '' : ' (dejar en "Todos" para ver todos los edificios)'}
                   </label>
                   <select className="form-input" value={form.edificio_id ?? ''} onChange={e => set('edificio_id', e.target.value)}>
-                    {form.rol === 'observador' && <option value="">Todos los edificios (global)</option>}
+                    {(form.rol === 'observador' || form.rol === 'credenciales') && <option value="">Todos los edificios (global)</option>}
                     {form.rol === 'it' && <option value="" disabled>Selecciona un edificio</option>}
                     {edificios.map(ed => (
                       <option key={ed.id} value={ed.id}>{ed.nombre}</option>
@@ -297,6 +351,34 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
             </div>
           </section>
 
+          {permisos.catalogo.length > 0 && (
+            <section className="form-section permisos-form">
+              <span className="form-label"><KeyRound size={13} /> Permisos de área</span>
+              {areas.map(area => (
+                <fieldset key={area}>
+                  <legend>{area}</legend>
+                  {permisos.catalogo.filter(p => p.areaNombre === area).map(p => {
+                    const compatible = p.roles.includes(form.rol);
+                    const puede = permisos.puedeCambiar.includes(p.id);
+                    return (
+                      <label key={p.id} className={`permiso-op ${!compatible || !puede ? 'deshabilitado' : ''}`}>
+                        <input type="checkbox" checked={(form.permisos || []).includes(p.id)} disabled={!compatible || !puede}
+                          onChange={e => alternarPermiso(p.id, e.target.checked)} />
+                        <span>
+                          <b>{p.nombre}</b>
+                          <small>{p.descripcion}</small>
+                          {!compatible && <small className="permiso-aviso">Requiere rol {p.roles.map(r => ROL_LABEL[r]).join(' o ')}.</small>}
+                          {compatible && !puede && <small className="permiso-aviso">Solo el gerente del área puede cambiarlo.</small>}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              ))}
+              <small className="text-muted">Los cambios de permisos quedan registrados. La persona ve el menú nuevo al volver a iniciar sesión; el servidor aplica el cambio de inmediato.</small>
+            </section>
+          )}
+
           {error && <div className="form-error">{error}</div>}
 
           <div className="modal-footer">
@@ -308,5 +390,25 @@ function UsuarioModal({ mode, data, edificios, onClose, onSaved }) {
         </form>
       </div>
     </div>
+  );
+}
+
+// Un edificio con su marca del proyecto: se escribe y se guarda al salir del campo
+function FilaMarca({ ed, onGuardado }) {
+  const [marca, setMarca] = useState(ed.marca || '');
+  const [estado, setEstado] = useState('');
+  const guardar = async () => {
+    if (marca.trim() === (ed.marca || '')) return;
+    setEstado('Guardando…');
+    try { await setMarcaEdificio(ed.id, marca); setEstado('Guardado'); onGuardado?.(); }
+    catch { setEstado('No se pudo guardar'); }
+  };
+  return (
+    <label className="usr-marca">
+      <span className="usr-marca-ed"><GrupoChip edificio={ed.nombre} /></span>
+      <input className="form-input" value={marca} placeholder="Marca del proyecto / grupo de Telegram" aria-label={`Marca de ${ed.nombre}`}
+        onChange={e => { setMarca(e.target.value); setEstado(''); }} onBlur={guardar} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+      {estado && <small className="usr-marca-estado">{estado}</small>}
+    </label>
   );
 }

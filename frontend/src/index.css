@@ -35,7 +35,25 @@ textarea:focus-visible {
   --danger:        var(--neon-pink);
   --success:       var(--neon-green);
   --warning:       var(--neon-amber);
-  --radius: 8px;
+
+  /* Escala tipográfica única (6 niveles) */
+  --fs-xs:  12px; /* etiquetas, badges, códigos, ayudas */
+  --fs-sm:  13px; /* metadatos, migas, botones compactos */
+  --fs-md:  14px; /* texto base de UI, tablas, inputs */
+  --fs-lg:  16px; /* títulos de sección, filas principales */
+  --fs-xl:  20px; /* títulos de ficha y modales */
+  --fs-2xl: 28px; /* KPIs y métricas grandes */
+
+  /* Escala de radios única (4 niveles) */
+  --r-sm:   6px;
+  --r-md:   10px;
+  --r-lg:   14px;
+  --r-pill: 999px;
+  --radius: var(--r-md);
+
+  /* Gráficos (contraste AA sobre las tarjetas) */
+  --chart-axis: var(--text-muted);
+  --chart-grid: rgba(0,245,255,0.08);
 
   /* Dark only */
   --bg:               #030810;
@@ -45,7 +63,7 @@ textarea:focus-visible {
   --border:           #0e2240;
   --border-glow:      rgba(0,245,255,0.15);
   --text:             #cde8f5;
-  --text-muted:       #5a8fb3;
+  --text-muted:       #93b6cc; /* contraste AA sobre el fondo */
   --header-bg:        #020609;
   --header-text:      #cde8f5;
   --header-sub:       #1e5570;
@@ -84,8 +102,8 @@ body {
   background: var(--bg);
   color: var(--text);
   min-height: 100vh;
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 16px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 

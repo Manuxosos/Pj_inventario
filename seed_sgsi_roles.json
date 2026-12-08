@@ -1,0 +1,230 @@
+[
+ {
+  "nombre": "Director General",
+  "mision": "",
+  "funciones": "",
+  "reporta_a": [],
+  "informacion": "",
+  "accesos": "",
+  "sensibilidad": "",
+  "nota": "",
+  "nuevo": false,
+  "orden": 0
+ },
+ {
+  "nombre": "Gerente de Operaciones",
+  "mision": "Garantizar un servicio funcional, estructurado y seguro a cada una de las marcas.",
+  "funciones": "Coordinación de los jefes de área, Planificación de la capacidad de servicio, Revisión y aprobación de los esquemas de funcionamiento y políticas de seguridad",
+  "reporta_a": [
+   "Director General"
+  ],
+  "informacion": "Rol de observador en OfficeTechInventory, Bases de datos, Cartera de clientes, Plantilla total del personal, Sistema de seguridad y monitoreo, Reportes financieros",
+  "accesos": "OfficeTechInventory (supervisor), CRM de todas las marcas, Telefonía (supervisor)?, Correo, Mensajería interna (Slack, Telegram)",
+  "sensibilidad": "alta",
+  "nota": "",
+  "nuevo": false,
+  "orden": 1
+ },
+ {
+  "nombre": "Administrador de Sede",
+  "mision": "Supervisar el funcionamiento general de una sede, personal de apoyo y suministros.",
+  "funciones": "Administración del espacio físico y su mantenimiento, Adquisición de material de oficina, Gestión de suministros",
+  "reporta_a": [
+   "Gerente de Operaciones",
+   "Jefe de Proyecto"
+  ],
+  "informacion": "Contrato de arriendo, Plantilla del personal de la sede",
+  "accesos": "Mensajería interna, Correo",
+  "sensibilidad": "media",
+  "nota": "",
+  "nuevo": false,
+  "orden": 2
+ },
+ {
+  "nombre": "Jefe de Proyecto",
+  "mision": "Responder sobre el cumplimiento de metas y objetivos operativos.",
+  "funciones": "Contratación de personal?, Definición y seguimiento de metas, Lineamientos de operación y estrategias, Manejo de reportes financieros, Pago de la nómina de agentes, Pago de gastos de la sede",
+  "reporta_a": [
+   "Director General",
+   "Gerente de Operaciones"
+  ],
+  "informacion": "Base de datos, Cartera de clientes, Reportes y analíticos de telefonía, Reportes financieros, Plantilla del personal asignado al proyecto",
+  "accesos": "CRM, Telefonía (supervisor)?, Correo, Mensajería interna, Wallet?",
+  "sensibilidad": "alta",
+  "nota": "",
+  "nuevo": false,
+  "orden": 3
+ },
+ {
+  "nombre": "Head",
+  "mision": "Supervisar y coordinar a todo el personal asignado a un área del proyecto.",
+  "funciones": "Coordinación de la distribución del personal, Lineamientos de operación y estrategias, Verificación del cumplimiento de las políticas y protocolos de seguridad, Gestión de wallets?",
+  "reporta_a": [
+   "Jefe de Proyecto"
+  ],
+  "informacion": "Base de datos, Plantilla del personal asignado al área, Cartera de clientes del área, Reportes y analíticos de telefonía, Reportes financieros",
+  "accesos": "CRM, Telefonía (supervisor), Correo, Mensajería interna, Wallet?",
+  "sensibilidad": "alta",
+  "nota": "",
+  "nuevo": false,
+  "orden": 4
+ },
+ {
+  "nombre": "Team Leader",
+  "mision": "Liderar a un equipo de agentes para garantizar el cumplimiento de metas y protocolos de operación.",
+  "funciones": "Distribuir leads a los agentes, Monitoreo y control de calidad en las llamadas, Captación de activos, Referimiento de cartera de clientes activos a Retención, Supervisión del cumplimiento de las políticas y protocolos de seguridad, Reportes de incidencias o solicitudes para IT, Gestión de reportes en CRM",
+  "reporta_a": [
+   "Head"
+  ],
+  "informacion": "Base de datos, Cartera de clientes, Reportes y analíticos de telefonía, Ingreso de activos",
+  "accesos": "CRM, Telefonía (supervisor), Correo, Mensajería interna, Wallet?",
+  "sensibilidad": "alta",
+  "nota": "",
+  "nuevo": false,
+  "orden": 5
+ },
+ {
+  "nombre": "Agente de Conversión",
+  "mision": "Contactar leads y convertirlos en clientes.",
+  "funciones": "Realizar llamadas (outreach), Registrar el reporte de cada contacto en el CRM, Acompañamiento para la apertura y activación de las cuentas de clientes",
+  "reporta_a": [
+   "Team Leader"
+  ],
+  "informacion": "Información de contacto de leads asignados, Reporte de contactos con clientes",
+  "accesos": "CRM, Telefonía, Correo, Mensajería interna, WhatsApp",
+  "sensibilidad": "media",
+  "nota": "Escala a Alta si tiene acceso a datos financieros",
+  "nuevo": false,
+  "orden": 6
+ },
+ {
+  "nombre": "Agente de Retención",
+  "mision": "Mantener el movimiento de activos de los clientes captados.",
+  "funciones": "Seguimiento de clientes activos, Asesoramiento y acompañamiento, Conseguir el ingreso de activos recurrentes, Registrar reportes de cada contacto en el CRM",
+  "reporta_a": [
+   "Team Leader"
+  ],
+  "informacion": "Cartera de clientes activos, Información obtenida del cliente, Reporte de contactos con clientes, Datos financieros?",
+  "accesos": "CRM, Telefonía, Correo, Mensajería interna, WhatsApp",
+  "sensibilidad": "media",
+  "nota": "Escala a Alta si tiene acceso a datos financieros",
+  "nuevo": false,
+  "orden": 7
+ },
+ {
+  "nombre": "Agente de Recovery",
+  "mision": "Reintegrar a clientes inactivos.",
+  "funciones": "Outreach en frío a clientes inactivos, Asesoramiento, Integración al entorno de recovery, Captación de activos, Registro de contactos en el CRM",
+  "reporta_a": [
+   "Team Leader"
+  ],
+  "informacion": "Cartera de clientes inactivos, Información obtenida del cliente, Reportes de contactos con clientes, Datos financieros?",
+  "accesos": "RDP, CRM, Telefonía, Correo, Mensajería interna, WhatsApp",
+  "sensibilidad": "media",
+  "nota": "Escala a Alta si tiene acceso a datos financieros",
+  "nuevo": false,
+  "orden": 8
+ },
+ {
+  "nombre": "Jefe de IT",
+  "mision": "",
+  "funciones": "",
+  "reporta_a": [],
+  "informacion": "",
+  "accesos": "",
+  "sensibilidad": "",
+  "nota": "",
+  "nuevo": false,
+  "orden": 9
+ },
+ {
+  "nombre": "Técnico IT de sede",
+  "mision": "Gestionar un funcionamiento estable del hardware y software establecido junto a la conectividad de la sede.",
+  "funciones": "Soporte, mantenimiento y distribución de equipos, Gestión de inventario, Registro de tickets, Gestión de reportes y escalamiento de incidencias en los servicios, Manejo de redes, Administración del servidor de dominio, Instalación y mantenimiento de puestos de trabajo, Obtención y distribución de números de WhatsApp",
+  "reporta_a": [
+   "Jefe de IT"
+  ],
+  "informacion": "Listado de usuarios, Credenciales de acceso, Distribución de la infraestructura de red, Reportes de incidencias, Configuraciones",
+  "accesos": "OfficeTech de su sede (rol IT), Cuentas de administrador locales, Infraestructura de red, Mensajería interna, Correo, Claude, GrizzlySMS",
+  "sensibilidad": "critica",
+  "nota": "",
+  "nuevo": false,
+  "orden": 10
+ },
+ {
+  "nombre": "Administrador de identidades y correo",
+  "mision": "Gestionar el ciclo de vida de las cuentas de usuario.",
+  "funciones": "Establecer cuentas, Crear credenciales, Dar de baja cuentas inactivas, Salvaguardar credenciales",
+  "reporta_a": [
+   "Jefe de IT"
+  ],
+  "informacion": "Listado de usuarios, Correo, Credenciales, Flujo de bajas y nuevos ingresos",
+  "accesos": "Correo (administrador), OfficeTech (rol IT)?",
+  "sensibilidad": "critica",
+  "nota": "",
+  "nuevo": false,
+  "orden": 11
+ },
+ {
+  "nombre": "Desarrollador o administrador de OfficeTech",
+  "mision": "",
+  "funciones": "",
+  "reporta_a": [],
+  "informacion": "",
+  "accesos": "",
+  "sensibilidad": "",
+  "nota": "",
+  "nuevo": false,
+  "orden": 12
+ },
+ {
+  "nombre": "Responsable de Seguridad (CISO)",
+  "mision": "",
+  "funciones": "",
+  "reporta_a": [],
+  "informacion": "",
+  "accesos": "",
+  "sensibilidad": "",
+  "nota": "Rol nuevo",
+  "nuevo": true,
+  "orden": 13
+ },
+ {
+  "nombre": "DPO",
+  "mision": "",
+  "funciones": "",
+  "reporta_a": [],
+  "informacion": "",
+  "accesos": "",
+  "sensibilidad": "",
+  "nota": "Rol nuevo, posible obligación por la LOPDP",
+  "nuevo": true,
+  "orden": 14
+ },
+ {
+  "nombre": "Jefe de Seguridad",
+  "mision": "",
+  "funciones": "",
+  "reporta_a": [],
+  "informacion": "",
+  "accesos": "",
+  "sensibilidad": "",
+  "nota": "Maneja los ISP. Falta definir",
+  "nuevo": true,
+  "orden": 15
+ },
+ {
+  "nombre": "Personal de seguridad",
+  "mision": "",
+  "funciones": "",
+  "reporta_a": [
+   "Jefe de Seguridad"
+  ],
+  "informacion": "",
+  "accesos": "Sistema de monitoreo por cámaras",
+  "sensibilidad": "",
+  "nota": "Falta definir",
+  "nuevo": true,
+  "orden": 16
+ }
+]

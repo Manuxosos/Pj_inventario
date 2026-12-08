@@ -34,6 +34,12 @@ Tres roles, controlados por `requireRol(...roles)` en `server.js` y por `rol` ex
 - **it**: CRUD de equipos (incluye eliminar) — sin gestión de usuarios, sin exportar Excel
 - **observador**: solo lectura del dashboard e inventario + exportar Excel
 
+Además, **permisos de área** (`usuarios.permisos TEXT[]`, catálogo `PERMISOS_AREA` en `auth.js`), que se marcan en Usuarios y quedan registrados en `usuarios_permisos_historial`:
+
+- **gerente_correos** (requiere rol admin): todo Correos. `CORREOS_SUPER_ADMINS` del `.env` sigue como respaldo y equivale a gerente. Solo un gerente (o super admin del .env) cambia los permisos de Correos.
+- **gestor_correos** (admin o it): Correos de todos los edificios (personas, pedidos, claves, enlaces, reparto, historial, exportar), sin dominios, cuentas admin, reglas, importar, unir ni borrar.
+- Un IT con edificio y sin permisos entra a Correos limitado a su edificio. El servidor lee los permisos de la BD en cada petición (`nivelCorreos` / `usuarioActual` en `auth.js`); el token solo los lleva para mostrar menús.
+
 Usuarios actuales en la BD: `admin` (rol admin), `usuario.it` (rol it), `obsv.it` (rol observador).
 Las contraseñas NO se documentan acá por ser un repo público — consultarlas de forma segura (gestor de contraseñas, etc.), nunca committearlas.
 

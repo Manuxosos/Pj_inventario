@@ -8,17 +8,27 @@ const { ipKeyGenerator } = rateLimit;
 require('dotenv').config();
 
 const { pool, initPromise } = require('./database');
-const { login, verificarToken, esSuperAdmin } = require('./auth');
+const { login, verificarToken, esSuperAdmin, PERMISOS_AREA, permisoDef, nivelCorreos, usuarioActual } = require('./auth');
 const { construirWorkbookInventario } = require('./excelInventario');
+const personasReg = require('./personas');
+const fichaAgente = require('./fichaAgente');
+const activos = require('./activos');
+const catalogos = require('./catalogos');
 const { construirWorkbookGastos } = require('./excelGastos');
 const { construirWorkbookBajas } = require('./excelBajas');
+const { emitir } = require('./eventos');
+const telegramAvisos = require('./telegramAvisos');
 
 const app = express();
 
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
   .split(',').map(s => s.trim());
 app.use(cors({ origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins }));
-app.use(express.json({ limit: '1mb' }));
+// La foto del documento de identidad (ficha del agente) se sube en base64 y
+// tiene su propio límite (8 MB), que se aplica en esa ruta después del login.
+const jsonNormal = express.json({ limit: '1mb' });
+const RUTA_DOCUMENTO = /^\/api\/fichas\/\d+\/documentos\/?$/;
+app.use((req, res, next) => (req.method === 'POST' && RUTA_DOCUMENTO.test(req.path) ? next() : jsonNormal(req, res, next)));
 
 // ── Middleware de roles ───────────────────────────────────────────────────────
 function requireRol(...roles) {
@@ -93,6 +103,30 @@ app.post('/api/login', loginLimiter, async (req, res) => {
 // ── Rutas protegidas (requieren token) ────────────────────────────────────────
 app.use('/api', verificarToken);
 
+// El encargado de credenciales (rol "credenciales") solo trabaja sus
+// tickets: cargar los accesos de CRM, CROCO y VOISO de los agentes nuevos.
+// Todo lo demás de la API le queda cerrado (el router de tickets además
+// le filtra solo los tickets de credenciales).
+app.use('/api', (req, res, next) => {
+  if (req.user?.rol !== 'credenciales') return next();
+  if (req.path === '/cola' || req.path.startsWith('/cola/')) return next();
+  res.status(403).json({ error: 'Tu usuario solo gestiona credenciales de agentes' });
+});
+
+// El observador ve todo lo del admin (en su edificio si tiene uno fijo) pero
+// no cambia nada: cualquier escritura se rechaza aquí, antes de cada ruta.
+const LECTURA = new Set(['GET', 'HEAD', 'OPTIONS']);
+app.use('/api', (req, res, next) => {
+  if (req.user?.rol !== 'observador' || LECTURA.has(req.method)) return next();
+  res.status(403).json({ error: 'Tu rol es de solo lectura.' });
+});
+// Pantallas del admin que el observador puede mirar (solo GET)
+function leerAdmin(req, res, next) {
+  const rol = req.user?.rol;
+  if (rol === 'admin' || (rol === 'observador' && LECTURA.has(req.method))) return next();
+  return res.status(403).json({ error: 'No tienes permisos para esta acción' });
+}
+
 // Construye el WHERE + params de equipos a partir de los filtros de la
 // query string. Se comparte entre GET /api/equipos y GET /api/exportar
 // para que "exportar" respete exactamente los mismos filtros aplicados.
@@ -123,7 +157,7 @@ function buildEquiposQuery(query, edificioId) {
   }
   if (search) {
     const s = `%${search}%`;
-    q += ` AND (id_activo ILIKE ${add(s)} OR numero_serie ILIKE ${add(s)} OR marca_modelo ILIKE ${add(s)} OR team ILIKE ${add(s)} OR responsable ILIKE ${add(s)})`;
+    q += ` AND (id_activo ILIKE ${add(s)} OR id_activo_anterior ILIKE ${add(s)} OR numero_serie ILIKE ${add(s)} OR marca_modelo ILIKE ${add(s)} OR team ILIKE ${add(s)} OR responsable ILIKE ${add(s)})`;
   }
   q += ' ORDER BY piso, id_activo';
   return { q, params };
@@ -133,17 +167,162 @@ function buildEquiposQuery(query, edificioId) {
 app.get('/api/equipos', async (req, res) => {
   try {
     const { q, params } = buildEquiposQuery(req.query, scopeEdificio(req));
-    const { rows } = await pool.query(q, params);
+    // Cada equipo trae a la persona enlazada (registro de Correos): nombre
+    // real y área. El correo solo lo ven el gerente y los gestores de correos.
+    const conCorreo = ['gerente', 'gestor'].includes(nivelCorreos(await usuarioActual(req.user?.id)));
+    const { rows } = await pool.query(
+      `SELECT e.*, p.nombre AS persona_nombre, p.area AS persona_area, p.jerarquia AS persona_jerarquia
+              ${conCorreo ? `, (SELECT c.direccion FROM correo_cuentas c WHERE c.persona_id = p.id AND COALESCE(c.direccion,'') <> '' ORDER BY c.id LIMIT 1) AS persona_correo` : ''}
+         FROM (${q.replace(/ ORDER BY .*$/, '')}) e
+         LEFT JOIN correo_personas p ON p.id = e.persona_id
+        ORDER BY e.piso, e.id_activo`, params);
     res.json(rows);
   } catch (err) {
     error500(res, err);
   }
 });
 
+// ── Alertas de consistencia del registro ────────────────────────────────
+// Regla: no existe un correo sin un agente, y todo agente está en un
+// edificio real. Lo que no cumple queda como alerta en Hoy, Edificios y
+// Agentes hasta que se corrige (en Correos → Revisor).
+app.get('/api/registro/alertas', async (req, res) => {
+  try {
+    const { rows: sinEd } = await pool.query(
+      `SELECT COALESCE(o.nombre, 'Sin edificio') AS oficina, COUNT(*)::int AS n,
+              COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM correo_cuentas c WHERE c.persona_id = p.id))::int AS con_correo
+         FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id
+        WHERE o.edificio_id IS NULL AND p.estado NOT IN ('candidato', 'no_tomado')
+          AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)
+        GROUP BY 1 ORDER BY 2 DESC`);
+    const { rows: [{ libres }] } = await pool.query('SELECT COUNT(*)::int AS libres FROM correo_cuentas WHERE persona_id IS NULL');
+    // Con edificio fijo (IT) solo cuenta lo de su edificio: la gente sin
+    // edificio y los buzones libres los corrige el gerente o un gestor de
+    // correos, que ven todos los edificios.
+    const global = ['gerente', 'gestor'].includes(nivelCorreos(await usuarioActual(req.user.id)));
+    const scope = !global && req.user.edificio_id != null ? req.user.edificio_id : null;
+    const { rows: eqs } = await pool.query(
+      `SELECT responsable FROM equipos WHERE eliminado_en IS NULL AND persona_id IS NULL AND TRIM(COALESCE(responsable,'')) <> ''
+       ${scope != null ? 'AND edificio_id = $1' : ''}`, scope != null ? [scope] : []);
+    const { rows: ign } = await pool.query('SELECT clave FROM responsables_ignorados');
+    const ignorados = new Set(ign.map(x => x.clave));
+    const sinRegistro = new Set(eqs.map(e => personasReg.claveResponsable(e.responsable)).filter(k => k && !ignorados.has(k)));
+    res.json({
+      personasSinEdificio: scope != null ? { total: 0, conCorreo: 0, porOficina: [] }
+        : { total: sinEd.reduce((s, x) => s + x.n, 0), conCorreo: sinEd.reduce((s, x) => s + x.con_correo, 0), porOficina: sinEd },
+      correosSinPersona: scope != null ? 0 : libres,
+      inventarioSinPersona: sinRegistro.size,
+    });
+  } catch (err) { error500(res, err); }
+});
+
+// ── Agentes (registro único) ─────────────────────────────────────────────
+// GET /api/agentes-registro — todos los agentes con su ID y sus equipos (del
+// edificio activo). Lo usan el formulario de equipo y Tickets para elegir al
+// agente; el equipo es algo que el agente tiene, no una identidad aparte.
+app.get('/api/agentes-registro', async (req, res) => {
+  try {
+    const scope = scopeEdificio(req);
+    const { rows: personas } = await pool.query(
+      'SELECT id, nombre, area, jerarquia, nombre_interno, estado FROM correo_personas ORDER BY nombre');
+    const params = [];
+    let qe = `SELECT id, id_activo, marca_modelo, numero_serie, responsable, persona_id, piso, edificio_id, estado
+                FROM equipos WHERE eliminado_en IS NULL`;
+    if (scope != null) { params.push(scope); qe += ' AND edificio_id = $1'; }
+    const { rows: equipos } = await pool.query(qe + ' ORDER BY id_activo', params);
+    res.json({
+      agentes: personas.map(p => ({ ...p, codigo: personasReg.codigoAgente(p.id) })),
+      equipos,
+    });
+  } catch (err) { error500(res, err); }
+});
+
+// POST /api/agentes-registro { responsable, nombre } — registra como agente a
+// un responsable del inventario que no estaba en el registro y le asigna
+// todos sus equipos. Queda en el historial de Correos.
+app.post('/api/agentes-registro', requireRol('admin', 'it'), async (req, res) => {
+  const texto = String(req.body.responsable || '').trim();
+  const nombre = String(req.body.nombre || texto).trim().toLowerCase().replace(/(^|[\s'.-])\p{L}/gu, m => m.toUpperCase());
+  if (!nombre) return res.status(400).json({ error: 'Falta el nombre del agente' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const clave = personasReg.claveResponsable(texto);
+    const interno = texto && personasReg.claveResponsable(nombre) !== clave ? texto : '';
+    const { rows: [p] } = await client.query(
+      `INSERT INTO correo_personas (nombre, jerarquia, nombre_interno, orden)
+       VALUES ($1,'Agente',$2,(SELECT COALESCE(MAX(orden),0)+1 FROM correo_personas)) RETURNING id, nombre, area, jerarquia, nombre_interno`,
+      [nombre, interno]);
+    let ids = [];
+    if (clave) {
+      const { rows: eqs } = await client.query(
+        `SELECT id, responsable FROM equipos WHERE eliminado_en IS NULL AND persona_id IS NULL AND TRIM(COALESCE(responsable,'')) <> ''`);
+      ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = $1 WHERE id = ANY($2::int[])', [p.id, ids]);
+    }
+    await client.query(
+      `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo)
+       VALUES ($1,$2,$3,$4,'creacion','',$5)`,
+      [p.id, p.nombre, req.user.id, req.user.nombre || req.user.usuario,
+       `Agente ${personasReg.codigoAgente(p.id)} registrado${texto ? ` desde el inventario (${texto}, ${ids.length} equipos)` : ''}`]);
+    await client.query('COMMIT');
+    res.status(201).json({ ...p, codigo: personasReg.codigoAgente(p.id), equipos: ids.length });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    error500(res, err);
+  } finally { client.release(); }
+});
+
+// ── Estandarizar IDs de activo (solo admin) ─────────────────────────────
+// GET: vista previa — siglas por edificio, modelos con su tipo deducido y
+// cuántos equipos cambian de ID. POST: aplica (tipos corregidos por modelo
+// + renumeración), todo en una transacción y con historial.
+app.get('/api/activos/estandarizar', leerAdmin, async (req, res) => {
+  try {
+    const { rows: edificios } = await pool.query('SELECT id, nombre, sigla FROM edificios ORDER BY nombre');
+    const pend = await activos.pendientes(pool);
+    const modelos = new Map();
+    for (const eq of pend) {
+      const k = activos.normModelo(eq.marca_modelo) || '(sin modelo)';
+      if (!modelos.has(k)) modelos.set(k, { modelo: k, tipo: activos.TIPOS_EQUIPO[eq.tipo] ? eq.tipo : activos.inferirTipo(eq.marca_modelo), equipos: 0 });
+      modelos.get(k).equipos++;
+    }
+    const { rows: [{ total }] } = await pool.query('SELECT COUNT(*)::int AS total FROM equipos WHERE eliminado_en IS NULL');
+    res.json({
+      total, pendientes: pend.length, tipos: activos.TIPOS_EQUIPO, edificios,
+      modelos: [...modelos.values()].sort((a, b) => b.equipos - a.equipos),
+      ejemplos: pend.slice(0, 8).map(e => ({ actual: e.id_activo, edificio: e.edificio, sigla: e.sigla })),
+    });
+  } catch (err) { error500(res, err); }
+});
+
+app.post('/api/activos/estandarizar', requireRol('admin'), async (req, res) => {
+  const tiposPorModelo = req.body?.tipos || {};
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const pend = await activos.pendientes(client);
+    for (const eq of pend) {
+      const t = tiposPorModelo[activos.normModelo(eq.marca_modelo) || '(sin modelo)'];
+      const tipo = activos.TIPOS_EQUIPO[t] ? t : (activos.TIPOS_EQUIPO[eq.tipo] ? eq.tipo : activos.inferirTipo(eq.marca_modelo));
+      if (tipo !== eq.tipo) await client.query('UPDATE equipos SET tipo = $1 WHERE id = $2', [tipo, eq.id]);
+    }
+    let n = 0;
+    for (const eq of pend) {
+      if (await activos.asignarIdActivo(client, eq.id, req.user, 'Estandarización de IDs de activo')) n++;
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, renumerados: n });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    error500(res, err);
+  } finally { client.release(); }
+});
+
 // GET /api/equipos/papelera — equipos eliminados (solo admin)
 // IMPORTANTE: debe ir antes de /api/equipos/:id para que Express no
 // interprete "papelera" como un id
-app.get('/api/equipos/papelera', requireRol('admin'), async (req, res) => {
+app.get('/api/equipos/papelera', leerAdmin, async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const { params, add } = mkParams();
@@ -183,6 +362,11 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
     if (!Number.isInteger(edificioId)) {
       return res.status(400).json({ error: 'Debe especificar el edificio' });
     }
+    // El agente se elige por su ID (persona_id); el texto del responsable sale de él
+    const agente = await personasReg.agenteElegido(pool, req.body.persona_id, req.body.responsable);
+    if (agente !== undefined) req.body.responsable = agente?.responsable ?? '';
+    // Marca/modelo, procesador, RAM, disco, SO, responsable IT y piso salen de sus catálogos
+    await catalogos.validarCampos(pool, req.body, catalogos.camposEquipo(edificioId));
     const vals = EQUIPO_FIELDS.map(f => {
       const v = req.body[f] ?? '';
       return (f === 'numero_serie' && v === '') ? null : v;
@@ -193,6 +377,12 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
       [...vals, edificioId]
     );
     const newId = rows[0].id;
+    // Tipo de dispositivo e ID de activo estándar los pone el sistema
+    await pool.query('UPDATE equipos SET tipo = $1 WHERE id = $2',
+      [activos.TIPOS_EQUIPO[req.body.tipo] ? req.body.tipo : activos.inferirTipo(req.body.marca_modelo), newId]);
+    await activos.asignarIdActivo(pool, newId, req.user, 'ID asignado al registrar el equipo');
+    await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2',
+      [agente !== undefined ? (agente?.persona.id ?? null) : await personasReg.personaDeResponsable(pool, req.body.responsable), newId]);
     const label = req.body.id_activo || req.body.numero_serie || String(newId);
     await pool.query(
       `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
@@ -202,6 +392,7 @@ app.post('/api/equipos', requireRol('admin', 'it'), async (req, res) => {
     res.status(201).json({ id: newId });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un equipo con ese número de serie' });
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -214,6 +405,12 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     if (!old || (scope != null && old.edificio_id !== scope)) {
       return res.status(404).json({ error: 'No encontrado' });
     }
+    const agente = await personasReg.agenteElegido(pool, req.body.persona_id, req.body.responsable);
+    if (agente !== undefined) req.body.responsable = agente?.responsable ?? '';
+    // El ID de activo no se escribe a mano: lo asigna el sistema
+    req.body.id_activo = old.id_activo;
+    // Campos de catálogo: un valor viejo que no se tocó se acepta tal cual
+    await catalogos.validarCampos(pool, req.body, catalogos.camposEquipo(old.edificio_id), old);
 
     const vals = EQUIPO_FIELDS.map(f => {
       const v = req.body[f] ?? '';
@@ -222,6 +419,24 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     vals.push(req.params.id);
     const sets = EQUIPO_FIELDS.map((f, i) => `${f} = $${i + 1}`).join(', ');
     await pool.query(`UPDATE equipos SET ${sets} WHERE id = $${EQUIPO_FIELDS.length + 1}`, vals);
+    // El equipo queda asignado al agente elegido; si solo vino texto, se
+    // vuelve a enlazar por nombre cuando cambió
+    if (agente !== undefined) {
+      await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [agente?.persona.id ?? null, req.params.id]);
+    } else if (personasReg.claveResponsable(old.responsable) !== personasReg.claveResponsable(req.body.responsable)) {
+      await pool.query('UPDATE equipos SET persona_id = $1 WHERE id = $2', [await personasReg.personaDeResponsable(pool, req.body.responsable), req.params.id]);
+    }
+
+    // Cambio de tipo de dispositivo → el ID se corrige solo
+    if (req.body.tipo !== undefined && activos.TIPOS_EQUIPO[req.body.tipo] && req.body.tipo !== old.tipo) {
+      await pool.query('UPDATE equipos SET tipo = $1 WHERE id = $2', [req.body.tipo, req.params.id]);
+      await pool.query(
+        `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
+         VALUES ($1,$2,$3,$4,'tipo',$5,$6,$7)`,
+        [req.params.id, old.id_activo || old.numero_serie || req.params.id, req.user.id, req.user.nombre || req.user.usuario,
+         activos.TIPOS_EQUIPO[old.tipo] || old.tipo, activos.TIPOS_EQUIPO[req.body.tipo], old.edificio_id]);
+    }
+    await activos.asignarIdActivo(pool, req.params.id, req.user, 'Por cambio de tipo de dispositivo');
 
     // Registrar cambios en historial
     const label = old.id_activo || old.numero_serie || req.params.id;
@@ -240,6 +455,7 @@ app.put('/api/equipos/:id', requireRol('admin', 'it'), async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un equipo con ese número de serie' });
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -274,6 +490,7 @@ app.put('/api/equipos/:id/restaurar', requireRol('admin'), async (req, res) => {
       return res.status(404).json({ error: 'No encontrado' });
     }
     await pool.query('UPDATE equipos SET eliminado_en = NULL WHERE id = $1', [req.params.id]);
+    await activos.asignarIdActivo(pool, req.params.id, req.user, 'Al restaurar desde la papelera');
     const label = eq.id_activo || eq.numero_serie || String(eq.id);
     await pool.query(
       `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
@@ -406,8 +623,9 @@ app.post('/api/tareas', requireRol('admin', 'it'), async (req, res) => {
     if (!Number.isInteger(edificioId)) {
       return res.status(400).json({ error: 'Debe especificar el edificio' });
     }
+    if (!req.body.titulo) return res.status(400).json({ error: 'El título es obligatorio' });
+    await catalogos.validarCampos(pool, req.body, [['piso', 'piso', String(edificioId)]]);
     const { titulo, descripcion, estado, piso, fecha_limite, asignado_id, asignado_nombre } = req.body;
-    if (!titulo) return res.status(400).json({ error: 'El título es obligatorio' });
     const { rows } = await pool.query(
       `INSERT INTO tareas (titulo, descripcion, estado, piso, fecha_limite, asignado_id, asignado_nombre, creado_id, creado_nombre, edificio_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
@@ -417,6 +635,7 @@ app.post('/api/tareas', requireRol('admin', 'it'), async (req, res) => {
     );
     res.status(201).json({ id: rows[0].id });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -424,6 +643,9 @@ app.post('/api/tareas', requireRol('admin', 'it'), async (req, res) => {
 app.put('/api/tareas/:id', requireRol('admin', 'it'), async (req, res) => {
   try {
     const scope = scopeEdificio(req);
+    const { rows: [vieja] } = await pool.query('SELECT * FROM tareas WHERE id = $1', [req.params.id]);
+    if (!vieja || (scope != null && vieja.edificio_id !== scope)) return res.status(404).json({ error: 'No encontrado' });
+    await catalogos.validarCampos(pool, req.body, [['piso', 'piso', String(vieja.edificio_id)]], vieja);
     const { titulo, descripcion, estado, piso, fecha_limite, asignado_id, asignado_nombre } = req.body;
     const params = [titulo, descripcion || '', estado, piso || '', fecha_limite || null, asignado_id || null, asignado_nombre || '', req.params.id];
     let q = `UPDATE tareas SET titulo=$1, descripcion=$2, estado=$3, piso=$4, fecha_limite=$5, asignado_id=$6, asignado_nombre=$7 WHERE id=$8`;
@@ -433,6 +655,7 @@ app.put('/api/tareas/:id', requireRol('admin', 'it'), async (req, res) => {
     if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
     res.json({ ok: true });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -452,15 +675,26 @@ app.delete('/api/tareas/:id', requireRol('admin'), async (req, res) => {
 
 // ── Tickets: bitácora de servicios ya realizados por IT (no es una cola de
 // pendientes como Tareas: se crea ya resuelto, con quién y cuándo). ────────────
+// Estandarizados: el IT elige la acción del catálogo (ticket_tipos), la
+// persona y su equipo, y marca los pasos del procedimiento que siguió. La
+// descripción se arma sola. Los tickets viejos (texto libre) se siguen viendo.
 const TICKET_CATEGORIAS = ['accesorio', 'instalacion', 'reparacion', 'soporte', 'otro'];
+const TICKET_RESULTADOS = { resuelto: 'Resuelto', escalado: 'Escalado', seguimiento: 'Requiere seguimiento' };
 
 app.get('/api/tickets', async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const params = [];
-    let q = 'SELECT * FROM tickets';
-    if (scope != null) { params.push(scope); q += ` WHERE edificio_id = $${params.length}`; }
-    q += ' ORDER BY created_at DESC';
+    let q = `SELECT t.*, tt.nombre AS tipo_nombre, p.nombre AS persona_nombre, p.area AS persona_area,
+                    e.id_activo AS equipo_activo, e.marca_modelo AS equipo_modelo, e.piso AS equipo_piso, e.responsable AS equipo_responsable,
+                    ed.nombre AS edificio_nombre
+               FROM tickets t
+               LEFT JOIN ticket_tipos tt ON tt.id = t.tipo_id
+               LEFT JOIN correo_personas p ON p.id = t.persona_id
+               LEFT JOIN equipos e ON e.id = t.equipo_id
+               LEFT JOIN edificios ed ON ed.id = t.edificio_id`;
+    if (scope != null) { params.push(scope); q += ` WHERE t.edificio_id = $${params.length}`; }
+    q += ' ORDER BY t.created_at DESC';
     const { rows } = await pool.query(q, params);
     res.json(rows);
   } catch (err) {
@@ -468,23 +702,135 @@ app.get('/api/tickets', async (req, res) => {
   }
 });
 
-app.post('/api/tickets', requireRol('admin', 'it'), async (req, res) => {
+// GET /api/tickets/catalogo — acciones con su procedimiento (para los pasos),
+// las personas y los equipos del edificio para elegir a quién se atendió.
+app.get('/api/tickets/catalogo', async (req, res) => {
   try {
-    const edificioId = req.user.edificio_id != null ? req.user.edificio_id : parseInt(req.body.edificio_id);
-    if (!Number.isInteger(edificioId)) {
-      return res.status(400).json({ error: 'Debe especificar el edificio' });
-    }
-    const { categoria, descripcion } = req.body;
-    if (!TICKET_CATEGORIAS.includes(categoria)) return res.status(400).json({ error: 'Categoría inválida' });
-    if (!descripcion?.trim()) return res.status(400).json({ error: 'La descripción es obligatoria' });
-    const { rows } = await pool.query(
-      `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [categoria, descripcion.trim(), req.user.id, req.user.nombre || req.user.usuario, edificioId]
-    );
-    res.status(201).json(rows[0]);
+    const scope = scopeEdificio(req);
+    const { rows: tipos } = await pool.query(
+      `SELECT tt.*, sp.titulo AS proc_titulo, sp.codigo AS proc_codigo, sp.contenido AS proc_contenido
+         FROM ticket_tipos tt LEFT JOIN seguridad_procedimientos sp ON sp.id = tt.procedimiento_id
+        ORDER BY tt.orden, tt.id`);
+    const params = [];
+    let qe = `SELECT id, id_activo, marca_modelo, numero_serie, responsable, persona_id, piso, edificio_id, estado
+                FROM equipos WHERE eliminado_en IS NULL`;
+    if (scope != null) { params.push(scope); qe += ` AND edificio_id = $1`; }
+    const { rows: equipos } = await pool.query(qe + ' ORDER BY id_activo', params);
+    const { rows: personasDb } = await pool.query(
+      'SELECT id, nombre, area, jerarquia, nombre_interno, estado FROM correo_personas ORDER BY nombre');
+    const personas = personasDb.map(p => ({ ...p, codigo: personasReg.codigoAgente(p.id) }));
+    const { rows: procedimientos } = req.user.rol === 'admin'
+      ? await pool.query('SELECT id, titulo, codigo FROM seguridad_procedimientos ORDER BY orden, id')
+      : { rows: [] };
+    res.json({ tipos, equipos, personas, procedimientos, resultados: TICKET_RESULTADOS });
   } catch (err) {
     error500(res, err);
+  }
+});
+
+const ACCIONES_TIPO = ['', 'entrega', 'cambio'];
+function datosTipo(b) {
+  const nombre = String(b.nombre || '').trim();
+  if (!nombre) return { error: 'El nombre es obligatorio' };
+  if (!TICKET_CATEGORIAS.includes(b.categoria)) return { error: 'Categoría inválida' };
+  const accesorio = ACCESORIO_COLS.includes(b.accesorio) ? b.accesorio : null;
+  const accion = ACCIONES_TIPO.includes(b.accion) ? b.accion : '';
+  return { v: [b.categoria, nombre, b.procedimiento_id ? Number(b.procedimiento_id) : null, accesorio, accion,
+    !!b.pide_equipo || !!accesorio, !!b.pide_nota, b.activo !== false] };
+}
+
+app.post('/api/tickets/tipos', requireRol('admin'), async (req, res) => {
+  const d = datosTipo(req.body);
+  if (d.error) return res.status(400).json({ error: d.error });
+  try {
+    const { rows: [t] } = await pool.query(
+      `INSERT INTO ticket_tipos (categoria, nombre, procedimiento_id, accesorio, accion, pide_equipo, pide_nota, activo, orden)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT COALESCE(MAX(orden),0)+1 FROM ticket_tipos)) RETURNING *`, d.v);
+    res.status(201).json(t);
+  } catch (err) {
+    if (err.code === '23505') return res.status(400).json({ error: 'Ya existe una acción con ese nombre' });
+    error500(res, err);
+  }
+});
+
+app.put('/api/tickets/tipos/:id', requireRol('admin'), async (req, res) => {
+  const d = datosTipo(req.body);
+  if (d.error) return res.status(400).json({ error: d.error });
+  try {
+    const { rows: [t] } = await pool.query(
+      `UPDATE ticket_tipos SET categoria=$1, nombre=$2, procedimiento_id=$3, accesorio=$4, accion=$5, pide_equipo=$6, pide_nota=$7, activo=$8
+        WHERE id=$9 RETURNING *`, [...d.v, req.params.id]);
+    if (!t) return res.status(404).json({ error: 'No encontrado' });
+    res.json(t);
+  } catch (err) {
+    if (err.code === '23505') return res.status(400).json({ error: 'Ya existe una acción con ese nombre' });
+    error500(res, err);
+  }
+});
+
+app.post('/api/tickets', requireRol('admin', 'it'), async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const { rows: [tipo] } = await client.query('SELECT * FROM ticket_tipos WHERE id = $1 AND activo', [parseInt(req.body.tipo_id)]);
+    if (!tipo) return res.status(400).json({ error: 'Elige qué hiciste' });
+    const resultado = TICKET_RESULTADOS[req.body.resultado] ? req.body.resultado : 'resuelto';
+    const nota = String(req.body.nota || '').trim().slice(0, 500);
+    const pasos = Array.isArray(req.body.pasos) ? req.body.pasos.map(x => String(x).slice(0, 200)).slice(0, 40) : [];
+    if (tipo.pide_nota && !nota) return res.status(400).json({ error: 'Esta acción necesita un detalle corto' });
+
+    const scope = scopeEdificio(req);
+    let equipo = null;
+    if (req.body.equipo_id) {
+      ({ rows: [equipo] } = await client.query('SELECT * FROM equipos WHERE id = $1 AND eliminado_en IS NULL', [parseInt(req.body.equipo_id)]));
+      if (!equipo || (scope != null && equipo.edificio_id !== scope)) return res.status(400).json({ error: 'El equipo no existe en este edificio' });
+    }
+    if (tipo.pide_equipo && !equipo) return res.status(400).json({ error: 'Elige el equipo' });
+    // Todo ticket es de un agente (su ID); el equipo tiene que ser suyo
+    const personaId = parseInt(req.body.persona_id);
+    const { rows: [persona] } = Number.isInteger(personaId)
+      ? await client.query('SELECT id, nombre FROM correo_personas WHERE id = $1', [personaId]) : { rows: [] };
+    if (!persona) return res.status(400).json({ error: 'Elige el agente' });
+    if (equipo && equipo.persona_id !== persona.id) {
+      return res.status(400).json({ error: 'Ese equipo no está asignado a este agente. Asígnalo primero en Inventario.' });
+    }
+    const edificioId = equipo?.edificio_id ?? (req.user.edificio_id != null ? req.user.edificio_id : parseInt(req.body.edificio_id));
+    if (!Number.isInteger(edificioId)) return res.status(400).json({ error: 'Debe especificar el edificio' });
+
+    // Descripción armada sola: acción · persona · equipo · piso
+    const quien = `${personasReg.codigoAgente(persona.id)} ${persona.nombre}`;
+    const descripcion = [tipo.nombre, quien, equipo && (equipo.id_activo || equipo.numero_serie), equipo?.piso, nota]
+      .filter(Boolean).join(' · ');
+
+    await client.query('BEGIN');
+    const { rows: [t] } = await client.query(
+      `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id, equipo_id, resultado, pasos, nota)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [tipo.categoria, descripcion, req.user.id, req.user.nombre || req.user.usuario, edificioId,
+       tipo.id, persona.id, equipo?.id ?? null, resultado, JSON.stringify(pasos), nota]);
+    // Una entrega de accesorio queda registrada en el equipo (con historial)
+    let actualizado = null;
+    if (equipo && tipo.accesorio && tipo.accion === 'entrega' && resultado === 'resuelto'
+        && ACCESORIO_COLS.includes(tipo.accesorio) && !/^si/i.test(String(equipo[tipo.accesorio] || ''))) {
+      await client.query(`UPDATE equipos SET ${tipo.accesorio} = 'Si' WHERE id = $1`, [equipo.id]);
+      await client.query(
+        `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, edificio_id)
+         VALUES ($1,$2,$3,$4,$5,$6,'Si',$7)`,
+        [equipo.id, equipo.id_activo || equipo.numero_serie || String(equipo.id), req.user.id, req.user.nombre || req.user.usuario,
+         tipo.accesorio, String(equipo[tipo.accesorio] ?? ''), equipo.edificio_id]);
+      actualizado = tipo.accesorio;
+    }
+    await client.query('COMMIT');
+    res.status(201).json({ ...t, equipo_actualizado: actualizado });
+    emitir('ticket_creado', {
+      ticket_id: t.id, edificio_id: edificioId, edificio: null, tipo: tipo.nombre, agente: quien,
+      equipo: equipo ? (equipo.id_activo || equipo.numero_serie || null) : null,
+      resultado: TICKET_RESULTADOS[resultado], usuario: req.user.nombre || req.user.usuario,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    error500(res, err);
+  } finally {
+    client.release();
   }
 });
 
@@ -551,6 +897,7 @@ app.post('/api/gastos', requireRol('admin', 'it'), async (req, res) => {
     }
     const error = validarGasto(req.body);
     if (error) return res.status(400).json({ error });
+    await catalogos.validarCampos(pool, req.body, [['proveedor', 'gasto_proveedor']]);
     const { fecha, concepto, proveedor, cantidad, monto, periodicidad, estado, categoria } = req.body;
     const { rows } = await pool.query(
       `INSERT INTO gastos (edificio_id, fecha, concepto, proveedor, cantidad, monto, periodicidad, estado, categoria, usuario_id, usuario_nombre)
@@ -560,6 +907,7 @@ app.post('/api/gastos', requireRol('admin', 'it'), async (req, res) => {
     );
     res.status(201).json({ id: rows[0].id });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -569,6 +917,8 @@ app.put('/api/gastos/:id', requireRol('admin', 'it'), async (req, res) => {
     const scope = scopeEdificio(req);
     const error = validarGasto(req.body);
     if (error) return res.status(400).json({ error });
+    const { rows: [viejo] } = await pool.query('SELECT proveedor FROM gastos WHERE id = $1', [req.params.id]);
+    await catalogos.validarCampos(pool, req.body, [['proveedor', 'gasto_proveedor']], viejo || null);
     const { fecha, concepto, proveedor, cantidad, monto, periodicidad, estado, categoria } = req.body;
     const params = [fecha, concepto.trim(), (proveedor || '').trim(), cantidad || null, monto, periodicidad, estado, categoria, req.params.id];
     let q = `UPDATE gastos SET fecha=$1, concepto=$2, proveedor=$3, cantidad=$4, monto=$5, periodicidad=$6, estado=$7, categoria=$8 WHERE id=$9`;
@@ -578,6 +928,7 @@ app.put('/api/gastos/:id', requireRol('admin', 'it'), async (req, res) => {
     if (!rows[0]) return res.status(404).json({ error: 'No encontrado' });
     res.json({ ok: true });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -756,6 +1107,7 @@ app.delete('/api/bajas/:id', requireRol('admin'), async (req, res) => {
     await client.query('DELETE FROM bajas WHERE id = $1', [req.params.id]);
     if (baja.equipo_id) {
       await client.query('UPDATE equipos SET eliminado_en = NULL WHERE id = $1', [baja.equipo_id]);
+      await activos.asignarIdActivo(client, baja.equipo_id, req.user, 'Al deshacer la baja');
     }
     await client.query('COMMIT');
     res.json({ ok: true, equipoRestaurado: !!baja.equipo_id });
@@ -867,6 +1219,10 @@ app.get('/api/agentes/tablero', async (req, res) => {
       }
       derivados.set(key, { nombre: info.nombre, piso: mejorPiso, estado: estadoPrincipal(info.estados) });
     }
+    // Agentes del registro en este edificio que todavía no tienen equipo
+    for (const a of await personasReg.agentesSinEquipo(pool, scope)) {
+      if (!derivados.has(a.key)) derivados.set(a.key, { nombre: a.nombre, piso: a.piso, estado: null, sinEquipo: true });
+    }
 
     const { rows: edifRows } = await pool.query('SELECT capacidad_mesa FROM edificios WHERE id = $1', [scope]);
     const capacidadMesa = edifRows[0]?.capacidad_mesa || 7;
@@ -903,7 +1259,7 @@ app.get('/api/agentes/tablero', async (req, res) => {
       if (!tablero[info.piso]) tablero[info.piso] = {};
       const mesa = asientosMap.get(key)?.mesa || 1;
       if (!tablero[info.piso][mesa]) tablero[info.piso][mesa] = [];
-      tablero[info.piso][mesa].push({ nombre: info.nombre, estado: info.estado });
+      tablero[info.piso][mesa].push({ nombre: info.nombre, estado: info.estado, sinEquipo: !!info.sinEquipo });
     }
     for (const piso of Object.keys(tablero)) {
       for (const mesa of Object.keys(tablero[piso])) {
@@ -927,6 +1283,8 @@ app.put('/api/agentes/mover', requireRol('admin', 'it'), async (req, res) => {
     if (!agente || !piso || !Number.isInteger(mesa) || mesa < 1) {
       return res.status(400).json({ error: 'Faltan datos (agente, piso, mesa)' });
     }
+    // El piso destino tiene que existir en el catálogo de pisos del edificio
+    await catalogos.validarValor(pool, 'piso', piso, { padre: String(scope), conservar: true });
     const agenteTrim = agente.trim();
     const key = agenteTrim.toUpperCase();
 
@@ -958,6 +1316,7 @@ app.put('/api/agentes/mover', requireRol('admin', 'it'), async (req, res) => {
 
     res.json({ ok: true });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -986,6 +1345,14 @@ app.get('/api/agentes/edificios', async (req, res) => {
       if (!porAgente.has(e.agente)) porAgente.set(e.agente, new Map());
       const pisos = porAgente.get(e.agente);
       pisos.set(e.piso, (pisos.get(e.piso) || 0) + 1);
+    }
+    // Más los agentes del registro ubicados en el edificio que aún no tienen equipo
+    for (const ed of edificios) {
+      if (!conteo.has(ed.id)) conteo.set(ed.id, new Map());
+      const porAgente = conteo.get(ed.id);
+      for (const a of await personasReg.agentesSinEquipo(pool, ed.id)) {
+        if (!porAgente.has(a.key)) porAgente.set(a.key, new Map([[a.piso, 1]]));
+      }
     }
     const resultado = edificios.map(ed => {
       const porPiso = new Map();
@@ -1031,6 +1398,8 @@ app.put('/api/agentes/trasladar', requireRol('admin', 'it'), async (req, res) =>
     const nombreEd = new Map(eds.map(e => [e.id, e.nombre]));
     if (nombreEd.size !== 2) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Edificio no encontrado' }); }
     const usuarioNombre = req.user.nombre || req.user.usuario;
+    // El piso de llegada sale del catálogo de pisos del edificio destino
+    await catalogos.validarValor(client, 'piso', piso, { padre: String(destino), conservar: true });
 
     // Mueve todos los equipos (no eliminados) de un agente a otro edificio y
     // piso, registra cada cambio y devuelve el piso y la mesa que deja.
@@ -1053,6 +1422,8 @@ app.put('/api/agentes/trasladar', requireRol('admin', 'it'), async (req, res) =>
         );
         await registrar('edificio', nombreEd.get(desde), nombreEd.get(hacia));
         if (eq.piso !== pisoNuevo) await registrar('piso', eq.piso || '', pisoNuevo);
+        // Otro edificio → otra sigla: el equipo recibe su ID del edificio nuevo
+        await activos.asignarIdActivo(client, eq.id, req.user, `Traslado a ${nombreEd.get(hacia)}`);
       }
       await client.query('DELETE FROM asientos_agentes WHERE agente_key = $1 AND edificio_id = $2', [key, desde]);
       if (mesaNueva != null) {
@@ -1061,6 +1432,15 @@ app.put('/api/agentes/trasladar', requireRol('admin', 'it'), async (req, res) =>
            ON CONFLICT (agente_key, edificio_id) DO UPDATE SET mesa = $3, updated_at = NOW()`,
           [nombre.trim(), key, mesaNueva, hacia]
         );
+      }
+      // Línea de tiempo de RRHH de la persona dueña de esos equipos
+      const { rows: duenos } = await client.query(
+        'SELECT DISTINCT p.* FROM equipos q JOIN correo_personas p ON p.id = q.persona_id WHERE q.id = ANY($1::int[])', [equipos.map(e => e.id)]);
+      const { rows: [ofDestino] } = await client.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [hacia]);
+      for (const p of duenos) {
+        await fichaAgente.registrarEvento(client, p.id, { tipo: 'cambio_oficina', titulo: 'Traslado de edificio',
+          ant: `${nombreEd.get(desde)}${pisoAnterior ? ` · ${pisoAnterior}` : ''}`, nuevo: `${nombreEd.get(hacia)} · ${pisoNuevo}`, nota }, { id: req.user.id, nombre: usuarioNombre });
+        if (ofDestino) await fichaAgente.moverPertenencia(client, p, ofDestino.id, { id: req.user.id, nombre: usuarioNombre });
       }
       return { piso: pisoAnterior, mesa: asiento?.mesa ?? null, equipos: equipos.length };
     }
@@ -1095,7 +1475,7 @@ app.put('/api/agentes/trasladar', requireRol('admin', 'it'), async (req, res) =>
 // necesita saber qué otros edificios existen.
 app.get('/api/agentes/destinos-traslado', requireRol('admin', 'it'), async (req, res) => {
   try {
-    const { rows } = await pool.query('SELECT id, nombre FROM edificios ORDER BY nombre');
+    const { rows } = await pool.query('SELECT id, nombre, marca FROM edificios ORDER BY nombre');
     res.json(rows);
   } catch (err) {
     error500(res, err);
@@ -1110,7 +1490,7 @@ app.get('/api/edificios', requireRol('admin', 'observador'), async (req, res) =>
     if (req.user.edificio_id != null) {
       return res.status(403).json({ error: 'No tienes permisos para esta acción' });
     }
-    const { rows } = await pool.query('SELECT id, nombre FROM edificios ORDER BY nombre');
+    const { rows } = await pool.query('SELECT id, nombre, marca FROM edificios ORDER BY nombre');
     res.json(rows);
   } catch (err) {
     error500(res, err);
@@ -1125,11 +1505,23 @@ app.post('/api/edificios', requireRol('admin'), async (req, res) => {
       'INSERT INTO edificios (nombre) VALUES ($1) RETURNING id, nombre',
       [nombre.trim()]
     );
+    await activos.asegurarSiglas(pool);
     res.status(201).json(rows[0]);
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'Ya existe un edificio con ese nombre' });
     error500(res, err);
   }
+});
+
+// PUT /api/edificios/:id/marca { marca } — marca del proyecto del edificio
+// (CRM de sus agentes y nombre de su grupo de Telegram)
+app.put('/api/edificios/:id/marca', requireRol('admin'), async (req, res) => {
+  try {
+    const marca = String(req.body?.marca ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const { rows: [ed] } = await pool.query('UPDATE edificios SET marca = $1 WHERE id = $2 RETURNING id, nombre, marca', [marca, parseInt(req.params.id)]);
+    if (!ed) return res.status(404).json({ error: 'El edificio no existe' });
+    res.json(ed);
+  } catch (err) { error500(res, err); }
 });
 
 // PUT /api/edificios/capacidad-mesa — cuántos agentes entran por mesa antes de
@@ -1212,6 +1604,7 @@ app.post('/api/accesorios', requireRol('admin', 'it'), async (req, res) => {
     if (scope == null) return res.status(400).json({ error: 'Debe seleccionar un edificio' });
     const error = validarAccesorio(req.body);
     if (error) return res.status(400).json({ error });
+    await catalogos.validarCampos(pool, req.body, [['modelo', 'accesorio_modelo', req.body.categoria]]);
     const atributo = req.body.categoria === 'audifonos' ? req.body.atributo : null;
     const { rows } = await pool.query(
       `INSERT INTO accesorios_stock (edificio_id, categoria, modelo, atributo, cantidad)
@@ -1220,6 +1613,7 @@ app.post('/api/accesorios', requireRol('admin', 'it'), async (req, res) => {
     );
     res.status(201).json(rows[0]);
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -1235,6 +1629,7 @@ app.put('/api/accesorios/:id', requireRol('admin', 'it'), async (req, res) => {
     const categoria = req.body.categoria || item.categoria;
     const error = validarAccesorio({ ...req.body, categoria });
     if (error) return res.status(400).json({ error });
+    await catalogos.validarCampos(pool, req.body, [['modelo', 'accesorio_modelo', categoria]], item);
     const atributo = categoria === 'audifonos' ? req.body.atributo : null;
     const { rows } = await pool.query(
       `UPDATE accesorios_stock SET modelo = $1, atributo = $2, cantidad = $3 WHERE id = $4
@@ -1243,6 +1638,7 @@ app.put('/api/accesorios/:id', requireRol('admin', 'it'), async (req, res) => {
     );
     res.json(rows[0]);
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     error500(res, err);
   }
 });
@@ -1263,11 +1659,11 @@ app.delete('/api/accesorios/:id', requireRol('admin', 'it'), async (req, res) =>
 });
 
 // ── Gestión de usuarios (solo admin) ─────────────────────────────────────────
-app.get('/api/usuarios', requireRol('admin'), async (req, res) => {
+app.get('/api/usuarios', leerAdmin, async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const params = [];
-    let q = 'SELECT id, nombre, usuario, rol, activo, edificio_id, created_at FROM usuarios';
+    let q = 'SELECT id, nombre, usuario, rol, activo, edificio_id, permisos, created_at FROM usuarios';
     if (scope != null) { params.push(scope); q += ` WHERE edificio_id = $${params.length}`; }
     q += ' ORDER BY created_at';
     const { rows } = await pool.query(q, params);
@@ -1275,6 +1671,63 @@ app.get('/api/usuarios', requireRol('admin'), async (req, res) => {
   } catch (err) {
     error500(res, err);
   }
+});
+
+// ── Permisos de área (ver PERMISOS_AREA en auth.js) ─────────────────────────
+// Los permisos de un área con gerente (ej. Correos) solo los cambia ese
+// gerente o un super admin del .env: así un admin cualquiera no puede darse
+// acceso a las claves de los buzones. Las áreas sin gerente, cualquier admin.
+async function permisosQuePuedeCambiar(req) {
+  const yo = await usuarioActual(req.user.id);
+  const nivelYo = nivelCorreos(yo);
+  return PERMISOS_AREA.filter(p => {
+    const gerenteArea = PERMISOS_AREA.find(x => x.area === p.area && x.gerente);
+    if (!gerenteArea) return true;
+    return p.area === 'correos' ? nivelYo === 'gerente' : (yo?.permisos || []).includes(gerenteArea.id);
+  }).map(p => p.id);
+}
+// Valida la lista pedida contra el rol y lo que el admin puede cambiar.
+// Devuelve { permisos, cambios: [{permiso, accion}] } o { error }.
+async function resolverPermisos(req, rol, pedidos, actuales = []) {
+  if (pedidos === undefined) return { permisos: actuales, cambios: [] };
+  if (!Array.isArray(pedidos)) return { error: 'Permisos inválidos' };
+  const lista = [...new Set(pedidos.map(String))];
+  const desconocido = lista.find(id => !permisoDef(id));
+  if (desconocido) return { error: `Permiso desconocido: ${desconocido}` };
+  const incompatible = lista.find(id => !permisoDef(id).roles.includes(rol));
+  if (incompatible) {
+    const d = permisoDef(incompatible);
+    return { error: `${d.nombre} requiere rol ${d.roles.join(' o ')}` };
+  }
+  const cambios = [
+    ...lista.filter(id => !actuales.includes(id)).map(permiso => ({ permiso, accion: 'otorgado' })),
+    ...actuales.filter(id => !lista.includes(id)).map(permiso => ({ permiso, accion: 'quitado' })),
+  ];
+  if (cambios.length) {
+    const puede = await permisosQuePuedeCambiar(req);
+    // Quitar un permiso que el nuevo rol ya no admite no necesita al gerente
+    const prohibido = cambios.find(c => !puede.includes(c.permiso) && !(c.accion === 'quitado' && !permisoDef(c.permiso)?.roles.includes(rol)));
+    if (prohibido) return { error: `Solo el gerente del área puede cambiar el permiso "${permisoDef(prohibido.permiso)?.nombre || prohibido.permiso}"` };
+  }
+  return { permisos: lista, cambios };
+}
+async function registrarPermisos(db, req, usuario, cambios) {
+  for (const c of cambios) {
+    await db.query(
+      `INSERT INTO usuarios_permisos_historial (usuario_id, usuario_nombre, permiso, accion, por_id, por_nombre)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [usuario.id, `${usuario.nombre} (${usuario.usuario})`, c.permiso, c.accion, req.user.id, req.user.nombre || req.user.usuario]);
+  }
+}
+
+// GET /api/usuarios/permisos — catálogo, cuáles puede cambiar quien pregunta
+// y el historial de cambios de permisos
+app.get('/api/usuarios/permisos', leerAdmin, async (req, res) => {
+  try {
+    const { rows: historial } = await pool.query(
+      'SELECT * FROM usuarios_permisos_historial ORDER BY created_at DESC, id DESC LIMIT 100');
+    res.json({ catalogo: PERMISOS_AREA, puedeCambiar: await permisosQuePuedeCambiar(req), historial });
+  } catch (err) { error500(res, err); }
 });
 
 app.post('/api/usuarios', requireRol('admin'), async (req, res) => {
@@ -1289,12 +1742,15 @@ app.post('/api/usuarios', requireRol('admin'), async (req, res) => {
     if (rol === 'it' && !edificio_id) {
       return res.status(400).json({ error: 'Las cuentas IT deben tener un edificio asignado' });
     }
+    const perm = await resolverPermisos(req, rol, req.body.permisos ?? [], []);
+    if (perm.error) return res.status(400).json({ error: perm.error });
     const edificioIdFinal = rol === 'admin' ? null : (edificio_id || null);
     const hash = bcrypt.hashSync(password, 10);
     const { rows } = await pool.query(
-      'INSERT INTO usuarios (nombre, usuario, password_hash, rol, edificio_id) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-      [nombre, usuario, hash, rol, edificioIdFinal]
+      'INSERT INTO usuarios (nombre, usuario, password_hash, rol, edificio_id, permisos) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+      [nombre, usuario, hash, rol, edificioIdFinal, perm.permisos]
     );
+    await registrarPermisos(pool, req, { id: rows[0].id, nombre, usuario }, perm.cambios);
     res.status(201).json({ id: rows[0].id });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'El nombre de usuario ya existe' });
@@ -1311,19 +1767,28 @@ app.put('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
     if (password && password.length < 8) {
       return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
     }
+    const { rows: [actual] } = await pool.query('SELECT id, permisos FROM usuarios WHERE id = $1', [req.params.id]);
+    if (!actual) return res.status(404).json({ error: 'No encontrado' });
+    // Si no se mandan permisos se conservan los que el nuevo rol admite; los
+    // que ya no corresponden al rol se quitan (y quedan registrados).
+    const pedidos = req.body.permisos !== undefined ? req.body.permisos
+      : (actual.permisos || []).filter(id => permisoDef(id)?.roles.includes(rol));
+    const perm = await resolverPermisos(req, rol, pedidos, actual.permisos || []);
+    if (perm.error) return res.status(400).json({ error: perm.error });
     const edificioIdFinal = rol === 'admin' ? null : (edificio_id || null);
     if (password) {
       const hash = bcrypt.hashSync(password, 10);
       await pool.query(
-        'UPDATE usuarios SET nombre=$1, usuario=$2, password_hash=$3, rol=$4, activo=$5, edificio_id=$6 WHERE id=$7',
-        [nombre, usuario, hash, rol, activo, edificioIdFinal, req.params.id]
+        'UPDATE usuarios SET nombre=$1, usuario=$2, password_hash=$3, rol=$4, activo=$5, edificio_id=$6, permisos=$7 WHERE id=$8',
+        [nombre, usuario, hash, rol, activo, edificioIdFinal, perm.permisos, req.params.id]
       );
     } else {
       await pool.query(
-        'UPDATE usuarios SET nombre=$1, usuario=$2, rol=$3, activo=$4, edificio_id=$5 WHERE id=$6',
-        [nombre, usuario, rol, activo, edificioIdFinal, req.params.id]
+        'UPDATE usuarios SET nombre=$1, usuario=$2, rol=$3, activo=$4, edificio_id=$5, permisos=$6 WHERE id=$7',
+        [nombre, usuario, rol, activo, edificioIdFinal, perm.permisos, req.params.id]
       );
     }
+    await registrarPermisos(pool, req, { id: actual.id, nombre, usuario }, perm.cambios);
     res.json({ ok: true });
   } catch (err) {
     if (err.code === '23505') return res.status(400).json({ error: 'El nombre de usuario ya existe' });
@@ -1343,17 +1808,50 @@ app.delete('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
   }
 });
 
+// ── Catálogos de opciones (listas para las entradas de datos) ───────────────
+app.use('/api/catalogos', catalogos.catalogosRouter({ pool, error500, requireRol }));
+
 // ── Correos corporativos (personas, cuentas, claves cifradas, importación) ──
-app.use('/api/correos', require('./correos')({ pool, error500, esSuperAdmin }));
+app.use('/api/correos', require('./correos')({ pool, error500, usuarioActual, nivelCorreos }));
+
+// Ficha única del agente: identidad, ciclo de vida, RRHH, perfiles, documentos
+app.use('/api/fichas', fichaAgente({ pool, error500, esSuperAdmin, scopeEdificio }));
+// Subir agentes desde Excel (una fila por agente con correo, sistemas y equipo)
+app.use('/api/importar-agentes', require('./importarAgentes')({ pool, error500 }));
+app.use('/api/recorrido', require('./recorrido')({ pool, error500 }));
+app.use('/api/cola', require('./tickets')({ pool, error500, scopeEdificio, requireRol }));
+// Evidencias del SGSI (las automáticas salen de altas y bajas; ver evidencias.js)
+app.use('/api/gobernanza/evidencias', leerAdmin, require('./evidencias').router({ pool, error500 }));
+app.use('/api/gobernanza', leerAdmin, require('./gobernanza')({ pool, error500 }));
+app.use('/api/inventario', require('./inventario')({ pool, error500, requireRol, scopeEdificio }));
 
 // ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
-app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));
+app.use('/api/seguridad', leerAdmin, require('./seguridad')({ pool, error500 }));
+
+// ── Integraciones → Telegram (destinos, prueba, registro de mensajes) ─────
+// /detectar lee (y consume) las novedades del bot en Telegram: solo admin
+app.use('/api/telegram/detectar', requireRol('admin'));
+app.use('/api/telegram', leerAdmin, telegramAvisos.router({ pool, error500 }));
 
 // ── Servir frontend compilado (producción) ────────────────────────────────────
 const DIST = path.join(__dirname, 'frontend', 'dist');
 if (fs.existsSync(DIST)) {
-  app.use(express.static(DIST));
-  app.get('/{*splat}', (req, res) => res.sendFile(path.join(DIST, 'index.html')));
+  // index.html nunca se guarda en caché (así cada visita sabe cuál es la
+  // versión actual); los archivos de /assets llevan un hash en el nombre, así
+  // que se pueden guardar para siempre.
+  app.use(express.static(DIST, {
+    setHeaders: (res, archivo) => {
+      if (archivo.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
+      else if (archivo.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    },
+  }));
+  // Un archivo de /assets que ya no existe (de una versión anterior) da 404,
+  // no la página: así el navegador sabe que tiene que recargar.
+  app.get('/assets/{*splat}', (req, res) => res.status(404).end());
+  app.get('/{*splat}', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(DIST, 'index.html'));
+  });
 }
 
 // ── Arrancar servidor ─────────────────────────────────────────────────────────
@@ -1361,6 +1859,8 @@ const PORT = parseInt(process.env.PORT || '3001');
 const HOST = process.env.HOST || '127.0.0.1';
 
 initPromise.then(() => {
+  telegramAvisos.iniciar(pool);
+  require('./seguimiento').iniciar(pool);
   app.listen(PORT, HOST, () => {
     console.log(`Servidor en http://${HOST}:${PORT}`);
   });

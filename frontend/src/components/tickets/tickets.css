@@ -1,0 +1,95 @@
+/* Tickets (rediseño): flujo guiado, cola y ficha. Lo demás sale del kit ui. */
+.ct-paso { display: flex; flex-direction: column; gap: 14px; }
+.ct-bloque { display: flex; flex-direction: column; gap: 6px; }
+.ct-etq { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-muted); }
+
+.ct-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ct-chips button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; font: inherit; font-size: 12.5px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text-muted); }
+.ct-chips button:hover { color: var(--text); }
+.ct-chips button.activo { color: var(--t, var(--neon-cyan)); border-color: var(--t, var(--neon-cyan)); background: color-mix(in srgb, var(--t, var(--neon-cyan)) 10%, transparent); }
+
+.ct-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+.ct-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 9px 12px; border-radius: 10px; font: inherit; text-align: left; cursor: pointer;
+  border: 1px solid var(--border); background: var(--glass-bg); color: var(--text); }
+.ct-tile b { font-size: 13.5px; font-weight: 600; }
+.ct-tile small { font-size: 11.5px; color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px; }
+.ct-tile:hover { border-color: rgba(0,245,255,.4); }
+.ct-tile.activo { border-color: var(--neon-cyan); background: rgba(0,245,255,.08); }
+
+.ct-buscar { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
+.ct-buscar .form-input { flex: 1; }
+.ct-elegido { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(0,245,255,.3); background: rgba(0,245,255,.05); }
+.ct-elegido small { color: var(--text-muted); flex: 1; }
+
+.ct-checks { display: flex; flex-direction: column; gap: 4px; }
+.ct-checks label { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 13px; cursor: pointer; color: var(--text-muted); }
+.ct-checks label.on { color: var(--text); border-color: color-mix(in srgb, var(--neon-green) 40%, transparent); }
+.ct-n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--border); color: var(--text); flex-shrink: 0; }
+
+.ct-resumen { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.ct-resumen dt { color: var(--text-muted); }
+.ct-resumen dd { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
+
+/* Cola */
+.ct-filtros { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ct-filtros .ct-buscar { flex: 1; min-width: 220px; }
+.ct-filtros select.form-input { width: auto; }
+.ct-vacio { color: var(--text-muted); font-size: 13px; margin: 0; }
+
+/* Ficha */
+.ct-acciones-estado { display: flex; gap: 6px; flex-wrap: wrap; }
+.ct-gestion { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ct-historial { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.ct-historial li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.ct-historial li:last-child { border-bottom: none; }
+.ct-historial i { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--t, var(--text-muted)); }
+.ct-historial small { display: block; color: var(--text-muted); font-size: 12px; }
+.ct-historial p { margin: 4px 0 0; white-space: pre-wrap; color: var(--text); background: rgba(255,255,255,.03); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.ct-comentar { display: flex; gap: 8px; }
+.ct-comentar .form-input { flex: 1; }
+.ct-nota-estado { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--glass-bg); }
+.ct-nota-estado > div { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Ticket de credenciales: una tarjeta por sistema, color = listo / pendiente */
+.cc-agente { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--text-muted); margin-bottom: 10px; }
+.cc-agente span { display: inline-flex; align-items: center; gap: 6px; }
+.cc-agente b { color: var(--text); }
+.cc-sistemas { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+.cc-sistema { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--t) 45%, transparent); background: color-mix(in srgb, var(--t) 6%, var(--glass-bg)); }
+.cc-cabeza { display: flex; align-items: center; gap: 8px; color: var(--t); }
+.cc-cabeza b { color: var(--text); font-size: 16px; flex: 1; }
+.cc-valor { margin: 0; font-size: 14px; color: var(--text); }
+.cc-pie { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 14px; }
+/* Correo del agente, destacado y copiable (ticket de ALTA) */
+.cc-correo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, var(--neon-cyan) 40%, transparent); background: color-mix(in srgb, var(--neon-cyan) 6%, transparent); }
+.cc-correo > svg { color: var(--neon-cyan); }
+.cc-correo code { font-size: 15px; color: var(--text); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Revocación (ticket de BAJA) */
+.cc-check { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 13.5px; border: 1px solid var(--border); }
+.cc-check.activa { border-color: var(--neon-green); color: var(--neon-green); }
+.cc-it { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--border); font-size: 14px; color: var(--text-muted); }
+.cc-it span:not(.ct-etq) { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Varias cosas en un mismo ticket: casillas en las tarjetas */
+.ct-tile-multi { position: relative; padding-right: 30px; }
+.ct-tile-check { position: absolute; top: 9px; right: 9px; width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border, rgba(255,255,255,.25)); color: var(--bg, #000); }
+.ct-tile-multi.activo .ct-tile-check { background: var(--neon-cyan); border-color: var(--neon-cyan); }
+/* Gestión: selector de quién lo atiende + "Tomarlo yo" */
+.ct-asignar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ct-asignar > .form-input { flex: 1 1 200px; min-width: 0; }
+
+/* Campos de un perfil en sistemas (ticket de credenciales y ficha del agente) */
+.cp-campo { min-width: 0; }
+.cp-clave-fila { display: flex; gap: 6px; align-items: center; }
+.cp-clave { position: relative; display: flex; flex: 1; min-width: 0; }
+.cp-clave > .form-input { flex: 1; min-width: 0; padding-right: 38px; }
+.cp-clave > .btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); padding: 4px 6px; }
+.cp-guardada { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 13px; }
+.cp-guardada-txt { display: inline-flex; align-items: center; gap: 5px; color: var(--neon-green, var(--text-muted)); }
+.cp-visible { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.cp-visible code { padding: 2px 8px; border-radius: 6px; background: rgba(0,245,255,.08); border: 1px solid rgba(0,245,255,.3); user-select: all; word-break: break-all; }
+.cc-opcional { font-size: var(--fs-xs); color: var(--text-muted); margin-left: 6px; font-weight: 400; }

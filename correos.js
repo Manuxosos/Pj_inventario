@@ -11,6 +11,10 @@ const ExcelJS = require('exceljs');
 const JERARQUIAS = ['Head', 'Responsable de área', 'Team Leader', 'Agente'];
 const PROVEEDORES = ['Google Workspace', 'Zoho', 'Otro'];
 const ESTADOS    = ['Pendiente', 'Solicitado', 'Creado', 'Activo', 'Suspendido', 'Dado de baja'];
+// Estructura de cuentas admin: una por proyecto, una para los dominios
+// generales y una por cada dominio real legal. Los dominios usan las mismas
+// clases ('' = sin clasificar).
+const TIPOS_ADMIN = ['proyecto', 'general', 'legal'];
 
 // ── Cifrado de claves (AES-256-GCM) ──────────────────────────────────────────
 // La llave sale de CORREOS_CLAVE_KEY en el .env. Si no está, se deriva de
@@ -52,13 +56,16 @@ function generarClave(largo = 14, { simbolos = true } = {}) {
 }
 
 const zoho = require('./zohoMail')(descifrar);
+const personasReg = require('./personas');
+const { emitir } = require('./eventos');
+const seguimiento = require('./seguimiento');
+const catalogos = require('./catalogos');
 
 // ── Utilidades ───────────────────────────────────────────────────────────────
 // Clave de comparación de nombres: sin tildes, mayúsculas, espacios simples.
 const normNombre = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 // En el inventario el responsable a veces trae su rol pegado ("Sol Vega /
 // Agente", "Paula Vega TL", "Maverick Torres / TL 7"): se quita para cruzar.
-const normAgente = (s) => normNombre(String(s || '').split('/')[0]).replace(/\s+(TL|AGENTE|HEAD)(\s+\d+)?$/, '').trim();
 const normCorreo = (s) => String(s || '').trim().toLowerCase();
 const tituloNombre = (s) => String(s || '').toLowerCase().replace(/(^|[\s'.-])\p{L}/gu, m => m.toUpperCase()).trim();
 const dominioDe = (correo) => (normCorreo(correo).split('@')[1] || '');
@@ -141,6 +148,8 @@ function interpretar(filas) {
     nota: idx('NOTA'), correo: idx('CORREO', 'EMAIL', 'DIRECCION'), dominio: idx('DOMINIO'),
     servicio: idx('SERVICIO'), oficina: idx('OFICINA'), estado: idx('ESTADO'),
     proveedor: idx('PROVEEDOR'), pais: idx('PAIS'), paisOficina: idx('PAIS OFICINA'), piso: idx('PISO'),
+    // Ñ se normaliza a N: CONTRASEÑA llega como CONTRASENA
+    clave: idx('CONTRASENA', 'CLAVE', 'PASSWORD'),
   };
   return {
     formato: 'Excel de Correos',
@@ -154,18 +163,123 @@ function interpretar(filas) {
         oficina: val(f, c.oficina), estado: est || '',
         proveedor: PROVEEDORES.find(p => normNombre(p) === normNombre(val(f, c.proveedor))) || '',
         pais: val(f, c.pais), paisOficina: val(f, c.paisOficina), piso: val(f, c.piso).toUpperCase(),
+        clave: val(f, c.clave), // tal cual (respeta mayúsculas); nunca vuelve en la respuesta
       };
     }).filter(r => r.nombre),
   };
 }
 
-module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
+module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCorreos }) {
   const r = express.Router();
-  // Todo el módulo es exclusivo de los super admins (CORREOS_SUPER_ADMINS en
-  // el .env): se comprueba en cada petición, sin confiar en el token.
-  r.use((req, res, next) => (esSuperAdmin(req.user?.usuario, req.user?.rol)
-    ? next()
-    : res.status(403).json({ error: 'Esta sección es solo para super administradores' })));
+  // Acceso (se lee de la BD en cada petición, no del token; ver auth.js):
+  //  · gerente: permiso "Gerente de correos" (rol admin) o super admin del
+  //    .env (CORREOS_SUPER_ADMINS, respaldo). Todo Correos.
+  //  · gestor: permiso "Gestor de correos". Todos los edificios, pero solo
+  //    las rutas de RUTAS_GESTOR: personas, pedidos y cuentas, claves,
+  //    enlaces con el inventario, reparto por grupo, historial y exportar.
+  //    Dominios/catálogos, cuentas admin de Zoho, reglas, importar, unir y
+  //    borrar quedan para el gerente.
+  //  · it: IT con edificio fijo, modo limitado a SU edificio y a RUTAS_IT.
+  const RUTAS_IT = [
+    /^GET \/$/, /^GET \/historial$/,
+    /^POST \/personas$/, /^PUT \/personas\/\d+$/,
+    /^POST \/enlaces(\/nueva|\/ignorar)?$/, /^DELETE \/enlaces$/,
+    /^POST \/cuentas$/, /^PUT \/cuentas\/\d+$/,
+    /^PUT \/cuentas\/\d+\/clave$/, /^POST \/cuentas\/\d+\/clave\/(generar|ver)$/,
+  ];
+  const RUTAS_GESTOR = [
+    ...RUTAS_IT,
+    /^POST \/personas\/ubicar-lote$/, /^GET \/exportar$/,
+    // Crear y suspender/reactivar el buzón en Zoho (usa la cuenta admin del
+    // dominio, pero no ve ni cambia sus credenciales)
+    /^POST \/cuentas\/\d+\/zoho\/(crear|estado)$/,
+  ];
+  const permitida = (lista, req) => lista.some(rx => rx.test(`${req.method} ${req.path}`));
+  // Un correo que queda Creado/Activo libera el ticket de credenciales que lo
+  // esperaba, y uno suspendido puede cerrar una baja (ver seguimiento.js)
+  r.use((req, res, next) => {
+    if (req.method !== 'GET' && /^\/(cuentas|sincronizar|zoho)/.test(req.path)) {
+      res.on('finish', () => { if (res.statusCode < 300) seguimiento.revisarLuego(pool); });
+    }
+    next();
+  });
+  r.use(async (req, res, next) => {
+    try {
+      const u = await usuarioActual(req.user?.id);
+      const nivel = nivelCorreos(u);
+      req.nivelCorreos = nivel;
+      if (nivel === 'gerente') { req.alcance = null; return next(); }
+      if (nivel === 'observador') {
+        // Solo lectura: el GET principal, el historial y exportar. Si tiene
+        // edificio fijo, ve solo ese (igual que el IT).
+        if (req.method !== 'GET') return res.status(403).json({ error: 'Tu rol es de solo lectura.' });
+        if (u.edificio_id == null) { req.alcance = null; return next(); }
+        await asegurarEdificios(pool);
+        const { rows } = await pool.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [u.edificio_id]);
+        req.alcance = { edificioId: u.edificio_id, oficinaIds: rows.map(o => o.id) };
+        return next();
+      }
+      if (nivel === 'gestor') {
+        if (!permitida(RUTAS_GESTOR, req)) return res.status(403).json({ error: 'Esto lo hace el gerente de correos' });
+        req.alcance = null;
+        return next();
+      }
+      if (nivel !== 'it') {
+        return res.status(403).json({ error: 'Correos es para el gerente y los gestores de correos, y para el IT de cada edificio' });
+      }
+      if (!permitida(RUTAS_IT, req)) {
+        return res.status(403).json({ error: 'Esto lo hace el gerente o un gestor de correos' });
+      }
+      await asegurarEdificios(pool);
+      const { rows } = await pool.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [u.edificio_id]);
+      req.alcance = { edificioId: u.edificio_id, oficinaIds: rows.map(o => o.id) };
+      const fuera = await fueraDeAlcance(req);
+      if (fuera) return res.status(403).json({ error: fuera });
+      next();
+    } catch (err) { error500(res, err); }
+  });
+
+  // ¿La persona está en el edificio del IT?
+  async function personaEnAlcance(req, id) {
+    if (id == null || id === '') return false;
+    const { rows: [p] } = await pool.query('SELECT oficina_id FROM correo_personas WHERE id = $1', [parseInt(id)]);
+    return !!p && req.alcance.oficinaIds.includes(p.oficina_id);
+  }
+  // ¿Ese responsable del inventario tiene equipos en el edificio del IT?
+  async function responsableEnAlcance(req, texto) {
+    const clave = personasReg.claveResponsable(texto);
+    if (!clave) return true; // la ruta responde el 400
+    const { rows } = await pool.query(
+      `SELECT responsable FROM equipos WHERE eliminado_en IS NULL AND edificio_id = $1 AND TRIM(COALESCE(responsable,'')) <> ''`, [req.alcance.edificioId]);
+    return rows.some(e => personasReg.claveResponsable(e.responsable) === clave);
+  }
+  // Revisa que todo lo que toca la petición sea del edificio del IT.
+  // Devuelve el motivo si no lo es.
+  async function fueraDeAlcance(req) {
+    const b = req.body || {};
+    const otro = 'Esa persona no es de tu edificio';
+    const [, recurso, id] = req.path.split('/');
+    if (recurso === 'personas') {
+      if (id && !(await personaEnAlcance(req, id))) return otro;
+      if (req.method === 'POST' && !req.alcance.oficinaIds.includes(parseInt(b.oficina_id))) return 'Elige tu edificio';
+      if (b.oficina_id !== undefined && !req.alcance.oficinaIds.includes(parseInt(b.oficina_id))) return 'Solo puedes ubicar personas en tu edificio';
+    }
+    if (recurso === 'cuentas') {
+      if (id) {
+        const { rows: [c] } = await pool.query('SELECT persona_id FROM correo_cuentas WHERE id = $1', [parseInt(id)]);
+        if (c && !(await personaEnAlcance(req, c.persona_id))) return 'Ese correo no es de tu edificio';
+      }
+      if ((req.method === 'POST' && !id) || b.persona_id !== undefined) {
+        if (!(await personaEnAlcance(req, b.persona_id))) return otro;
+      }
+    }
+    if (recurso === 'enlaces') {
+      if (!(await responsableEnAlcance(req, b.responsable || req.query.responsable))) return 'Ese responsable no tiene equipos en tu edificio';
+      const pid = b.persona_id ?? req.query.persona_id;
+      if (!id && !(await personaEnAlcance(req, pid))) return otro; // POST /enlaces y DELETE /enlaces
+    }
+    return null;
+  }
   const quien = (req) => req.user.nombre || req.user.usuario;
 
   async function registrar(db, req, { persona_id, cuenta_id = null, persona_nombre, campo, ant = '', nuevo = '' }) {
@@ -184,23 +298,54 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     return String(valor);
   }
 
-  // ── Misma forma que Agentes ──────────────────────────────────────────────
-  // Agentes del inventario por nombre: edificio y piso (el más frecuente de sus
-  // equipos, sin BODEGA, igual que el tablero de Agentes).
-  async function agentesInventario(db) {
+  // ── Enlace con Inventario / Agentes ──────────────────────────────────────
+  // Cada equipo está enlazado a su persona (equipos.persona_id, ver personas.js).
+  // De los equipos de cada persona salen su edificio y su piso (el más
+  // frecuente, sin BODEGA). Los responsables que todavía no se enlazaron a
+  // nadie quedan agrupados por su nombre interno para enlazarlos a mano.
+  async function cruceInventario(db) {
     const { rows } = await db.query(
-      `SELECT q.responsable, q.piso, q.edificio_id, e.nombre AS edificio FROM equipos q JOIN edificios e ON e.id = q.edificio_id
-       WHERE q.eliminado_en IS NULL AND q.responsable IS NOT NULL AND TRIM(q.responsable) != ''`);
-    const agentes = new Map();
+      `SELECT q.id, q.persona_id, q.responsable, q.piso, q.edificio_id, e.nombre AS edificio,
+              q.id_activo, q.marca_modelo, q.numero_serie, q.estado
+         FROM equipos q LEFT JOIN edificios e ON e.id = q.edificio_id
+        WHERE q.eliminado_en IS NULL AND (q.persona_id IS NOT NULL OR TRIM(COALESCE(q.responsable,'')) <> '')`);
+    const { rows: ign } = await db.query('SELECT clave FROM responsables_ignorados');
+    const ignorados = new Set(ign.map(x => x.clave));
+    const masFrecuente = (m) => [...m].sort((x, y) => y[1] - x[1])[0]?.[0];
+    const sumar = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+    const porPersona = new Map();
+    const sueltos = new Map();
     for (const e of rows) {
-      const k = normAgente(e.responsable);
-      if (!agentes.has(k)) agentes.set(k, { edificio_id: e.edificio_id, edificio: e.edificio, pisos: new Map(), equipos: 0 });
-      const a = agentes.get(k);
-      a.equipos++;
-      if (e.piso && e.piso !== 'BODEGA') a.pisos.set(e.piso, (a.pisos.get(e.piso) || 0) + 1);
+      const fuera = !e.piso || e.piso === 'BODEGA';
+      if (e.persona_id != null) {
+        if (!porPersona.has(e.persona_id)) porPersona.set(e.persona_id, { equipos: [], eds: new Map(), pisos: new Map(), internos: new Set() });
+        const x = porPersona.get(e.persona_id);
+        x.equipos.push({ id: e.id, id_activo: e.id_activo, marca_modelo: e.marca_modelo, numero_serie: e.numero_serie, estado: e.estado, piso: e.piso, edificio: e.edificio, responsable: e.responsable });
+        if (e.responsable) x.internos.add(String(e.responsable).trim());
+        if (!fuera) { sumar(x.eds, `${e.edificio_id}|${e.edificio}`); sumar(x.pisos, `${e.edificio_id}|${e.piso}`); }
+        continue;
+      }
+      const k = personasReg.claveResponsable(e.responsable);
+      if (!k || ignorados.has(k)) continue;
+      if (!sueltos.has(k)) sueltos.set(k, { clave: k, textos: new Map(), eds: new Map(), pisos: new Map(), equipos: 0 });
+      const x = sueltos.get(k);
+      x.equipos++;
+      sumar(x.textos, String(e.responsable).trim());
+      if (!fuera) { sumar(x.eds, `${e.edificio_id}|${e.edificio}`); sumar(x.pisos, e.piso); }
     }
-    for (const a of agentes.values()) a.piso = [...a.pisos].sort((x, y) => y[1] - x[1])[0]?.[0] || '';
-    return agentes;
+    const conUbicacion = (x) => {
+      const ed = masFrecuente(x.eds);
+      const [edificio_id, edificio] = ed ? ed.split('|') : [null, ''];
+      return { edificio_id: edificio_id ? Number(edificio_id) : null, edificio };
+    };
+    for (const x of porPersona.values()) {
+      Object.assign(x, conUbicacion(x));
+      x.piso = masFrecuente(new Map([...x.pisos].filter(([k]) => k.startsWith(`${x.edificio_id}|`)).map(([k, n]) => [k.split('|')[1], n]))) || '';
+    }
+    const pendientes = [...sueltos.values()].map(x => ({
+      clave: x.clave, texto: masFrecuente(x.textos), equipos: x.equipos, ...conUbicacion(x), piso: masFrecuente(x.pisos) || '',
+    })).sort((a, b) => (a.edificio || '').localeCompare(b.edificio || '', 'es') || (a.piso || '').localeCompare(b.piso || '', 'es', { numeric: true }) || a.texto.localeCompare(b.texto, 'es'));
+    return { porPersona, pendientes };
   }
 
   // Cada edificio del sistema existe también en Correos (vinculado). Si había
@@ -214,43 +359,54 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     }
   }
 
-  // Si una persona coincide con un agente del inventario, su edificio y piso
-  // salen de Agentes. Solo escribe cuando algo cambió, y lo deja en el historial.
-  async function alinearConAgentes(db, agentes) {
+  // El edificio y el piso de cada persona salen de sus equipos enlazados
+  // (así quien está en uno de los dos edificios de PY queda en el correcto).
+  // Solo escribe cuando algo cambió, y lo deja en el historial. Devuelve lo
+  // que corrigió en esta pasada, para avisarlo en la vista.
+  async function alinearConAgentes(db, porPersona) {
     const { rows: ofs } = await db.query('SELECT id, nombre, edificio_id FROM correo_oficinas WHERE edificio_id IS NOT NULL');
     const oficinaDeEdificio = new Map(ofs.map(o => [o.edificio_id, o]));
     const { rows: personas } = await db.query('SELECT id, nombre, oficina_id, piso FROM correo_personas');
+    const realineados = [];
     for (const p of personas) {
-      const a = agentes.get(normAgente(p.nombre));
+      const a = porPersona.get(p.id);
       const of = a && oficinaDeEdificio.get(a.edificio_id);
       if (!of) continue;
       const piso = a.piso || p.piso;
       if (of.id === p.oficina_id && piso === p.piso) continue;
+      const anterior = p.oficina_id ? `${(await etiqueta(db, 'oficina_id', p.oficina_id))}${p.piso ? ` · ${p.piso}` : ''}` : 'Sin edificio';
+      const nuevo = `${of.nombre}${piso ? ` · ${piso}` : ''}`;
       await db.query('UPDATE correo_personas SET oficina_id = $1, piso = $2, updated_at = NOW() WHERE id = $3', [of.id, piso, p.id]);
       await db.query(
         `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_nombre, campo, valor_ant, valor_nuevo)
-         VALUES ($1,$2,'Sincronización con Agentes','agente',$3,$4)`,
-        [p.id, p.nombre, p.oficina_id ? `${(await etiqueta(db, 'oficina_id', p.oficina_id))}${p.piso ? ` · ${p.piso}` : ''}` : 'Sin edificio',
-         `${of.nombre}${piso ? ` · ${piso}` : ''} (según Agentes)`]);
+         VALUES ($1,$2,'Sincronización con Inventario','agente',$3,$4)`,
+        [p.id, p.nombre, anterior, `${nuevo} (según sus equipos)`]);
+      realineados.push({ nombre: p.nombre, anterior, nuevo });
     }
+    return realineados;
   }
 
   // GET /api/correos — todo lo que necesita la vista en una llamada
   r.get('/', async (req, res) => {
     try {
       await asegurarEdificios(pool);
-      const agentes = await agentesInventario(pool);
-      await alinearConAgentes(pool, agentes);
+      await personasReg.enlazarPendientes(pool);
+      const { porPersona, pendientes } = await cruceInventario(pool);
+      const realineados = await alinearConAgentes(pool, porPersona);
+      // Compatibilidad con la vista: "agentes sin correo" = nombres internos
+      // del inventario que todavía no están enlazados a ninguna persona
+      const sinCorreo = pendientes.filter(x => x.piso).map(x => ({ nombre: x.texto, edificio: x.edificio, piso: x.piso, equipos: x.equipos }));
       const [{ rows: personas }, { rows: cuentas }, { rows: oficinas }, { rows: servicios }, { rows: reglasRows },
              { rows: equiposOf }, { rows: servEq }, { rows: zohoRows }] = await Promise.all([
-        pool.query('SELECT * FROM correo_personas ORDER BY orden, id'),
+        // Candidatos y no tomados no tienen correo: se gestionan en su ficha
+        pool.query(`SELECT * FROM correo_personas WHERE estado NOT IN ('candidato', 'no_tomado') ORDER BY orden, id`),
         pool.query(`SELECT id, persona_id, servicio_id, direccion, estado, rol_servicio, ultimo_acceso, notas,
                            zuid IS NOT NULL AS en_zoho, (clave_cifrada IS NOT NULL) AS tiene_clave, clave_actualizada, updated_at
                     FROM correo_cuentas ORDER BY direccion NULLS LAST, id`),
         pool.query(`SELECT o.id, o.nombre, o.pais, o.ubicacion, o.edificio_id, e.nombre AS edificio_nombre,
                            (SELECT COUNT(*)::int FROM correo_personas p WHERE p.oficina_id = o.id) AS uso
                     FROM correo_oficinas o LEFT JOIN edificios e ON e.id = o.edificio_id ORDER BY o.pais, o.nombre`),
-        pool.query(`SELECT s.id, s.nombre, s.dominio, s.proveedor, s.pais, s.zoho_cuenta_id, s.verificado, s.notas,
+        pool.query(`SELECT s.id, s.nombre, s.dominio, s.proveedor, s.pais, s.zoho_cuenta_id, s.verificado, s.notas, s.tipo,
                            (SELECT COUNT(*)::int FROM correo_cuentas c WHERE c.servicio_id = s.id) AS uso
                     FROM correo_servicios s ORDER BY s.pais, s.proveedor, s.dominio`),
         pool.query('SELECT jerarquia, proveedores FROM correo_reglas'),
@@ -264,19 +420,55 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const { rows: pisosInv } = await pool.query(
         `SELECT DISTINCT edificio_id, piso FROM equipos WHERE eliminado_en IS NULL AND piso IS NOT NULL AND piso NOT IN ('', 'BODEGA')`);
       const ordenPiso = (a, b) => a.localeCompare(b, 'es', { numeric: true });
-      const porPersona = new Map();
+      const enlaces = porPersona;
+      const cuentasDe = new Map();
       for (const c of cuentas) {
         if (c.persona_id == null) continue;
-        if (!porPersona.has(c.persona_id)) porPersona.set(c.persona_id, []);
-        porPersona.get(c.persona_id).push(c);
+        if (!cuentasDe.has(c.persona_id)) cuentasDe.set(c.persona_id, []);
+        cuentasDe.get(c.persona_id).push(c);
       }
+      // IT de un edificio: solo lo suyo
+      const al = req.alcance;
+      if (al) {
+        const { rows: [ed] } = await pool.query('SELECT nombre FROM edificios WHERE id = $1', [al.edificioId]);
+        const pendMios = pendientes.filter(x => x.edificio_id === al.edificioId);
+        return res.json({
+          modo: req.nivelCorreos === 'observador' ? 'observador' : 'it',
+          limitado: { edificio_id: al.edificioId, edificio: ed?.nombre || '' },
+          personas: personas.filter(p => al.oficinaIds.includes(p.oficina_id)).map(p => {
+            const a = enlaces.get(p.id);
+            return { ...p, cuentas: cuentasDe.get(p.id) || [],
+              agente: a ? { edificio: a.edificio, piso: a.piso, equipos: a.equipos.length, lista: a.equipos, internos: [...a.internos] } : null };
+          }),
+          libres: [],
+          oficinas: oficinas.filter(o => al.oficinaIds.includes(o.id)).map(o => ({
+            ...o,
+            equipos: equiposOf.filter(e => e.oficina_id === o.id),
+            pisos: [...new Set([
+              ...pisosInv.filter(x => x.edificio_id === o.edificio_id).map(x => x.piso),
+              ...personas.filter(p => p.oficina_id === o.id && p.piso).map(p => p.piso),
+              ...equiposOf.filter(e => e.oficina_id === o.id && e.piso).map(e => e.piso),
+            ])].sort(ordenPiso),
+          })),
+          servicios: servicios.map(sv => ({ ...sv, equipo_ids: servEq.filter(x => x.servicio_id === sv.id).map(x => x.equipo_id) })),
+          zoho: { cuentas: [], dcs: {}, scopes: [] },
+          reglas, jerarquias: JERARQUIAS, estados: ESTADOS, proveedores: PROVEEDORES,
+          alertasAgentes: { sinCorreo: pendMios.filter(x => x.piso).map(x => ({ nombre: x.texto, edificio: x.edificio, piso: x.piso, equipos: x.equipos })), realineados: [] },
+          sinEnlazar: pendMios,
+        });
+      }
+      // Gestor: todos los edificios, pero de las cuentas admin solo el nombre
+      // y la clasificación (sin correo admin, ZOID ni Client ID)
+      // El observador ve lo mismo que un gestor (sin datos de las cuentas admin)
+      const gestor = req.nivelCorreos === 'gestor' || req.nivelCorreos === 'observador';
       res.json({
+        modo: req.nivelCorreos === 'observador' ? 'observador' : gestor ? 'gestor' : 'gerente',
         personas: personas.map(p => {
-          const a = agentes.get(normAgente(p.nombre));
+          const a = enlaces.get(p.id);
           return {
             ...p,
-            cuentas: porPersona.get(p.id) || [],
-            agente: a ? { edificio: a.edificio, piso: a.piso, equipos: a.equipos } : null,
+            cuentas: cuentasDe.get(p.id) || [],
+            agente: a ? { edificio: a.edificio, piso: a.piso, equipos: a.equipos.length, lista: a.equipos, internos: [...a.internos] } : null,
           };
         }),
         libres: cuentas.filter(c => c.persona_id == null),
@@ -291,10 +483,114 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
           ])].sort(ordenPiso),
         })),
         servicios: servicios.map(sv => ({ ...sv, equipo_ids: servEq.filter(x => x.servicio_id === sv.id).map(x => x.equipo_id) })),
-        zoho: { cuentas: zohoRows.map(zohoPublica), dcs: Object.fromEntries(Object.entries(zoho.DCS).map(([k, v]) => [k, v.nombre])), scopes: zoho.SCOPES },
+        zoho: gestor
+          ? { cuentas: zohoRows.map(z => { const c = zohoPublica(z); return { id: c.id, nombre: c.nombre, proveedor: c.proveedor, tipo: c.tipo, proyecto: c.proyecto, dominio_id: c.dominio_id, conectada: c.conectada }; }), dcs: {}, scopes: [] }
+          : { cuentas: zohoRows.map(zohoPublica), dcs: Object.fromEntries(Object.entries(zoho.DCS).map(([k, v]) => [k, v.nombre])), scopes: zoho.SCOPES },
+        tiposAdmin: TIPOS_ADMIN,
         reglas, jerarquias: JERARQUIAS, estados: ESTADOS, proveedores: PROVEEDORES,
+        // Incongruencias entre Agentes (Inventario) y Correos: agentes reales
+        // sin cuenta de correo, y lo que se acaba de realinear en esta pasada
+        // (edificio/piso que no coincidían). Lo que ya coincide no aparece acá;
+        // "sin equipo en Inventario" se deduce en el frontend de personas[].agente.
+        alertasAgentes: { sinCorreo, realineados },
+        // Nombres internos del inventario sin persona enlazada (para el Revisor)
+        sinEnlazar: pendientes,
       });
     } catch (err) { error500(res, err); }
+  });
+
+  // ── Enlaces inventario ↔ persona ─────────────────────────────────────────
+  // POST /enlaces { responsable, persona_id } — el nombre interno queda
+  // guardado en la persona y todos los equipos con ese responsable se enlazan.
+  r.post('/enlaces', async (req, res) => {
+    const texto = String(req.body.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    const pid = Number(req.body.persona_id);
+    if (!clave || !Number.isInteger(pid)) return res.status(400).json({ error: 'Falta el responsable o la persona' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: [p] } = await client.query('SELECT id, nombre, nombre_interno FROM correo_personas WHERE id = $1 FOR UPDATE', [pid]);
+      if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'La persona no existe' }); }
+      const yaEs = personasReg.clavesPersona(p).includes(clave);
+      if (!yaEs) {
+        const nuevo = [...personasReg.internos(p.nombre_interno), texto].join(', ');
+        await client.query('UPDATE correo_personas SET nombre_interno = $1, updated_at = NOW() WHERE id = $2', [nuevo, pid]);
+        await registrar(client, req, { persona_id: pid, persona_nombre: p.nombre, campo: 'nombre_interno', ant: p.nombre_interno, nuevo });
+      }
+      const { rows: eqs } = await client.query(
+        `SELECT id, responsable FROM equipos WHERE eliminado_en IS NULL AND TRIM(COALESCE(responsable,'')) <> ''`);
+      const ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = $1 WHERE id = ANY($2::int[])', [pid, ids]);
+      await client.query('DELETE FROM responsables_ignorados WHERE clave = $1', [clave]);
+      await registrar(client, req, { persona_id: pid, persona_nombre: p.nombre, campo: 'enlace', ant: '', nuevo: `${texto} (${ids.length} equipos del inventario)` });
+      await client.query('COMMIT');
+      res.json({ ok: true, equipos: ids.length });
+    } catch (err) { await client.query('ROLLBACK'); error500(res, err); }
+    finally { client.release(); }
+  });
+
+  // POST /enlaces/nueva { responsable, nombre, jerarquia } — crea la persona
+  // (con su nombre real si se conoce) y le enlaza los equipos.
+  r.post('/enlaces/nueva', async (req, res) => {
+    const texto = String(req.body.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    const nombre = tituloNombre(String(req.body.nombre || texto).trim());
+    const jerarquia = JERARQUIAS.includes(req.body.jerarquia) ? req.body.jerarquia : 'Agente';
+    if (!clave || !nombre) return res.status(400).json({ error: 'Falta el nombre' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const interno = personasReg.claveResponsable(nombre) === clave ? '' : texto;
+      const { rows: [p] } = await client.query(
+        `INSERT INTO correo_personas (nombre, jerarquia, nombre_interno, orden)
+         VALUES ($1,$2,$3,(SELECT COALESCE(MAX(orden),0)+1 FROM correo_personas)) RETURNING id, nombre`, [nombre, jerarquia, interno]);
+      const { rows: eqs } = await client.query(
+        `SELECT id, responsable FROM equipos WHERE eliminado_en IS NULL AND TRIM(COALESCE(responsable,'')) <> ''`);
+      const ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = $1 WHERE id = ANY($2::int[])', [p.id, ids]);
+      await registrar(client, req, { persona_id: p.id, persona_nombre: p.nombre, campo: 'creacion', nuevo: `Creada desde el inventario (${texto}, ${ids.length} equipos)` });
+      await client.query('COMMIT');
+      res.status(201).json({ id: p.id, equipos: ids.length });
+    } catch (err) { await client.query('ROLLBACK'); error500(res, err); }
+    finally { client.release(); }
+  });
+
+  // POST /enlaces/ignorar { responsable, motivo } — no es una persona
+  // (SERVER, SEGURIDAD, un área…): deja de aparecer como pendiente.
+  r.post('/enlaces/ignorar', async (req, res) => {
+    const texto = String(req.body.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    if (!clave) return res.status(400).json({ error: 'Falta el responsable' });
+    try {
+      await pool.query(
+        `INSERT INTO responsables_ignorados (clave, texto, motivo) VALUES ($1,$2,$3)
+         ON CONFLICT (clave) DO UPDATE SET motivo = EXCLUDED.motivo`, [clave, texto, String(req.body.motivo || '').trim()]);
+      res.json({ ok: true });
+    } catch (err) { error500(res, err); }
+  });
+
+  // DELETE /enlaces { persona_id, responsable } — deshace un enlace
+  r.delete('/enlaces', async (req, res) => {
+    const texto = String(req.body?.responsable || req.query.responsable || '').trim();
+    const clave = personasReg.claveResponsable(texto);
+    const pid = Number(req.body?.persona_id || req.query.persona_id);
+    if (!clave || !Number.isInteger(pid)) return res.status(400).json({ error: 'Falta el responsable o la persona' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: [p] } = await client.query('SELECT id, nombre, nombre_interno FROM correo_personas WHERE id = $1 FOR UPDATE', [pid]);
+      if (!p) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'La persona no existe' }); }
+      const nuevo = personasReg.internos(p.nombre_interno).filter(x => personasReg.claveResponsable(x) !== clave).join(', ');
+      if (nuevo !== p.nombre_interno) await client.query('UPDATE correo_personas SET nombre_interno = $1, updated_at = NOW() WHERE id = $2', [nuevo, pid]);
+      const { rows: eqs } = await client.query('SELECT id, responsable FROM equipos WHERE persona_id = $1', [pid]);
+      const ids = eqs.filter(e => personasReg.claveResponsable(e.responsable) === clave).map(e => e.id);
+      if (ids.length) await client.query('UPDATE equipos SET persona_id = NULL WHERE id = ANY($1::int[])', [ids]);
+      await registrar(client, req, { persona_id: pid, persona_nombre: p.nombre, campo: 'enlace', ant: texto, nuevo: 'Enlace quitado' });
+      await client.query('COMMIT');
+      res.json({ ok: true });
+    } catch (err) { await client.query('ROLLBACK'); error500(res, err); }
+    finally { client.release(); }
   });
 
   // ── Personas ─────────────────────────────────────────────────────────────
@@ -303,20 +599,39 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     if (b.jerarquia !== undefined && !JERARQUIAS.includes(b.jerarquia)) return 'Jerarquía inválida';
     return null;
   }
+  // Edificio del sistema al que pertenece una oficina de Correos ('' si no tiene)
+  async function edificioDeOficina(db, oficinaId) {
+    if (oficinaId == null || oficinaId === '') return '';
+    const { rows: [o] } = await db.query('SELECT edificio_id FROM correo_oficinas WHERE id = $1', [parseInt(oficinaId)]);
+    return o?.edificio_id != null ? String(o.edificio_id) : '';
+  }
+  // Área, equipo/mesa y piso salen de sus catálogos (el piso, del edificio).
+  // Lanza { status: 400, msg } si algún valor no está en la lista.
+  async function validarCatalogosPersona(b, old, oficinaId) {
+    const padrePiso = await edificioDeOficina(pool, oficinaId);
+    await catalogos.validarCampos(pool, b, [['area', 'area'], ['equipo', 'mesa'], ['piso', 'piso', padrePiso]], old);
+  }
 
   r.post('/personas', async (req, res) => {
     try {
       const err = validarPersona(req.body, false);
       if (err) return res.status(400).json({ error: err });
+      if (req.body.oficina_id && !(await pool.query('SELECT 1 FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [parseInt(req.body.oficina_id)])).rowCount) {
+        return res.status(400).json({ error: 'Elige un edificio del sistema.' });
+      }
+      await validarCatalogosPersona(req.body, null, req.body.oficina_id);
       const { rows: [{ max }] } = await pool.query('SELECT COALESCE(MAX(orden), 0) AS max FROM correo_personas');
       const { rows: [p] } = await pool.query(
         `INSERT INTO correo_personas (orden, nombre, area, equipo, jerarquia, nota, oficina_id, piso) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
         [max + 1, req.body.nombre.trim(), (req.body.area || '').trim(), (req.body.equipo || '').trim(), req.body.jerarquia || 'Agente', (req.body.nota || '').trim(),
-         req.body.oficina_id ? parseInt(req.body.oficina_id) : null, String(req.body.piso || '').trim().toUpperCase()]
+         req.body.oficina_id ? parseInt(req.body.oficina_id) : null, String(req.body.piso || '').trim()]
       );
       await registrar(pool, req, { persona_id: p.id, persona_nombre: p.nombre, campo: 'creacion', nuevo: 'Persona agregada' });
       res.status(201).json(p);
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.msg });
+      error500(res, err);
+    }
   });
 
   r.put('/personas/:id', async (req, res) => {
@@ -326,11 +641,12 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const { rows: [old] } = await pool.query('SELECT * FROM correo_personas WHERE id = $1', [req.params.id]);
       if (!old) return res.status(404).json({ error: 'No encontrado' });
       // Edificio y piso de un agente del inventario se cambian en Agentes, no aquí
-      if ((req.body.oficina_id !== undefined || req.body.piso !== undefined) && (await agentesInventario(pool)).has(normAgente(old.nombre))) {
-        return res.status(400).json({ error: `${old.nombre} es agente del inventario: su edificio y piso se cambian en Agentes.` });
+      if ((req.body.oficina_id !== undefined || req.body.piso !== undefined) && (await pool.query("SELECT 1 FROM equipos WHERE persona_id = $1 AND eliminado_en IS NULL AND piso IS NOT NULL AND piso <> 'BODEGA' LIMIT 1", [old.id])).rowCount) {
+        return res.status(400).json({ error: `${old.nombre} tiene equipos en el inventario: su edificio y piso salen de ahí (se cambian en Agentes / Inventario).` });
       }
-      if (req.body.piso !== undefined) req.body.piso = String(req.body.piso || '').trim().toUpperCase();
-      const campos = ['nombre', 'area', 'equipo', 'jerarquia', 'nota', 'piso'].filter(c => req.body[c] !== undefined && String(req.body[c]).trim() !== String(old[c]));
+      if (req.body.piso !== undefined) req.body.piso = String(req.body.piso || '').trim();
+      await validarCatalogosPersona(req.body, old, req.body.oficina_id !== undefined ? req.body.oficina_id : old.oficina_id);
+      const campos = ['nombre', 'area', 'equipo', 'jerarquia', 'nota', 'piso', 'nombre_interno'].filter(c => req.body[c] !== undefined && String(req.body[c]).trim() !== String(old[c]));
       for (const c of campos) {
         const nuevo = String(req.body[c]).trim();
         await pool.query(`UPDATE correo_personas SET ${c} = $1, updated_at = NOW() WHERE id = $2`, [nuevo, old.id]);
@@ -339,6 +655,10 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       let n = campos.length;
       if (req.body.oficina_id !== undefined) {
         const of = req.body.oficina_id === '' || req.body.oficina_id == null ? null : parseInt(req.body.oficina_id);
+        // Solo edificios del sistema: los edificios son el nivel macro de todo
+        if (of != null && !(await pool.query('SELECT 1 FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [of])).rowCount) {
+          return res.status(400).json({ error: 'Elige un edificio del sistema (las oficinas sueltas ya no se usan).' });
+        }
         if (of !== old.oficina_id) {
           await pool.query('UPDATE correo_personas SET oficina_id = $1, updated_at = NOW() WHERE id = $2', [of, old.id]);
           await registrar(pool, req, { persona_id: old.id, persona_nombre: old.nombre, campo: 'oficina_id',
@@ -347,7 +667,43 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         }
       }
       res.json({ ok: true, cambios: n });
-    } catch (err) { error500(res, err); }
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.msg });
+      error500(res, err);
+    }
+  });
+
+  // POST /personas/ubicar-lote { ids, oficina_id, piso } — reparte de una vez
+  // a varias personas en un edificio del sistema (ej. la gente de la oficina
+  // suelta "PY" a Recoleta o Fotriem). Las que tienen equipos no se tocan:
+  // su ubicación sale de sus equipos.
+  r.post('/personas/ubicar-lote', async (req, res) => {
+    const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger);
+    const of = parseInt(req.body.oficina_id);
+    let piso = String(req.body.piso || '').trim();
+    if (!ids.length) return res.status(400).json({ error: 'No hay personas para mover' });
+    const client = await pool.connect();
+    try {
+      const { rows: [oficina] } = await client.query('SELECT id, nombre, edificio_id FROM correo_oficinas WHERE id = $1 AND edificio_id IS NOT NULL', [of]);
+      if (!oficina) return res.status(400).json({ error: 'Elige un edificio del sistema' });
+      piso = await catalogos.validarValor(client, 'piso', piso, { padre: String(oficina.edificio_id) });
+      await client.query('BEGIN');
+      const { rows: personas } = await client.query(
+        `SELECT p.* FROM correo_personas p WHERE p.id = ANY($1::int[])
+           AND NOT EXISTS (SELECT 1 FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL)`, [ids]);
+      for (const p of personas) {
+        const ant = `${await etiqueta(client, 'oficina_id', p.oficina_id)}${p.piso ? ` · ${p.piso}` : ''}`;
+        await client.query('UPDATE correo_personas SET oficina_id = $1, piso = $2, updated_at = NOW() WHERE id = $3', [oficina.id, piso || p.piso, p.id]);
+        await registrar(client, req, { persona_id: p.id, persona_nombre: p.nombre, campo: 'oficina_id', ant, nuevo: `${oficina.nombre}${(piso || p.piso) ? ` · ${piso || p.piso}` : ''}` });
+      }
+      await client.query('COMMIT');
+      res.json({ ok: true, movidas: personas.length });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (err.status) return res.status(err.status).json({ error: err.msg });
+      error500(res, err);
+    }
+    finally { client.release(); }
   });
 
   r.delete('/personas/:id', async (req, res) => {
@@ -357,6 +713,44 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       await registrar(pool, req, { persona_id: null, persona_nombre: p.nombre, campo: 'eliminacion', ant: `${p.area} · ${p.equipo}`, nuevo: 'Persona eliminada; sus buzones quedaron libres' });
       res.json({ ok: true });
     } catch (err) { error500(res, err); }
+  });
+
+  // Unir duplicados: la persona :id se queda; `otra_id` le pasa sus correos y
+  // su historial, completa los datos que :id no tenga y después se elimina.
+  r.post('/personas/:id/unir', async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const id = parseInt(req.params.id), otra = parseInt(req.body.otra_id);
+      if (!Number.isInteger(otra) || otra === id) return res.status(400).json({ error: 'Elige otra persona para unir' });
+      await client.query('BEGIN');
+      const { rows } = await client.query('SELECT * FROM correo_personas WHERE id = ANY($1) FOR UPDATE', [[id, otra]]);
+      const queda = rows.find(x => x.id === id), sale = rows.find(x => x.id === otra);
+      if (!queda || !sale) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'No encontrado' }); }
+      const { rowCount: correos } = await client.query('UPDATE correo_cuentas SET persona_id = $1, updated_at = NOW() WHERE persona_id = $2', [id, otra]);
+      await client.query('UPDATE correo_historial SET persona_id = $1 WHERE persona_id = $2', [id, otra]);
+      // Sus equipos del inventario y sus nombres internos también pasan
+      await client.query('UPDATE equipos SET persona_id = $1 WHERE persona_id = $2', [id, otra]);
+      const completar = {};
+      const internos = [...new Set([...personasReg.internos(queda.nombre_interno), ...personasReg.internos(sale.nombre_interno),
+        ...(personasReg.claveResponsable(sale.nombre) !== personasReg.claveResponsable(queda.nombre) ? [sale.nombre] : [])])].join(', ');
+      if (internos !== queda.nombre_interno) completar.nombre_interno = internos;
+      for (const campo of ['area', 'equipo', 'piso']) if (!queda[campo] && sale[campo]) completar[campo] = sale[campo];
+      if (queda.oficina_id == null && sale.oficina_id != null) completar.oficina_id = sale.oficina_id;
+      if (sale.nota && !queda.nota.includes(sale.nota)) completar.nota = [queda.nota, sale.nota].filter(Boolean).join(' · ');
+      const campos = Object.keys(completar);
+      if (campos.length) await client.query(
+        `UPDATE correo_personas SET ${campos.map((c, i) => `${c} = $${i + 1}`).join(', ')}, updated_at = NOW() WHERE id = $${campos.length + 1}`,
+        [...campos.map(c => completar[c]), id]);
+      await require('./fichaAgente').unirFichas(client, id, otra); // ficha del agente (RRHH, perfiles, documentos)
+      await client.query('DELETE FROM correo_personas WHERE id = $1', [otra]);
+      await registrar(client, req, { persona_id: id, persona_nombre: queda.nombre, campo: 'union',
+        ant: `${sale.nombre} (id ${sale.id})`, nuevo: `Unida: ${correos} ${correos === 1 ? 'correo pasó' : 'correos pasaron'} a esta persona` });
+      await client.query('COMMIT');
+      res.json({ ok: true, correos });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally { client.release(); }
   });
 
   // ── Cuentas de correo (buzones) ──────────────────────────────────────────
@@ -397,8 +791,11 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       if (err) return res.status(400).json({ error: err });
       let p = null;
       if (req.body.persona_id) {
-        p = (await pool.query('SELECT id, nombre FROM correo_personas WHERE id = $1', [req.body.persona_id])).rows[0];
+        p = (await pool.query(
+          `SELECT p.id, p.nombre, p.estado, o.edificio_id FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id
+            WHERE p.id = $1`, [req.body.persona_id])).rows[0];
         if (!p) return res.status(404).json({ error: 'Persona no encontrada' });
+        if (p.estado === 'candidato' || p.estado === 'no_tomado') return res.status(400).json({ error: `${p.nombre} todavía no fue tomado: no se le pide correo` });
       } else if (!c.direccion) {
         return res.status(400).json({ error: 'Un buzón libre necesita su dirección' });
       }
@@ -412,6 +809,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       await registrar(pool, req, { persona_id: p?.id ?? null, cuenta_id: cta.id, persona_nombre: p?.nombre || c.direccion,
         campo: 'cuenta_creada', nuevo: c.direccion || 'Correo sin dirección' });
       res.status(201).json(cta);
+      if (p) emitir('correo_pedido', { cuenta_id: cta.id, persona_id: p.id, nombre: p.nombre, direccion: c.direccion || null, edificio_id: p.edificio_id ?? null, usuario: quien(req) });
     } catch (err) {
       if (err.code === '23505') return errorDuplicado(res);
       error500(res, err);
@@ -589,13 +987,14 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   const catalogo = (tabla, validar, columnas) => {
     r.post(`/${tabla}`, async (req, res) => {
       try {
-        const v = validar(req.body);
+        const v = await validar(req.body, null);
         if (typeof v === 'string') return res.status(400).json({ error: v });
         const { rows: [fila] } = await pool.query(
           `INSERT INTO correo_${tabla} (${columnas.join(',')}) VALUES (${columnas.map((_, i) => `$${i + 1}`).join(',')}) RETURNING *`,
           columnas.map(c => v[c]));
         res.status(201).json(fila);
       } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.msg });
         if (err.code === '23505') return res.status(400).json({ error: 'Ya existe en la lista' });
         if (err.code === '23503') return res.status(400).json({ error: 'El elemento relacionado (oficina, edificio o cuenta Zoho) ya no existe. Recarga la página.' });
         error500(res, err);
@@ -603,7 +1002,9 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     });
     r.put(`/${tabla}/:id`, async (req, res) => {
       try {
-        const v = validar(req.body);
+        const { rows: [old] } = await pool.query(`SELECT * FROM correo_${tabla} WHERE id = $1`, [req.params.id]);
+        if (!old) return res.status(404).json({ error: 'No encontrado' });
+        const v = await validar(req.body, old);
         if (typeof v === 'string') return res.status(400).json({ error: v });
         const { rowCount } = await pool.query(
           `UPDATE correo_${tabla} SET ${columnas.map((c, i) => `${c} = $${i + 1}`).join(', ')} WHERE id = $${columnas.length + 1}`,
@@ -611,6 +1012,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         if (!rowCount) return res.status(404).json({ error: 'No encontrado' });
         res.json({ ok: true });
       } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.msg });
         if (err.code === '23505') return res.status(400).json({ error: 'Ya existe en la lista' });
         if (err.code === '23503') return res.status(400).json({ error: 'El elemento relacionado (oficina, edificio o cuenta Zoho) ya no existe. Recarga la página.' });
         error500(res, err);
@@ -624,20 +1026,22 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       } catch (err) { error500(res, err); }
     });
   };
-  catalogo('oficinas', (b) => {
+  catalogo('oficinas', async (b, old) => {
     const nombre = String(b.nombre || '').trim();
     if (!nombre) return 'El nombre de la oficina es obligatorio';
     const edificio_id = b.edificio_id === '' || b.edificio_id == null ? null : parseInt(b.edificio_id);
-    return { nombre, pais: String(b.pais || '').trim(), ubicacion: String(b.ubicacion || '').trim(), edificio_id };
+    const pais = await catalogos.validarValor(pool, 'pais', String(b.pais || '').trim(), { anterior: old?.pais });
+    return { nombre, pais, ubicacion: String(b.ubicacion || '').trim(), edificio_id };
   }, ['nombre', 'pais', 'ubicacion', 'edificio_id']);
-  catalogo('servicios', (b) => {
+  catalogo('servicios', async (b, old) => {
     const dominio = String(b.dominio || '').trim().replace(/^@/, '').toLowerCase();
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dominio)) return 'El dominio no es válido (ejemplo: empresa.com)';
     const proveedor = PROVEEDORES.includes(b.proveedor) ? b.proveedor : 'Otro';
     const zoho_cuenta_id = b.zoho_cuenta_id === '' || b.zoho_cuenta_id == null ? null : parseInt(b.zoho_cuenta_id);
-    return { nombre: String(b.nombre || '').trim() || proveedor, dominio, proveedor, pais: String(b.pais || '').trim(),
-             zoho_cuenta_id, notas: String(b.notas || '').trim() };
-  }, ['nombre', 'dominio', 'proveedor', 'pais', 'zoho_cuenta_id', 'notas']);
+    const pais = await catalogos.validarValor(pool, 'pais', String(b.pais || '').trim(), { anterior: old?.pais });
+    return { nombre: String(b.nombre || '').trim() || proveedor, dominio, proveedor, pais,
+             zoho_cuenta_id, notas: String(b.notas || '').trim(), tipo: TIPOS_ADMIN.includes(b.tipo) ? b.tipo : '' };
+  }, ['nombre', 'dominio', 'proveedor', 'pais', 'zoho_cuenta_id', 'notas', 'tipo']);
 
   // Qué equipos (oficina + área) usan un dominio
   r.put('/servicios/:id/equipos', async (req, res) => {
@@ -656,11 +1060,14 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   });
 
   // ── Equipos: oficina + área, con su Slack y Telegram ─────────────────────
-  catalogo('equipos', (b) => {
+  catalogo('equipos', async (b, old) => {
     const oficina_id = parseInt(b.oficina_id);
-    const area = String(b.area || '').trim();
-    if (!Number.isInteger(oficina_id) || !area) return 'Oficina y área son obligatorias';
-    return { oficina_id, piso: String(b.piso || '').trim().toUpperCase(), area, proyecto: String(b.proyecto || '').trim(),
+    if (!Number.isInteger(oficina_id) || !String(b.area || '').trim()) return 'Oficina y área son obligatorias';
+    // Área, proyecto y piso salen de sus catálogos (el piso, del edificio)
+    const c = { area: String(b.area || '').trim(), proyecto: String(b.proyecto || '').trim(), piso: String(b.piso || '').trim() };
+    await catalogos.validarCampos(pool, c, [['area', 'area'], ['proyecto', 'proyecto'], ['piso', 'piso', await edificioDeOficina(pool, oficina_id)]], old);
+    const { area, proyecto, piso } = c;
+    return { oficina_id, piso, area, proyecto,
              slack: String(b.slack || '').trim(), telegram: String(b.telegram || '').trim(), notas: String(b.notas || '').trim() };
   }, ['oficina_id', 'piso', 'area', 'proyecto', 'slack', 'telegram', 'notas']);
 
@@ -668,16 +1075,35 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
   // Los secretos se guardan cifrados y nunca se devuelven.
   function zohoPublica(c) {
     return {
-      id: c.id, nombre: c.nombre, dc: c.dc, zoid: c.zoid, client_id: c.client_id, notas: c.notas, ultimo_sync: c.ultimo_sync,
-      tiene_secret: !!c.client_secret_enc, conectada: zoho.configurada(c),
+      id: c.id, nombre: c.nombre, proveedor: c.proveedor, admin_email: c.admin_email,
+      tipo: c.tipo || '', proyecto: c.proyecto || '', dominio_id: c.dominio_id ?? null,
+      dc: c.dc, zoid: c.zoid, client_id: c.client_id, notas: c.notas, ultimo_sync: c.ultimo_sync,
+      tiene_secret: !!c.client_secret_enc, conectada: c.proveedor === 'Zoho' && zoho.configurada(c),
     };
   }
   async function guardarZoho(b, id) {
     const c = { nombre: String(b.nombre || '').trim(), dc: zoho.DCS[b.dc] ? b.dc : 'com', zoid: String(b.zoid || '').trim() || null,
-                client_id: String(b.client_id || '').trim() || null, notas: String(b.notas || '').trim() };
+                client_id: String(b.client_id || '').trim() || null, notas: String(b.notas || '').trim(),
+                proveedor: b.proveedor === 'Google Workspace' ? 'Google Workspace' : 'Zoho',
+                admin_email: String(b.admin_email || '').trim().toLowerCase(),
+                tipo: TIPOS_ADMIN.includes(b.tipo) ? b.tipo : '', proyecto: '', dominio_id: null };
     if (!c.nombre) throw Object.assign(new Error('nombre'), { status: 400, msg: 'El nombre es obligatorio' });
-    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5 WHERE id=$6', [c.nombre, c.dc, c.zoid, c.client_id, c.notas, id]);
-    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas) VALUES ($1,$2,$3,$4,$5) RETURNING id', [c.nombre, c.dc, c.zoid, c.client_id, c.notas])).rows[0].id;
+    // Una cuenta de proyecto dice de qué proyecto es; una legal, de qué dominio
+    if (c.tipo === 'proyecto') {
+      c.proyecto = String(b.proyecto || '').trim();
+      if (!c.proyecto) throw Object.assign(new Error('proyecto'), { status: 400, msg: 'Elige el proyecto de esta cuenta admin' });
+    }
+    if (c.tipo === 'legal') {
+      c.dominio_id = parseInt(b.dominio_id);
+      if (!Number.isInteger(c.dominio_id) || !(await pool.query('SELECT 1 FROM correo_servicios WHERE id = $1', [c.dominio_id])).rowCount) {
+        throw Object.assign(new Error('dominio'), { status: 400, msg: 'Elige el dominio legal de esta cuenta admin' });
+      }
+    }
+    if (c.admin_email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(c.admin_email)) throw Object.assign(new Error('email'), { status: 400, msg: 'El correo admin no es válido' });
+    if (id) await pool.query('UPDATE correo_zoho_cuentas SET nombre=$1, dc=$2, zoid=$3, client_id=$4, notas=$5, proveedor=$6, admin_email=$7, tipo=$8, proyecto=$9, dominio_id=$10 WHERE id=$11',
+      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email, c.tipo, c.proyecto, c.dominio_id, id]);
+    else id = (await pool.query('INSERT INTO correo_zoho_cuentas (nombre, dc, zoid, client_id, notas, proveedor, admin_email, tipo, proyecto, dominio_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
+      [c.nombre, c.dc, c.zoid, c.client_id, c.notas, c.proveedor, c.admin_email, c.tipo, c.proyecto, c.dominio_id])).rows[0].id;
     if (String(b.client_secret || '').trim()) await pool.query('UPDATE correo_zoho_cuentas SET client_secret_enc=$1 WHERE id=$2', [cifrar(String(b.client_secret).trim()), id]);
     zoho.olvidarToken(id);
     return id;
@@ -711,11 +1137,56 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       res.json({ ok: true });
     } catch (err) { errorZoho(res, err); }
   });
+  // Agrupar dominios bajo una cuenta admin. Solo mueve dominios del mismo
+  // proveedor; los que se quitan de la lista no se tocan (se quitan uno a uno).
+  r.put('/zoho/:id/dominios', async (req, res) => {
+    try {
+      const c = await zohoPorId(req.params.id);
+      if (!c) return res.status(404).json({ error: 'No encontrado' });
+      const agregar = (Array.isArray(req.body.agregar) ? req.body.agregar : []).map(Number).filter(Number.isInteger);
+      const quitar = (Array.isArray(req.body.quitar) ? req.body.quitar : []).map(Number).filter(Number.isInteger);
+      const { rows: movidos } = agregar.length ? await pool.query(
+        'UPDATE correo_servicios SET zoho_cuenta_id = $1 WHERE id = ANY($2) AND proveedor = $3 RETURNING dominio', [c.id, agregar, c.proveedor]) : { rows: [] };
+      const { rows: quitados } = quitar.length ? await pool.query(
+        'UPDATE correo_servicios SET zoho_cuenta_id = NULL WHERE id = ANY($1) AND zoho_cuenta_id = $2 RETURNING dominio', [quitar, c.id]) : { rows: [] };
+      if (movidos.length) await registrarZoho(req, c.nombre, 'Dominios agregados', movidos.map(x => x.dominio).join(', '));
+      if (quitados.length) await registrarZoho(req, c.nombre, 'Dominios quitados', quitados.map(x => x.dominio).join(', '));
+      res.json({ ok: true, agregados: movidos.length, quitados: quitados.length });
+    } catch (err) { errorZoho(res, err); }
+  });
+
+  // Crea (o reusa) una cuenta admin temporal y le asigna todos los dominios
+  // de ese proveedor que todavía no tienen cuenta admin. Las claves de la API
+  // se agregan después, desde la misma cuenta.
+  r.post('/zoho/agrupar-sueltos', async (req, res) => {
+    const proveedor = req.body.proveedor === 'Google Workspace' ? 'Google Workspace' : 'Zoho';
+    const nombre = proveedor === 'Zoho' ? 'Admin Zoho temporal' : 'Admin Google temporal';
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: sueltos } = await client.query(
+        'SELECT id, dominio FROM correo_servicios WHERE proveedor = $1 AND zoho_cuenta_id IS NULL ORDER BY dominio', [proveedor]);
+      if (!sueltos.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'No hay dominios sin cuenta admin para agrupar' }); }
+      let id = (await client.query('SELECT id FROM correo_zoho_cuentas WHERE nombre = $1', [nombre])).rows[0]?.id;
+      if (!id) id = (await client.query(
+        `INSERT INTO correo_zoho_cuentas (nombre, proveedor, notas) VALUES ($1, $2, 'Creada para agrupar los dominios existentes. Falta el correo admin y conectar la API.') RETURNING id`,
+        [nombre, proveedor])).rows[0].id;
+      await client.query('UPDATE correo_servicios SET zoho_cuenta_id = $1 WHERE id = ANY($2)', [id, sueltos.map(x => x.id)]);
+      await client.query('COMMIT');
+      await registrarZoho(req, nombre, 'Dominios agrupados', sueltos.map(x => x.dominio).join(', '));
+      res.json({ ok: true, id, nombre, dominios: sueltos.length });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      errorZoho(res, err);
+    } finally { client.release(); }
+  });
+
   // Canjea el código del Self Client por el refresh token (se guarda cifrado)
   r.post('/zoho/:id/conectar', async (req, res) => {
     try {
       const c = await zohoPorId(req.params.id);
       if (!c) return res.status(404).json({ error: 'No encontrado' });
+      if (c.proveedor !== 'Zoho') return res.status(400).json({ error: 'La conexión por API es solo para cuentas Zoho' });
       const rt = await zoho.canjearCodigo(c, String(req.body.codigo || '').trim());
       await pool.query('UPDATE correo_zoho_cuentas SET refresh_token_enc = $1 WHERE id = $2', [cifrar(rt), c.id]);
       await registrarZoho(req, c.nombre, 'Conectada a Zoho');
@@ -726,6 +1197,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     try {
       const c = await zohoPorId(req.params.id);
       if (!c) return res.status(404).json({ error: 'No encontrado' });
+      if (c.proveedor !== 'Zoho') return res.status(400).json({ error: 'La conexión por API es solo para cuentas Zoho' });
       const org = await zoho.organizacion(c);
       if (!c.zoid && org?.zoid) await pool.query('UPDATE correo_zoho_cuentas SET zoid = $1 WHERE id = $2', [String(org.zoid), c.id]);
       res.json({ ok: true, org: { zoid: org?.zoid, nombre: org?.orgName, usuarios: org?.usersCount } });
@@ -740,6 +1212,7 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
     try {
       let c = await zohoPorId(req.params.id);
       if (!c) return res.status(404).json({ error: 'No encontrado' });
+      if (c.proveedor !== 'Zoho') return res.status(400).json({ error: 'La conexión por API es solo para cuentas Zoho' });
       if (!c.zoid) {
         const org = await zoho.organizacion(c);
         if (!org?.zoid) return res.status(400).json({ error: 'No se pudo obtener la organización (ZOID). Cárgala a mano.' });
@@ -835,6 +1308,11 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const params = [];
       let q = 'SELECT * FROM correo_historial';
       if (req.query.persona_id) { params.push(req.query.persona_id); q += ` WHERE persona_id = $1`; }
+      // IT de un edificio: solo el historial de su gente
+      if (req.alcance) {
+        params.push(req.alcance.oficinaIds);
+        q += `${params.length > 1 ? ' AND' : ' WHERE'} persona_id IN (SELECT id FROM correo_personas WHERE oficina_id = ANY($${params.length}::int[]))`;
+      }
       params.push(limit);
       q += ` ORDER BY created_at DESC, id DESC LIMIT $${params.length}`;
       res.json((await pool.query(q, params)).rows);
@@ -907,8 +1385,15 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
       const oficinaPorNombre = new Map(oficinas.map(o => [normNombre(o.nombre), o]));
       let orden = Math.max(0, ...personas.map(p => p.orden));
 
-      const resumen = { formato, filas: registros.length, personasNuevas: [], correosNuevos: [], actualizados: [], sinCambios: 0, errores: [], serviciosNuevos: [], oficinasNuevas: [] };
+      const resumen = { formato, filas: registros.length, personasNuevas: [], correosNuevos: [], actualizados: [], sinCambios: 0, errores: [], serviciosNuevos: [], oficinasNuevas: [], fueraDeCatalogo: [],
+        // Correos a los que se les guardará contraseña (nunca el texto de la clave)
+        clavesNuevas: [] };
       const vistos = new Set();
+      // Valores de área, mesa y piso que no están en los catálogos: no frenan
+      // la importación, se informan en la vista previa para que el admin los
+      // agregue a la lista (o corrija el archivo).
+      const aRevisar = [];
+      const edificioOficina = new Map(oficinas.map(o => [o.id, o.edificio_id != null ? String(o.edificio_id) : '']));
 
       async function servicioPara(dominio, reg) {
         if (!dominio) return null;
@@ -938,6 +1423,8 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
         const fila = i + 2;
         if (reg.direccion && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.direccion)) { resumen.errores.push(`Fila ${fila}: el correo "${reg.direccion}" no es válido`); continue; }
         if (reg.direccion && vistos.has(reg.direccion)) { resumen.errores.push(`Fila ${fila}: el correo ${reg.direccion} está repetido en el archivo`); continue; }
+        if (reg.clave && !reg.direccion) { resumen.errores.push(`Fila ${fila}: la contraseña necesita un correo`); continue; }
+        if (reg.clave && reg.clave.length > 200) { resumen.errores.push(`Fila ${fila}: la contraseña es demasiado larga`); continue; }
         if (reg.direccion) vistos.add(reg.direccion);
 
         const servicio = await servicioPara(reg.dominio || dominioDe(reg.direccion), reg);
@@ -1009,10 +1496,24 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
             }
           }
         }
+        // Contraseña: se guarda cifrada igual que en PUT /cuentas/:id/clave.
+        // Vacía = no se toca la actual. El historial nunca guarda la clave.
+        if (reg.clave && reg.direccion) {
+          if (aplicar && cuenta?.id) {
+            await client.query('UPDATE correo_cuentas SET clave_cifrada = $1, clave_actualizada = NOW() WHERE id = $2', [cifrar(reg.clave), cuenta.id]);
+            await registrar(client, req, { persona_id: cuenta.persona_id, cuenta_id: cuenta.id, persona_nombre: persona.nombre, campo: 'clave', nuevo: 'Contraseña cargada desde Excel' });
+          }
+          resumen.clavesNuevas.push(reg.direccion);
+        }
+        const padrePiso = edificioOficina.get(oficina?.id ?? persona.oficina_id) ?? '';
+        aRevisar.push({ campo: 'area', tipo: 'area', valor: reg.area, fila },
+                      { campo: 'equipo', tipo: 'mesa', valor: reg.equipo, fila },
+                      { campo: 'piso', tipo: 'piso', valor: reg.piso, padre: padrePiso, fila });
         if (cambios.length) resumen.actualizados.push({ nombre: persona.nombre, correo: reg.direccion, cambios });
-        else if (persona.id && cuenta?.id) resumen.sinCambios++;
+        else if (persona.id && cuenta?.id && !reg.clave) resumen.sinCambios++;
       }
 
+      resumen.fueraDeCatalogo = await catalogos.desconocidos(client, aRevisar);
       if (aplicar) await client.query('COMMIT'); else await client.query('ROLLBACK');
       res.json({ ...resumen, aplicado: !!aplicar });
     } catch (err) {
@@ -1025,3 +1526,8 @@ module.exports = function correosRouter({ pool, error500, esSuperAdmin }) {
 
   return r;
 };
+// Para la carga de agentes desde Excel (importarAgentes.js): mismo cifrado
+// de claves de correo y mismo lector de CSV.
+module.exports.cifrar = cifrar;
+module.exports.descifrar = descifrar;
+module.exports.parseCsv = parseCsv;

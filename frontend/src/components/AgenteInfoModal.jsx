@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { X, Laptop, Eye, Pencil } from 'lucide-react';
 import { EstadoBadge } from './Etiquetas';
-import { getEquipos } from '../api';
+import { getEquipos, resolverAgente } from '../api';
+import EnlaceFicha from './EnlaceFicha';
+import { codigoAgente } from '../agente';
 import { colorAgente } from '../agenteColor';
 import './AgenteInfoModal.css';
 
@@ -13,9 +15,12 @@ function iniciales(nombre) {
 export default function AgenteInfoModal({ nombre, piso, mesa, onClose, onOpenEquipo, onEditEquipo }) {
   const [equipos, setEquipos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [personaId, setPersonaId] = useState(null);
 
   useEffect(() => {
     getEquipos({ responsable: nombre }).then(d => { setEquipos(d); setLoading(false); });
+    // La persona del registro: lleva a su ficha única (datos, ciclo, RRHH...)
+    resolverAgente(nombre).then(r => setPersonaId(r.id)).catch(() => {});
   }, [nombre]);
 
   const color = colorAgente();
@@ -30,13 +35,20 @@ export default function AgenteInfoModal({ nombre, piso, mesa, onClose, onOpenEqu
             </span>
             <div>
               <h2>{nombre}</h2>
-              <p className="agente-info-sub">{piso} · Mesa {mesa}</p>
+              <p className="agente-info-sub">{personaId && <span className="sa-codigo">{codigoAgente(personaId)}</span>} {piso} · Mesa {mesa}</p>
             </div>
           </div>
           <button className="modal-close" onClick={onClose} aria-label="Cerrar"><X size={18} /></button>
         </div>
 
         <div className="modal-body">
+          {personaId ? (
+            <p style={{ margin: '0 0 12px' }}>
+              <EnlaceFicha id={personaId} boton antes={onClose}>Abrir ficha completa (identidad, ingreso, RRHH, sistemas)</EnlaceFicha>
+            </p>
+          ) : (
+            <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '0 0 12px' }}>Este nombre del inventario todavía no está enlazado a una persona del registro.</p>
+          )}
           <h3 className="section-title">Equipos asignados</h3>
           {loading ? (
             <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Cargando...</p>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Pencil, Trash2, X, Check, Bluetooth, Usb } from 'lucide-react';
 import { IconoEdificio } from '../semantica';
 import { getAccesorios, crearAccesorio, actualizarAccesorio, eliminarAccesorio } from '../api';
+import CampoCatalogo from './CampoCatalogo';
 import './AccesorioCard.css';
 
 // Se usa tanto en el Dashboard como en la pestaña de Inventario, una
@@ -35,8 +36,9 @@ function Cantidad({ n }) {
     : <strong className="accesorio-cantidad accesorio-cantidad-cero" title="Sin stock">0</strong>;
 }
 
-export default function AccesorioCard({ categoria, titulo, Icono, atributoOptions, rol, esGlobal, edificioSel, refresh }) {
-  const puedeEditar = rol === 'admin' || rol === 'it';
+// `soloLectura`: nunca muestra edición (Reportes: el stock se ve, no se toca)
+export default function AccesorioCard({ categoria, titulo, Icono, atributoOptions, rol, esGlobal, edificioSel, refresh, soloLectura }) {
+  const puedeEditar = !soloLectura && (rol === 'admin' || rol === 'it');
   const mostrarTodos = esGlobal && edificioSel == null;
   const tieneAtributo = !!atributoOptions;
   const atributoLabelDe = (valor) => atributoOptions?.find(o => o.value === valor)?.label || valor;
@@ -61,7 +63,19 @@ export default function AccesorioCard({ categoria, titulo, Icono, atributoOption
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { cargar(); setAgregando(false); setEditandoId(null); }, [refresh, mostrarTodos, edificioSel, categoria]);
+  // Al cambiar lo que se mira (edificio, categoría, recarga) se cierra la
+  // edición y se vuelve a cargar. El reinicio va en el render, no en el efecto.
+  const clave = [refresh, mostrarTodos, edificioSel, categoria].join('|');
+  const [claveVista, setClaveVista] = useState(clave);
+  if (clave !== claveVista) { setClaveVista(clave); setAgregando(false); setEditandoId(null); setLoading(true); }
+  useEffect(() => {
+    let vivo = true;
+    getAccesorios(categoria)
+      .then(rows => vivo && setItems(rows))
+      .catch(() => vivo && setItems([]))
+      .finally(() => vivo && setLoading(false));
+    return () => { vivo = false; };
+  }, [clave, categoria]);
 
   const empezarEditar = (item) => {
     setEditandoId(item.id);
@@ -113,13 +127,10 @@ export default function AccesorioCard({ categoria, titulo, Icono, atributoOption
 
   const renderFormulario = (form, setForm, onGuardar, onCancelar, esNuevo) => (
     <div className={`accesorio-fila accesorio-fila-edit ${esNuevo ? 'accesorio-fila-nueva' : ''}`}>
-      <input
-        className="form-input"
-        value={form.modelo}
-        onChange={e => setForm(f => ({ ...f, modelo: e.target.value }))}
-        placeholder={esNuevo ? 'Modelo (ej. Logitech H390)' : 'Modelo'}
-        autoFocus={esNuevo}
-      />
+      {/* El modelo sale del catálogo de modelos de esta categoría */}
+      <CampoCatalogo tipo="accesorio_modelo" padre={categoria} value={form.modelo}
+        placeholder="Modelo" ariaLabel="Modelo" contexto={`Stock de ${titulo.toLowerCase()}`}
+        onChange={v => setForm(f => ({ ...f, modelo: v }))} />
       {tieneAtributo && (
         <select
           className="form-input"

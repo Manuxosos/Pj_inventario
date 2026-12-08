@@ -76,6 +76,7 @@
   flex-wrap: wrap;
 }
 .accesorio-fila-edit .form-input { flex: 1; min-width: 100px; }
+.accesorio-fila-edit .campo-catalogo { flex: 1 1 160px; }
 .accesorio-cantidad-input { max-width: 80px; flex: none !important; }
 
 .accesorio-fila-nueva { margin-top: 4px; }

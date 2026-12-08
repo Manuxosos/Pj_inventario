@@ -1,0 +1,19 @@
+.ei-body { gap: 18px; }
+.ei-body h3 { font-size: 13px; margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ei-body h3 small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+.modal-header h2 { display: flex; align-items: center; gap: 8px; }
+.ei-formato { display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0,245,255,.3); background: rgba(0,245,255,.05); font-size: 13px; color: var(--text-muted); }
+.ei-formato b { color: var(--text); font-weight: 600; }
+.ei-id { font-family: var(--font-mono, ui-monospace, monospace); font-size: 18px; color: var(--neon-cyan); white-space: nowrap; text-shadow: 0 0 10px rgba(0,245,255,.35); }
+.ei-siglas { display: flex; flex-wrap: wrap; gap: 8px; }
+.ei-sigla { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--glass-border); font-size: 13px; }
+.ei-sigla b { font-family: var(--font-mono, ui-monospace, monospace); color: var(--neon-cyan); }
+.ei-modelos { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; padding-right: 4px; }
+.ei-modelo { display: grid; grid-template-columns: 1fr 200px; gap: 10px; align-items: center; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--glass-border); }
+.ei-modelo span { display: flex; flex-direction: column; min-width: 0; }
+.ei-modelo b { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ei-modelo small { font-size: 11.5px; color: var(--text-muted); }
+.ei-aviso { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--neon-amber); margin: 0; }
+.ei-ok { display: flex; gap: 8px; align-items: center; color: var(--neon-green); margin: 0; }
+.ei-pie { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border); }
+@media (max-width: 640px) { .ei-modelo { grid-template-columns: 1fr; } .ei-formato { flex-direction: column; align-items: flex-start; } }

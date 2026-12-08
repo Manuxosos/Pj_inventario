@@ -1,0 +1,29 @@
+/* Alta de agente (flujo "Nuevo agente" del recorrido) */
+.aa-modos { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 8px 0; }
+.aa-modo { align-items: center; text-align: center; padding: 16px 12px; gap: 6px; }
+.aa-modo > svg { color: var(--neon-cyan); }
+.aa-sin { margin-bottom: 12px; }
+.aa-sin.activa { color: var(--neon-amber); border-color: color-mix(in srgb, var(--neon-amber) 45%, transparent); }
+.aa-aviso { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin: 8px 0; border: 1px solid; }
+.aa-aviso > svg { flex-shrink: 0; margin-top: 1px; }
+.aa-aviso-ambar { color: var(--neon-amber); border-color: color-mix(in srgb, var(--neon-amber) 40%, transparent); background: color-mix(in srgb, var(--neon-amber) 7%, transparent); }
+.aa-aviso-rojo { color: var(--neon-pink); border-color: color-mix(in srgb, var(--neon-pink) 40%, transparent); background: color-mix(in srgb, var(--neon-pink) 7%, transparent); }
+.aa-aviso b { color: inherit; }
+.aa-enlace { display: inline-flex; align-items: center; gap: 4px; color: var(--neon-cyan); font-weight: 600; }
+.aa-accesorios { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 14px 0 0; }
+.aa-accesorios > legend { width: 100%; margin-bottom: 6px; padding: 0; }
+.aa-check { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 13.5px;
+  border: 1px solid var(--border); }
+.aa-check.activa { border-color: var(--neon-green); color: var(--neon-green); }
+.aa-nota { margin-top: 14px; }
+.aa-pie { margin-top: 12px; }
+.aa-correo { border: 0; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.aa-correo > legend { padding: 0; margin-bottom: 4px; }
+
+/* Sistemas que va a usar */
+.aa-sistemas { border: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.aa-sistemas-lista { display: flex; gap: 8px; flex-wrap: wrap; }
+.aa-sistema { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: var(--r-pill); border: 1px solid var(--border);
+  cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.aa-sistema.activo { color: var(--neon-cyan); border-color: var(--neon-cyan); background: rgba(0,245,255,.08); }
+.aa-sistema input { accent-color: var(--neon-cyan); }

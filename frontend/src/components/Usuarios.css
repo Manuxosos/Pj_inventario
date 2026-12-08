@@ -1,79 +1,50 @@
-.usuarios-page { padding: 0; }
+/* Usuarios: la página se arma con el kit común (ui/). Aquí solo queda lo
+   propio de la pantalla: insignias de rol, permisos de área y edificios. */
 
-.usuarios-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
-}
+.usr-nombre { font-weight: 500; }
+.usr-hint { font-size: var(--fs-xs); color: var(--text-muted); }
 
-.usuarios-title {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--neon-cyan);
-  margin: 0 0 4px;
-  text-shadow: 0 0 12px rgba(0,245,255,0.35);
-}
-
-.usuarios-sub { font-size: 14px; color: var(--text-muted); }
-
-/* ── Rol badges ── */
+/* ── Insignias de rol ── */
 .rol-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 10px;
-  border-radius: 20px;
-  font-size: 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
 }
+.rol-admin { background: rgba(191,95,255,0.15); color: var(--neon-purple); border: 1px solid rgba(191,95,255,0.3); }
+.rol-it    { background: rgba(0,245,255,0.12);  color: var(--neon-cyan);   border: 1px solid rgba(0,245,255,0.25); }
+.rol-obs   { background: rgba(90,143,179,0.12); color: var(--text-muted);  border: 1px solid rgba(90,143,179,0.3); }
+.rol-cred  { background: rgba(251,191,36,0.12); color: #fbbf24;            border: 1px solid rgba(251,191,36,0.3); }
 
-.rol-admin {
-  background: rgba(191,95,255,0.15);
-  color: var(--neon-purple);
-  border: 1px solid rgba(191,95,255,0.3);
-}
+/* ── Edificios ── */
+.usr-edificios { display: flex; flex-wrap: wrap; gap: 8px; }
+.usr-edificio-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.usr-edificio-form .form-input { max-width: 220px; }
+.usr-edificio-error { margin: 0; }
 
-.rol-it {
-  background: rgba(0,245,255,0.12);
-  color: var(--neon-cyan);
-  border: 1px solid rgba(0,245,255,0.25);
-}
+/* ── Permisos de área (Gerente / Gestor de correos…) ── */
+.permisos-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.permiso-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--fs-xs); white-space: nowrap;
+  color: var(--neon-cyan); border: 1px solid color-mix(in srgb, var(--neon-cyan) 35%, transparent); background: color-mix(in srgb, var(--neon-cyan) 6%, transparent); }
+.permisos-form { display: grid; gap: 8px; }
+.permisos-form .form-label { display: inline-flex; align-items: center; gap: 6px; }
+.permisos-form fieldset { border: 1px solid var(--glass-border); border-radius: var(--r-md); padding: 8px 10px; display: grid; gap: 8px; margin: 0; }
+.permisos-form legend { font-size: var(--fs-xs); color: var(--text-muted); padding: 0 4px; }
+.permiso-op { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; cursor: pointer; }
+.permiso-op span { display: grid; gap: 2px; }
+.permiso-op small { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.35; }
+.permiso-op .permiso-aviso { color: var(--neon-amber); }
+.permiso-op.deshabilitado { cursor: default; opacity: .7; }
 
-.rol-obs {
-  background: rgba(90,143,179,0.12);
-  color: var(--text-muted);
-  border: 1px solid rgba(90,143,179,0.3);
-}
+/* ── Historial de cambios de permisos ── */
+.permisos-historial { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-sm); }
+.permisos-historial li { display: flex; gap: 10px; flex-wrap: wrap; }
 
-/* ── Active/Inactive badges ── */
-.badge-green {
-  background: rgba(0,255,157,0.12);
-  color: var(--neon-green);
-  border: 1px solid rgba(0,255,157,0.25);
-  padding: 2px 10px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.badge-red {
-  background: rgba(255,61,127,0.12);
-  color: var(--neon-pink);
-  border: 1px solid rgba(255,61,127,0.25);
-  padding: 2px 10px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-/* ── Loading ── */
-.table-loading {
-  text-align: center;
-  padding: 48px;
-  color: var(--text-muted);
-  font-size: 16px;
-}
-
+/* Edificios con su marca del proyecto */
+.usr-edificios-marca { display: flex; flex-direction: column; gap: 6px; }
+.usr-marca { display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.usr-marca-estado { font-size: var(--fs-xs); color: var(--text-muted); }

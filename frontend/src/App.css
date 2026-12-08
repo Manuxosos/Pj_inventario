@@ -35,26 +35,10 @@
   font-weight: 700;
   color: var(--neon-cyan);
   margin: 0;
-  text-shadow: 0 0 12px rgba(0,245,255,0.5);
   letter-spacing: 0.02em;
 }
 
 .sidebar-nav { display: flex; flex-direction: column; gap: 3px; }
-
-.sidebar-grupo { display: flex; flex-direction: column; gap: 3px; margin-top: 14px; }
-
-.sidebar-grupo-label {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-muted);
-  opacity: 0.65;
-  padding: 0 10px;
-  margin-bottom: 4px;
-}
-
-.edificio-selector { display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
 
 /* ── Links de navegación (sidebar) ── */
 .nav-tab {
@@ -68,8 +52,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  transition: all 0.2s;
   width: 100%;
+  position: relative;
+  transition: color var(--dur-rapida), background var(--dur-rapida), border-color var(--dur-rapida);
 }
 .nav-tab:hover {
   color: var(--neon-cyan);
@@ -81,8 +66,10 @@
   border-color: rgba(0,245,255,0.35);
   background: rgba(0,245,255,0.08);
   font-weight: 600;
-  box-shadow: 0 0 12px rgba(0,245,255,0.15), inset 0 0 12px rgba(0,245,255,0.05);
 }
+
+/* ── Menú: contador junto a un módulo ── */
+.nav-badge { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--neon-amber); background: color-mix(in srgb, var(--neon-amber) 14%, transparent); border: 1px solid color-mix(in srgb, var(--neon-amber) 40%, transparent); }
 
 /* ── Contenido + barra superior angosta ── */
 .app-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -96,56 +83,85 @@
   position: sticky;
   top: 0;
   z-index: 90;
-  box-shadow: 0 0 30px rgba(0,245,255,0.06);
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(240px, 460px) 1fr;
   align-items: center;
-  justify-content: flex-end;
   gap: 16px;
   min-height: 56px;
 }
 
 .app-topbar-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 
-/* ── Menu hamburguesa (solo mobile, abre la sidebar) ── */
-.header-menu-toggle {
-  display: none;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 6px;
-  border-radius: var(--radius);
-  align-items: center;
-  justify-content: center;
-}
+/* ── Menú lateral: ancho o solo íconos ── */
+.app-sidebar { transition: width .28s cubic-bezier(.4,0,.2,1), padding .28s, box-shadow .28s; overflow-x: hidden; }
+.sidebar-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; }
+.sidebar-brand h1, .nav-txt { white-space: nowrap; transition: opacity .2s, transform .25s; }
+.sidebar-toggle { flex-shrink: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; cursor: pointer;
+  color: var(--text-muted); background: transparent; border: 1px solid transparent; transition: color .2s, border-color .2s, background .2s, transform .2s; }
+.sidebar-toggle:hover { color: var(--neon-cyan); border-color: rgba(0,245,255,.3); background: rgba(0,245,255,.06); }
+.sidebar-toggle:active { transform: scale(.9); }
+.sidebar-toggle .ico-abrir { display: none; }
 
-.sidebar-overlay {
-  display: none;
-}
+/* Modo íconos */
+.app-sidebar.colapsada:not(.app-sidebar-abierta) { width: 68px; padding: 20px 10px; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-cabeza { flex-direction: column; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-brand { padding: 0; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-brand h1,
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-txt { opacity: 0; width: 0; overflow: hidden; transform: translateX(-8px); }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-tab { justify-content: center; padding: 10px 0; gap: 0; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .nav-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 15px; padding: 0 4px; font-size: 9.5px; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .ico-abrir { display: block; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .ico-cerrar { display: none; }
 
+.sidebar-overlay { display: none; }
+
+/* Pantallas angostas: siempre íconos; el botón lo despliega encima */
 @media (max-width: 880px) {
-  .header-menu-toggle { display: inline-flex; }
-
-  .app-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    transform: translateX(-100%);
-    transition: transform 0.2s ease-out;
-    width: 240px;
-    box-shadow: 16px 0 30px rgba(0,0,0,0.45);
-  }
-  .app-sidebar.app-sidebar-abierta { transform: translateX(0); }
-
-  .sidebar-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(2,6,14,0.55);
-    z-index: 99;
-  }
-
-  .app-topbar-right { flex-wrap: wrap; justify-content: flex-start; }
-  .edificio-selector select { width: 100% !important; }
+  .app-sidebar:not(.app-sidebar-abierta) { width: 68px; padding: 20px 10px; }
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-cabeza { flex-direction: column; }
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-brand { padding: 0; }
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-brand h1,
+  .app-sidebar:not(.app-sidebar-abierta) .nav-txt { opacity: 0; width: 0; overflow: hidden; }
+  .app-sidebar:not(.app-sidebar-abierta) .nav-tab { justify-content: center; padding: 10px 0; gap: 0; }
+  .app-sidebar:not(.app-sidebar-abierta) .nav-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 15px; padding: 0 4px; font-size: 9.5px; }
+  .app-sidebar:not(.app-sidebar-abierta) .ico-abrir { display: block; }
+  .app-sidebar:not(.app-sidebar-abierta) .ico-cerrar { display: none; }
+  .app-sidebar.app-sidebar-abierta { position: fixed; inset: 0 auto 0 0; width: 240px; box-shadow: 16px 0 40px rgba(0,0,0,.5); }
+  .app-shell:has(.app-sidebar-abierta) .app-content { margin-left: 68px; }
+  .sidebar-overlay { display: block; position: fixed; inset: 0; background: rgba(2,6,14,0.55); z-index: 99; }
 }
+
+/* ── Barra superior: sección | buscador | edificio y usuario ── */
+.topbar-izq { min-width: 0; display: flex; align-items: center; gap: 12px; }
+.topbar-seccion { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-seccion svg { color: var(--neon-cyan); }
+/* Si la pantalla ya tiene migas, el título de la barra sobra */
+.app-content:has(.ui-migas) .topbar-seccion { display: none; }
+.topbar-buscar { display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 8px 0 14px; border-radius: 12px; cursor: text; font: inherit;
+  color: var(--text-muted); background: rgba(0,245,255,.04); border: 1px solid var(--glass-border); transition: border-color .2s, box-shadow .25s, background .2s; }
+.topbar-buscar span { flex: 1; text-align: left; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-buscar kbd { font-family: var(--font-mono); font-size: 10.5px; padding: 3px 7px; border-radius: 6px; color: var(--text-muted); background: rgba(255,255,255,.05); border: 1px solid var(--glass-border); }
+.topbar-buscar:hover, .topbar-buscar:focus-visible { border-color: rgba(0,245,255,.5); background: rgba(0,245,255,.07); box-shadow: 0 0 18px rgba(0,245,255,.15); outline: none; }
+.topbar-buscar:hover svg { color: var(--neon-cyan); }
+.app-topbar-right { flex-wrap: nowrap; }
+.topbar-edificio { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 12px; border-radius: var(--r-pill);
+  color: var(--neon-cyan); background: rgba(0,245,255,.06); border: 1px solid rgba(0,245,255,.3); }
+.topbar-edificio:focus-within { border-color: var(--neon-cyan); }
+.topbar-edificio select { appearance: none; -webkit-appearance: none; border: none; background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 600;
+  padding: 0 22px 0 0; height: 100%; cursor: pointer; max-width: 190px; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 11px) 50%, calc(100% - 6px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.topbar-edificio select:focus-visible { outline: none; }
+.topbar-edificio option { background: var(--surface2); color: var(--text); }
+@media (max-width: 1100px) {
+  .app-topbar { grid-template-columns: auto minmax(160px, 1fr) auto; gap: 12px; padding: 0 14px; }
+  .topbar-buscar span, .topbar-buscar kbd { display: none; }
+  .topbar-buscar { width: 38px; padding: 0; justify-content: center; justify-self: center; }
+  .user-badge > div:last-child { display: none; }
+  .user-badge { padding: 5px; }
+}
+@media (max-width: 600px) { .topbar-seccion { font-size: 0; } .topbar-edificio select { max-width: 110px; } }
 
 /* ── Base compartida de los modales (overlay flotante centrado) ──
    Vive acá, en el CSS que carga siempre desde el arranque, y no en el
@@ -165,7 +181,6 @@
   justify-content: center;
   z-index: 1000;
   padding: 24px;
-  backdrop-filter: blur(4px);
   animation: modal-overlay-in 0.15s ease-out;
 }
 
@@ -265,8 +280,8 @@
   box-shadow: 0 0 16px color-mix(in srgb, var(--c) 18%, transparent), inset 0 0 16px color-mix(in srgb, var(--c) 6%, transparent);
 }
 
-.stat-icon { color: var(--c); filter: drop-shadow(0 0 4px var(--c)); line-height: 0; }
-.stat-num { font-family: var(--font-display); letter-spacing: -0.02em; font-size: 35px; font-weight: 800; color: var(--c); line-height: 1; text-shadow: 0 0 14px color-mix(in srgb, var(--c) 50%, transparent); }
+.stat-icon { color: var(--c); line-height: 0; }
+.stat-num { font-family: var(--font-display); letter-spacing: -0.02em; font-size: 35px; font-weight: 800; color: var(--c); line-height: 1; }
 .stat-label { font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
 
 /* ── Tabla genérica y utilitarios de texto (.equip-table, .text-muted, etc.) ──
@@ -341,7 +356,6 @@
 .model-cell { font-weight: 500; }
 .text-muted { color: var(--text-muted); }
 .small { font-size: 13px; }
-.mono { font-family: 'Consolas', 'Courier New', monospace; }
 
 .actions-cell {
   display: flex;
@@ -386,10 +400,7 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
-.legend-text {
-  font-size: 12px;
-  color: #94a3b8;
-}
+.legend-text { font-size: var(--fs-xs); color: var(--text-muted); }
 
 /* ── Logout icon ── */
 .btn-icon-neon {
@@ -573,11 +584,12 @@
 .full-width { grid-column: 1 / -1; }
 
 .form-error {
-  background: #fee2e2;
-  color: #991b1b;
+  background: color-mix(in srgb, var(--neon-pink) 12%, transparent);
+  color: var(--neon-pink);
+  border: 1px solid color-mix(in srgb, var(--neon-pink) 40%, transparent);
   padding: 10px 14px;
-  border-radius: var(--radius);
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
 }
 
 .form-hint {
@@ -598,12 +610,12 @@
   letter-spacing: 0.04em;
 }
 
-.badge-green  { background: rgba(0,255,157,0.1);  color: var(--neon-green);  border: 1px solid rgba(0,255,157,0.25);  text-shadow: 0 0 8px rgba(0,255,157,0.5); }
-.badge-blue   { background: rgba(0,245,255,0.1);  color: var(--neon-cyan);   border: 1px solid rgba(0,245,255,0.25);  text-shadow: 0 0 8px rgba(0,245,255,0.5); }
-.badge-yellow { background: rgba(255,184,0,0.1);  color: var(--neon-amber);  border: 1px solid rgba(255,184,0,0.25);  text-shadow: 0 0 8px rgba(255,184,0,0.5); }
-.badge-red    { background: rgba(255,61,127,0.1); color: var(--neon-pink);   border: 1px solid rgba(255,61,127,0.25); text-shadow: 0 0 8px rgba(255,61,127,0.5); }
+.badge-green  { background: rgba(0,255,157,0.1);  color: var(--neon-green);  border: 1px solid rgba(0,255,157,0.25); }
+.badge-blue   { background: rgba(0,245,255,0.1);  color: var(--neon-cyan);   border: 1px solid rgba(0,245,255,0.25); }
+.badge-yellow { background: rgba(255,184,0,0.1);  color: var(--neon-amber);  border: 1px solid rgba(255,184,0,0.25); }
+.badge-red    { background: rgba(255,61,127,0.1); color: var(--neon-pink);   border: 1px solid rgba(255,61,127,0.25); }
 .badge-gray   { background: rgba(58,106,136,0.1); color: var(--text-muted);  border: 1px solid rgba(58,106,136,0.25); }
-.badge-purple { background: rgba(191,95,255,0.1); color: var(--neon-purple); border: 1px solid rgba(191,95,255,0.25); text-shadow: 0 0 8px rgba(191,95,255,0.5); }
+.badge-purple { background: rgba(191,95,255,0.1); color: var(--neon-purple); border: 1px solid rgba(191,95,255,0.25); }
 
 /* Estado de equipo: color reservado + icono + texto */
 .badge-estado {
@@ -612,10 +624,9 @@
   background: color-mix(in srgb, var(--c) 12%, transparent);
   color: var(--c);
   border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
-  text-shadow: 0 0 8px color-mix(in srgb, var(--c) 50%, transparent);
   white-space: nowrap;
 }
-.badge-estado svg { flex-shrink: 0; filter: drop-shadow(0 0 3px var(--c)); }
+.badge-estado svg { flex-shrink: 0; }
 .badge-estado-uso        { --c: var(--estado-uso); }
 .badge-estado-disponible { --c: var(--estado-disponible); }
 .badge-estado-revision   { --c: var(--estado-revision); }
@@ -669,3 +680,43 @@
 }
 .leyenda-estados li { display: inline-flex; align-items: center; gap: 5px; }
 .leyenda-estados li svg { color: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
+
+/* ══ Menú: sobrio. Cambia el color y el activo lleva su barra a la izquierda ══ */
+.nav-tab svg { flex-shrink: 0; }
+.nav-tab::before { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--neon-cyan); opacity: 0; transition: opacity var(--dur-rapida); }
+.nav-tab.active::before { opacity: 1; }
+
+/* ══ Menú en tres bloques ══ */
+.sidebar-nav { gap: 14px; }
+.sidebar-grupo { display: flex; flex-direction: column; gap: 3px; }
+.sidebar-grupo-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--text-muted);
+  opacity: .75; padding: 0 12px; margin-bottom: 2px; white-space: nowrap; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 4px; background: var(--glass-border); opacity: 1; }
+@media (max-width: 880px) {
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 4px; background: var(--glass-border); opacity: 1; }
+}
+
+/* ¿Qué haces aquí? (una línea junto al título de la barra) */
+.topbar-guia { font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@media (max-width: 1100px) { .topbar-guia { display: none; } }
+
+/* Solo lectura (observador): pastilla fija y sin botones de crear/editar/borrar */
+.topbar-lectura { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 700;
+  color: var(--neon-amber); background: color-mix(in srgb, var(--neon-amber) 12%, transparent); border: 1px solid color-mix(in srgb, var(--neon-amber) 40%, transparent); white-space: nowrap; }
+.solo-lectura .app-main .btn-primary:not(.lectura-ok),
+.solo-lectura .app-main .btn-danger,
+.solo-lectura .app-main [data-escritura] { display: none !important; }
+.topbar-seccion { flex-shrink: 0; }
+
+/* Confirmación al hacer clic fuera de una ventana emergente (encima de todo) */
+.salir-overlay { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; background: rgba(2, 6, 14, .55); }
+.salir-caja { display: flex; flex-direction: column; gap: 8px; max-width: 360px; padding: 18px 20px; border-radius: var(--r-lg);
+  background: var(--surface2); border: 1px solid color-mix(in srgb, var(--neon-amber) 45%, transparent); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.salir-caja b { font-size: var(--fs-lg); }
+.salir-caja p { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.salir-acciones { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+
+/* Aviso de versión nueva (arriba, al centro) */
+.aviso-version { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 1050; display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px; border-radius: var(--r-lg); background: var(--surface2); border: 1px solid var(--neon-cyan); box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: var(--fs-sm); }
