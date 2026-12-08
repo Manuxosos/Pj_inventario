@@ -1229,11 +1229,9 @@ app.get('/api/boton-magico/estado', requirePuedeWipe, async (req, res) => {
       if (key) porSerie.set(key, ep);
     }
 
-    const serialesCoincididos = new Set();
     const resultado = equipos.map(eq => {
       const key = normalizarSerie(eq.numero_serie);
       const ep = key ? porSerie.get(key) : null;
-      if (ep) serialesCoincididos.add(key);
       return {
         equipo_id: eq.id, id_activo: eq.id_activo, marca_modelo: eq.marca_modelo,
         numero_serie: eq.numero_serie, responsable: eq.responsable,
@@ -1246,18 +1244,7 @@ app.get('/api/boton-magico/estado', requirePuedeWipe, async (req, res) => {
       };
     });
 
-    // Endpoints que el servicio reporta pero no calzaron con ningún número de
-    // serie de nuestro inventario — sirve para detectar a mano diferencias de
-    // formato (mayúsculas ya se normalizan, pero no guiones, espacios de más,
-    // o que el inventario tenga cargado un dato distinto al de la BIOS real).
-    const sinCoincidencia = endpoints
-      .filter(ep => {
-        const key = normalizarSerie(ep.serial);
-        return key && !serialesCoincididos.has(key);
-      })
-      .map(ep => ({ nombre: ep.name || ep.device_name, serial: ep.serial, status: ep.status }));
-
-    res.json({ equipos: resultado, sin_coincidencia: sinCoincidencia });
+    res.json(resultado);
   } catch (err) {
     error500(res, err);
   }
