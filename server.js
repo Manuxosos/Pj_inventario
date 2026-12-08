@@ -1235,11 +1235,11 @@ app.get('/api/boton-magico/estado', requirePuedeWipe, async (req, res) => {
         equipo_id: eq.id, id_activo: eq.id_activo, marca_modelo: eq.marca_modelo,
         numero_serie: eq.numero_serie, responsable: eq.responsable,
         edificio_id: eq.edificio_id, edificio_nombre: eq.edificio_nombre,
-        action1: ep ? {
-          endpoint_id: ep.id, nombre: ep.name || ep.device_name, status: ep.status,
-          last_seen: ep.last_seen, OS: ep.OS, missing_updates: ep.missing_updates,
-          vulnerabilities: ep.vulnerabilities,
-        } : null,
+        // Se manda el objeto completo que devuelve el servicio (fields=*):
+        // así la ficha del equipo puede mostrar software instalado, parches
+        // pendientes, vulnerabilidades, etc. sin tener que listar acá cada
+        // campo a mano.
+        action1: ep || null,
       };
     });
     res.json(resultado);

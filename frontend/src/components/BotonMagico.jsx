@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { Zap, Wifi, WifiOff, CircleSlash, Building2, Laptop, History, AlertTriangle, RefreshCw } from 'lucide-react';
+import { useState, useEffect, useMemo, Fragment } from 'react';
+import { Zap, Wifi, WifiOff, CircleSlash, Building2, Laptop, History, AlertTriangle, RefreshCw, ChevronRight } from 'lucide-react';
 import { getBotonMagicoEstado, getBotonMagicoHistorial, dispararWipe } from '../api';
 import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Seccion, Indicador } from './ui';
 import { fmtDate } from './Dashboard';
@@ -21,6 +21,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
   const [buscar, setBuscar] = useState('');
   const [edificioWipe, setEdificioWipe] = useState('');
   const [confirmando, setConfirmando] = useState(null); // { tipo: 'equipo'|'edificio', equipo|edificio }
+  const [detalle, setDetalle] = useState(null); // equipo cuyo detalle en vivo se está mostrando
 
   const cargar = () => {
     setError('');
@@ -62,15 +63,18 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
     return [...porEdificio.entries()];
   }, [filtrados]);
 
-  // Fila propia (no FilaFicha): esta fila no navega a ningún lado, y lleva un
-  // botón de acción real adentro — anidar un <button> dentro del <button> que
-  // arma FilaFicha es HTML inválido y rompe la hidratación.
+  // Fila propia (no FilaFicha): hace falta un <button> de acción real
+  // adentro — anidar un <button> dentro del <button> que arma FilaFicha es
+  // HTML inválido y rompe la hidratación. El click en la fila abre el
+  // detalle en vivo; el botón Wipe corta la propagación para no abrirlo.
   const renderFilaEquipo = (eq) => {
     const ep = eq.action1;
     const online = ep && esOnline(ep);
     const tono = ep ? (online ? 'ok' : 'rojo') : 'neutro';
     return (
-      <div key={eq.equipo_id} className="ui-fila" style={{ cursor: 'default' }}>
+      <div key={eq.equipo_id} className="ui-fila" style={{ cursor: 'pointer' }}
+        role="button" tabIndex={0} onClick={() => setDetalle(eq)}
+        onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && setDetalle(eq)}>
         <span className="ui-fila-icono"><Laptop size={16} /></span>
         <span className="ui-fila-txt">
           <b>{eq.marca_modelo || eq.numero_serie || `Equipo #${eq.equipo_id}`}{eq.id_activo && <span className="ui-codigo">{eq.id_activo}</span>}</b>
@@ -89,10 +93,11 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
           )}
           <button className="btn btn-danger btn-sm" disabled={!ep}
             title={ep ? 'Formatear este equipo de forma remota' : 'Este equipo no tiene el agente de wipe remoto instalado'}
-            onClick={() => setConfirmando({ tipo: 'equipo', equipo: eq })}>
+            onClick={e => { e.stopPropagation(); setConfirmando({ tipo: 'equipo', equipo: eq }); }}>
             Wipe
           </button>
         </span>
+        <ChevronRight size={16} className="ui-fila-ir" aria-hidden="true" />
       </div>
     );
   };
@@ -231,7 +236,75 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
           onConfirm={(valor) => dispararEdificio(confirmando.edificio, valor)}
         />
       )}
+
+      {detalle && <DetalleEquipoModal eq={detalle} onClose={() => setDetalle(null)} />}
     </Pagina>
+  );
+}
+
+// Nombres más legibles para los campos que devuelve el servicio en vivo
+// (fields=*); lo que no esté acá se muestra tal cual vino.
+const ETIQUETA_CAMPO = {
+  OS: 'Sistema operativo', os: 'Sistema operativo', status: 'Estado',
+  last_seen: 'Última conexión', missing_updates: 'Actualizaciones pendientes',
+  vulnerabilities: 'Vulnerabilidades', installed_software: 'Software instalado',
+  software: 'Software instalado', applications: 'Software instalado',
+  ip_address: 'Dirección IP', ip: 'Dirección IP', domain: 'Dominio',
+};
+const etiquetaCampo = (k) => ETIQUETA_CAMPO[k] || k;
+
+function valorLegible(v) {
+  if (v == null || v === '') return '—';
+  if (Array.isArray(v)) {
+    if (v.length === 0) return 'Ninguno';
+    return v.map(x => (typeof x === 'object' ? (x.name || x.title || JSON.stringify(x)) : String(x))).join(', ');
+  }
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+// Datos en vivo del equipo (lo que el rol dado de alta en el servicio puede
+// ver): se muestra todo lo que llega, sin filtrar campo por campo, porque no
+// sabemos de antemano qué nombre usa el servicio para "software instalado".
+function DetalleEquipoModal({ eq, onClose }) {
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const ep = eq.action1;
+  const OCULTOS = new Set(['id', 'serial', 'name', 'device_name']);
+  const campos = ep ? Object.entries(ep).filter(([k]) => !OCULTOS.has(k)) : [];
+
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal-box" style={{ maxWidth: 560, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="modal-header">
+          <h2>{eq.marca_modelo || eq.numero_serie || `Equipo #${eq.equipo_id}`}</h2>
+          <button className="modal-close" onClick={onClose} aria-label="Cerrar">✕</button>
+        </div>
+        <div className="modal-body" style={{ overflowY: 'auto', gap: 12 }}>
+          <p className="ui-ayuda" style={{ margin: 0 }}>
+            {[eq.edificio_nombre, eq.numero_serie, eq.responsable].filter(Boolean).join(' · ')}
+          </p>
+          {!ep ? (
+            <p className="ui-ayuda">Este equipo no tiene el agente de wipe remoto instalado — no hay datos en vivo para mostrar.</p>
+          ) : campos.length === 0 ? (
+            <p className="ui-ayuda">El servicio no devolvió más datos para este equipo.</p>
+          ) : (
+            <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, auto) 1fr', gap: '10px 16px', margin: 0 }}>
+              {campos.map(([k, v]) => (
+                <Fragment key={k}>
+                  <dt style={{ color: 'var(--text-muted)', fontSize: 13 }}>{etiquetaCampo(k)}</dt>
+                  <dd style={{ margin: 0, wordBreak: 'break-word' }}>{k === 'last_seen' && v ? fmtDate(v) : valorLegible(v)}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
