@@ -149,12 +149,17 @@ export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal =
   const [i, setI] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
-  // Escape cierra (salvo mientras guarda)
+  // Clic afuera o Escape no cierran de golpe: preguntan si quiere salir del
+  // registro (lo escrito se perdería). Cancelar y la X sí cierran directo.
+  const [salir, setSalir] = useState(false);
   useEffect(() => {
-    const alTeclear = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !enviando) onCerrar?.(); };
+    const alTeclear = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || enviando) return;
+      if (salir) setSalir(false); else setSalir(true);
+    };
     window.addEventListener('keydown', alTeclear);
     return () => window.removeEventListener('keydown', alTeclear);
-  }, [enviando, onCerrar]);
+  }, [enviando, salir]);
   const total = pasos.length + (resumen ? 1 : 0);
   const enResumen = resumen && i === pasos.length;
   const actual = pasos[i];
@@ -169,8 +174,20 @@ export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal =
     } finally { setEnviando(false); }
   };
   return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onCerrar()}>
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && !enviando && setSalir(true)}>
       <div className="modal-box ui-flujo" role="dialog" aria-label={titulo}>
+        {salir && (
+          <div className="ui-flujo-salir" role="alertdialog" aria-label="¿Salir del registro?">
+            <div className="ui-flujo-salir-caja">
+              <b>¿Salir del registro?</b>
+              <p>Lo que escribiste en «{titulo}» se pierde.</p>
+              <div className="ui-flujo-salir-acciones">
+                <button type="button" className="btn btn-primary btn-sm" autoFocus onClick={() => setSalir(false)}>Seguir aquí</button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={onCerrar}>Salir sin guardar</button>
+              </div>
+            </div>
+          </div>
+        )}
         <div className="modal-header">
           <h2>{titulo}</h2>
           <button className="modal-close" onClick={onCerrar} aria-label="Cerrar"><X size={16} /></button>

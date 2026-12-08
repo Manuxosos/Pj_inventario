@@ -64,3 +64,5 @@
 .v3d-inspector .ui-fila-txt b { font-size: var(--fs-md); }
 .v3d-filtros { margin: 0; width: auto; }
 .v3d-filtros .ui-pestana { padding: 4px 10px; font-size: var(--fs-xs); }
+.rc-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.rc-baja:hover { color: var(--neon-pink); border-color: color-mix(in srgb, var(--neon-pink) 50%, transparent); }

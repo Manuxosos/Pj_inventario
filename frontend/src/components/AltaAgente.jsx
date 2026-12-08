@@ -213,9 +213,12 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
             {pisos.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
         </Campo>
+        {/* Mesa de la lista estándar (catálogo "Equipo / mesa"), no texto libre: así
+            todas se llaman igual en el plano. Si falta, el admin la agrega ahí
+            mismo y el IT pide que la agreguen. */}
         <Campo label="Mesa">
-          <input className="form-input" list="aa-mesas" value={f.mesa} onChange={set('mesa')} placeholder="Escribe o elige una mesa" />
-          <datalist id="aa-mesas">{cat.mesas.map(m => <option key={m.id} value={m.nombre} />)}</datalist>
+          <CampoCatalogo tipo="mesa" value={f.mesa} onChange={(v) => setF(x => ({ ...x, mesa: v || '' }))}
+            placeholder="Sin mesa" ariaLabel="Mesa" contexto={`Alta en ${edificio.nombre}${f.piso ? ` · ${f.piso}` : ''}`} />
         </Campo>
         {!f.mesa.trim() && <p className="ui-ayuda full-width">Sin mesa queda en «Sin mesa» del piso. Puedes ponerla después en su ficha.</p>}
       </div>

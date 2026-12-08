@@ -4,10 +4,11 @@
 // quiénes se refiere, cada uno con su ficha.
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Building2, Layers, Users, Laptop, Mail, UserPlus, Wrench, Package, Armchair, KeyRound, Ticket, ArrowRight } from 'lucide-react';
+import { Building2, Layers, Users, Laptop, Mail, UserPlus, Wrench, Package, Armchair, KeyRound, Ticket, ArrowRight, UserMinus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import EdificioIso from './EdificioIso';
-import { getRecorridoEdificios, getRecorridoEdificio, getRecorridoPiso, getRecorridoMesa } from '../api';
+import { getRecorridoEdificios, getRecorridoEdificio, getRecorridoPiso, getRecorridoMesa, getFichaCatalogos } from '../api';
+import { DialogoEstado } from './FichaAgente';
 import { Migas, CabeceraFicha, TarjetasResumen, Seccion, FilaFicha, Indicador, Pagina, Progreso, Checks, SiguientePaso } from './ui';
 import AltaAgente from './AltaAgente';
 import AlertasRegistro from './AlertasRegistro';
@@ -47,13 +48,19 @@ const puestoDe = (filtro) => (a) => ({ key: a.id, tono: tonoAgente(a), sigla: in
   titulo: `${a.nombre} (${a.codigo}) · ${turnoTxt(a)}` });
 
 // Inspector de una persona: qué le falta y de quién es el turno
-function InspectorAgente({ a, navigate }) {
+function InspectorAgente({ a, navigate, onBaja }) {
   return (
     <section className="card v3d-inspector" aria-live="polite">
       <h4>{a.nombre} <span className="ui-codigo">{a.codigo}</span></h4>
       <Indicador tono={a.turno_tono}>{turnoTxt(a)}</Indicador>
       <ChecksAgente a={a} />
-      <button className="btn btn-secondary btn-sm" onClick={() => navigate(rutaAgente(a.id))}><ArrowRight size={14} /> Abrir su ficha</button>
+      <div className="rc-acciones">
+        <button className="btn btn-secondary btn-sm" onClick={() => navigate(rutaAgente(a.id))}><ArrowRight size={14} /> Abrir su ficha</button>
+        {/* El IT da de baja sin salir del plano; la ficha muestra después lo que falta cerrar */}
+        {onBaja && !a.en_baja && ['tomado', 'activo'].includes(a.estado) && (
+          <button className="btn btn-ghost btn-sm rc-baja" onClick={() => onBaja(a)}><UserMinus size={14} /> Dar de baja</button>
+        )}
+      </div>
     </section>
   );
 }
@@ -167,6 +174,17 @@ export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToas
   const [focoSel, setFocoSel] = useState({ lugar: null, k: 'todos' });
   const foco = focoSel.lugar === lugar ? focoSel.k : 'todos';
   const setFoco = (k) => setFocoSel({ lugar, k });
+  // Dar de baja desde el plano (mismo diálogo que la ficha del agente)
+  const [bajaDe, setBajaDe] = useState(null); // { a, cat }
+  const abrirBaja = soloLectura ? null : (a) => getFichaCatalogos().then(cat => setBajaDe({ a, cat })).catch(() => showToast?.('No se pudieron cargar los motivos de baja', 'error'));
+  const dialogoBaja = bajaDe && (
+    <DialogoEstado accion="baja" onClose={() => setBajaDe(null)}
+      ctx={{ p: { id: bajaDe.a.id, nombre: bajaDe.a.nombre }, cat: bajaDe.cat,
+        guardar: async (promesa, msg) => {
+          try { await promesa; showToast?.(`${bajaDe.a.nombre}: ${msg === 'Estado actualizado' ? 'dado de baja. Falta suspender su correo y recuperar el equipo.' : msg}`); setRecarga(n => n + 1); window.dispatchEvent(new Event('ot:refresh-badges')); return true; }
+          catch (e) { showToast?.(e?.response?.data?.error || 'No se pudo dar de baja', 'error'); return false; }
+        } }} />
+  );
 
   useEffect(() => {
     let vivo = true;
@@ -266,6 +284,7 @@ export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToas
         <CabeceraFicha icono={Building2} titulo={ed.nombre} codigo={ed.sigla}
           subtitulo={`${datos.pisos.length} ${datos.pisos.length === 1 ? 'piso' : 'pisos'} · ${datos.resumen.agentes} agentes · ${datos.equipos.total} equipos`} />
         {altaYAviso}
+      {dialogoBaja}
         <Escenario3D icono={Layers} titulo="Torre del edificio"
           leyenda={[['ok', 'Todos listos'], ['ambar', 'Más de la mitad'], ['rojo', 'Falta mucho']]}
           escena={(
@@ -305,6 +324,7 @@ export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToas
         <CabeceraFicha icono={Layers} titulo={`${ed.nombre} · ${piso}`}
           subtitulo={`${datos.mesas.length} ${datos.mesas.length === 1 ? 'mesa' : 'mesas'} · ${datos.resumen.agentes} agentes · ${datos.equipos.total} equipos`} />
         {altaYAviso}
+      {dialogoBaja}
         <Escenario3D icono={Armchair} titulo="Planta del piso" leyenda={LEYENDA_3D}
           filtros={filtrosFoco(datos.agentes)} filtro={foco} onFiltro={setFoco}
           escena={(
@@ -314,7 +334,7 @@ export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToas
               grupos={datos.mesas.map(m => ({ key: m.mesa, nombre: m.mesa, tono: tonoResumen(m.resumen),
                 puestos: datos.agentes.filter(a => (a.mesa || 'Sin mesa') === m.mesa).map(puestoDe(foco)) }))} />
           )}
-          panel={panel('Nuevo agente', agenteVisto ? <InspectorAgente a={agenteVisto} navigate={navigate} />
+          panel={panel('Nuevo agente', agenteVisto ? <InspectorAgente a={agenteVisto} navigate={navigate} onBaja={abrirBaja} />
             : mesaVista ? <InspectorGrupo titulo={mesaVista.mesa} resumen={mesaVista.resumen} navigate={navigate}
                 agentes={datos.agentes.filter(a => (a.mesa || 'Sin mesa') === mesaVista.mesa)} entrar={{ to: rutaMesa(ed.id, piso, mesaVista.mesa), label: 'Entrar a la mesa' }} />
             : <InspectorVacio texto="Pasa el cursor sobre una mesa o un puesto para ver qué falta. Usa los filtros de arriba para resaltar dónde actuar." />)} />
@@ -341,13 +361,14 @@ export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToas
       <CabeceraFicha icono={Armchair} titulo={mesa}
         subtitulo={`${ed.nombre} · ${piso} · ${datos.resumen.agentes} agentes${datos.resumen.candidatos ? ` · ${datos.resumen.candidatos} candidatos` : ''}`} />
       {altaYAviso}
+      {dialogoBaja}
       <Escenario3D icono={Armchair} titulo="La mesa" leyenda={LEYENDA_3D}
         filtros={filtrosFoco(datos.agentes)} filtro={foco} onFiltro={setFoco}
         escena={(
           <PlantaIso onPuesto={(id) => navigate(rutaAgente(id))} onVerPuesto={mirar('agente')} activo={agenteVisto?.id}
             grupos={[{ key: mesa, nombre: mesa, tono: tonoResumen(datos.resumen), puestos: datos.agentes.map(puestoDe(foco)) }]} />
         )}
-        panel={panel('Nuevo agente en esta mesa', agenteVisto ? <InspectorAgente a={agenteVisto} navigate={navigate} />
+        panel={panel('Nuevo agente en esta mesa', agenteVisto ? <InspectorAgente a={agenteVisto} navigate={navigate} onBaja={abrirBaja} />
           : <InspectorVacio texto="Pasa el cursor (o usa Tab) sobre un puesto para ver qué le falta a esa persona." />)} />
       {listaPendiente}
       <Seccion icono={Users} titulo="Agentes" contador={datos.agentes.length} ayuda={LEYENDA}>

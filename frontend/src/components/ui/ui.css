@@ -171,3 +171,13 @@ button.ui-check:hover { background: color-mix(in srgb, var(--t) 8%, transparent)
   .ui-fa-nodos { grid-template-columns: 1fr; gap: 22px; }
   .ui-fa-flecha { right: auto; left: 50%; top: auto; bottom: -21px; transform: translateX(-50%) rotate(90deg); }
 }
+
+/* Confirmación al salir de un registro guiado (clic afuera o Escape) */
+.ui-flujo { position: relative; }
+.ui-flujo-salir { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; border-radius: inherit;
+  background: rgba(2, 6, 14, .72); }
+.ui-flujo-salir-caja { display: flex; flex-direction: column; gap: 8px; max-width: 340px; padding: 18px 20px; border-radius: var(--r-lg);
+  background: var(--surface2); border: 1px solid color-mix(in srgb, var(--neon-amber) 45%, transparent); }
+.ui-flujo-salir-caja b { font-size: var(--fs-lg); }
+.ui-flujo-salir-caja p { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.ui-flujo-salir-acciones { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
