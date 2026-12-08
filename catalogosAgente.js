@@ -76,14 +76,30 @@ const ESTADOS_PASO = [
   { id: 'no_aplica', nombre: 'No aplica' },
 ];
 
+// Campos de un perfil en un sistema: mismas etiquetas, ayudas y límites en
+// el ticket de credenciales y en la ficha del agente (los dos se arman desde
+// acá). La contraseña se guarda cifrada (persona_perfiles.clave_cifrada) y
+// nunca viaja en las listas: solo con "Ver", que queda registrado.
+const CAMPOS_PERFIL = {
+  usuario: { nombre: 'Usuario', ayuda: 'Ej. nombre.apellido', max: 120, requerido: true },
+  clave: { nombre: 'Contraseña', ayuda: 'Opcional, recomendada', max: 200, secreto: true },
+  marca: { nombre: 'Marca', ayuda: 'Elegir…', max: 120, lista: 'marcas' },
+  rol: { nombre: 'Rol', ayuda: 'Elegir…', max: 40, lista: 'roles' },
+  extension: { nombre: 'Extensión', ayuda: 'Ej. 1043', max: 30 },
+};
+
 // Sistemas donde el agente tiene (o pide) un perfil. `campos` = qué datos
-// se cargan de ese sistema. Nunca se guardan contraseñas de estos sistemas.
+// se cargan de ese sistema, en orden: siempre usuario y contraseña primero,
+// luego lo propio de cada sistema.
 const SISTEMAS = [
-  { id: 'crm', nombre: 'CRM', campos: ['usuario', 'marca', 'rol'] },
-  { id: 'voiso', nombre: 'Voiso', campos: ['usuario', 'extension'] },
-  { id: 'croco', nombre: 'CROCO', campos: ['usuario'] },
+  { id: 'crm', nombre: 'CRM', campos: ['usuario', 'clave', 'marca', 'rol'] },
+  { id: 'voiso', nombre: 'Voiso', campos: ['usuario', 'clave', 'extension'] },
+  { id: 'croco', nombre: 'CROCO', campos: ['usuario', 'clave'] },
   { id: 'telegram', nombre: 'Telegram', campos: ['usuario'] },
 ];
+
+// Valor limpio de un campo de perfil (sin espacios a los lados y con su largo máximo)
+const valorCampo = (campo, v) => String(v ?? '').trim().slice(0, CAMPOS_PERFIL[campo]?.max ?? 120);
 
 const ESTADOS_PERFIL = [
   { id: 'pedido', nombre: 'Pedido' },
@@ -168,6 +184,6 @@ const nombreDe = (lista, id) => lista.find(x => x.id === id)?.nombre || id || ''
 
 module.exports = {
   TIPOS_DOCUMENTO, LADOS_DOCUMENTO, ESTADOS_AGENTE, MOTIVOS_NO_TOMADO, MOTIVOS_BAJA,
-  PASOS_INGRESO, ESTADOS_PASO, SISTEMAS, ESTADOS_PERFIL, ROLES_CRM, MARCAS_CRM,
+  PASOS_INGRESO, ESTADOS_PASO, SISTEMAS, CAMPOS_PERFIL, valorCampo, ESTADOS_PERFIL, ROLES_CRM, MARCAS_CRM,
   JERARQUIAS, AREAS, TIPOS_EVENTO, FUENTES_LINEA, ids, nombreDe,
 };

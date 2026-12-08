@@ -1,6 +1,9 @@
 // Las dos formas de entrar un ticket, como flujo guiado (docs/DISENO_UX.md §6):
 //   modo 'registro' → "Registrar lo que ya hice": a quién, qué hiciste, detalle → Resuelto
 //   modo 'pedido'   → "Abrir un pedido": a quién, qué se necesita, prioridad y quién lo atiende → Abierto
+// En "qué se necesita / qué hiciste" se pueden marcar varias cosas a la vez
+// (ej. Mouse + Audífonos): van en un solo ticket (tipo_ids en el servidor).
+// "Quién lo atiende" arranca con el usuario que inició sesión, si puede atenderlo.
 // Si llega personaId o equipoId (desde una ficha) el ticket ya va enlazado y
 // se salta el paso "¿A quién?".
 import { useState, useEffect, useMemo } from 'react';
@@ -10,15 +13,20 @@ import { FlujoGuiado } from '../ui';
 import SelectorAgente from '../SelectorAgente';
 import { codigoAgente } from '../../agente';
 import { parseProcedimiento, slug } from '../procedimiento';
-import { PRIORIDADES, ORDEN_PRIORIDADES, errorDe } from './comun';
+import { usuarioActual } from '../../catalogos';
+import { PRIORIDADES, ORDEN_PRIORIDADES, ACCESORIOS, errorDe, textoAccesorios } from './comun';
 import './tickets.css';
 
 const CATEGORIAS = { accesorio: 'Accesorios', instalacion: 'Instalación / alta', reparacion: 'Reparación', soporte: 'Soporte', otro: 'Otro' };
-const ACCESORIOS = { cargador: 'Cargador', mouse: 'Mouse', audifonos: 'Audífonos', monitor: 'Monitor', estuche: 'Estuche', adaptador_tplink: 'Adaptador TP-Link' };
 
 function pasosDe(tipo) {
   if (!tipo?.proc_contenido) return [];
   return parseProcedimiento(tipo.proc_contenido).nodos.filter(p => p.tipo !== 'fin').map(p => p.corto || p.titulo);
+}
+// Pasos de varios tipos, sin repetir (cada uno bajo su proceso)
+function gruposDe(tipos) {
+  const vistos = new Set();
+  return tipos.map(t => ({ tipo: t, pasos: pasosDe(t).filter(p => !vistos.has(p) && vistos.add(p)) })).filter(g => g.pasos.length);
 }
 const nombreEquipo = (e) => e?.id_activo || e?.numero_serie || (e ? `Equipo ${e.id}` : '');
 
@@ -33,11 +41,13 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
   const [edificioPersona, setEdificioPersona] = useState(null);
   const [porEquipo, setPorEquipo] = useState(false);
   const [qEquipo, setQEquipo] = useState('');
-  const [tipo, setTipo] = useState(null);
+  const [tipos, setTipos] = useState([]);
   const [hechos, setHechos] = useState(new Set());
   const [nota, setNota] = useState('');
   const [prioridad, setPrioridad] = useState('media');
-  const [asignado, setAsignado] = useState('');
+  // null = todavía no se tocó: se propone el usuario que inició sesión
+  const [asignadoElegido, setAsignado] = useState(null);
+  const [miId] = useState(() => usuarioActual().id ?? null);
 
   const ubicar = (id) => {
     if (id == null) { setEdificioPersona(null); return; }
@@ -75,7 +85,9 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
   }, [qEquipo, cat]);
   const edificioTicket = equipo?.edificio_id ?? edificioPersona;
   const its = (opc?.it || []).filter(u => u.edificio_id == null || edificioTicket == null || u.edificio_id === edificioTicket);
-  const pasos = pasosDe(tipo);
+  const grupos = gruposDe(tipos);
+  const pasos = grupos.flatMap(g => g.pasos);
+  const asignado = asignadoElegido ?? (miId != null && its.some(u => u.id === miId) ? String(miId) : '');
 
   if (!cat || !opc) {
     return (
@@ -97,11 +109,21 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
     setPersona(p || null);
     ubicar(p?.id ?? null);
   };
-  const elegirTipo = (t) => { setTipo(t); setHechos(new Set(pasosDe(t))); };
+  // Marca o desmarca una cosa; los pasos de su proceso quedan marcados como hechos
+  const elegirTipo = (t) => {
+    const ya = tipos.some(x => x.id === t.id);
+    setTipos(ya ? tipos.filter(x => x.id !== t.id) : [...tipos, t]);
+    const n = new Set(hechos);
+    for (const p of pasosDe(t)) { if (ya) n.delete(p); else n.add(p); }
+    setHechos(n);
+  };
+  const pideEquipo = tipos.some(t => t.pide_equipo);
+  const pideNota = tipos.some(t => t.pide_nota);
+  const entregas = tipos.filter(t => t.accesorio && t.accion === 'entrega').map(t => t.accesorio);
 
   const bloqueEquipos = persona && (
     <div className="ct-bloque">
-      <span className="ct-etq"><Laptop size={13} /> Equipo del agente {tipo?.pide_equipo && !pedido ? '' : '(opcional)'}</span>
+      <span className="ct-etq"><Laptop size={13} /> Equipo del agente {pideEquipo && !pedido ? '' : '(opcional)'}</span>
       {equiposDe.length === 0
         ? <p className="ui-ayuda">Este agente no tiene equipos asignados. Se asignan desde su ficha o Inventario.</p>
         : (
@@ -159,9 +181,10 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
   const activos = opc.tipos;
   const pasoQue = {
     titulo: pedido ? '¿Qué se necesita?' : '¿Qué hiciste?',
-    valido: !!tipo,
+    valido: tipos.length > 0,
     render: () => (
       <div className="ct-paso">
+        <p className="ui-ayuda">Puedes marcar varias cosas: van juntas en el mismo ticket.{tipos.length > 1 ? ` Elegidas: ${tipos.length}.` : ''}</p>
         {Object.entries(CATEGORIAS).map(([k, label]) => {
           const lista = activos.filter(t => t.categoria === k);
           if (!lista.length) return null;
@@ -170,7 +193,9 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
               <span className="ct-etq">{label}</span>
               <div className="ct-tiles">
                 {lista.map(t => (
-                  <button key={t.id} type="button" className={`ct-tile ${tipo?.id === t.id ? 'activo' : ''}`} onClick={() => elegirTipo(t)}>
+                  <button key={t.id} type="button" className={`ct-tile ct-tile-multi ${tipos.some(x => x.id === t.id) ? 'activo' : ''}`}
+                    aria-pressed={tipos.some(x => x.id === t.id)} onClick={() => elegirTipo(t)}>
+                    <span className="ct-tile-check" aria-hidden="true">{tipos.some(x => x.id === t.id) && <Check size={12} />}</span>
                     <b>{t.nombre}</b>{t.proc_titulo && !pedido && <small><Route size={11} /> con proceso</small>}
                   </button>
                 ))}
@@ -182,8 +207,8 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
     ),
   };
 
-  const faltaEquipo = !pedido && tipo?.pide_equipo && !equipo;
-  const faltaNota = !pedido && tipo?.pide_nota && !nota.trim();
+  const faltaEquipo = !pedido && pideEquipo && !equipo;
+  const faltaNota = !pedido && pideNota && !nota.trim();
   const pasoDetalle = {
     titulo: 'Qué se hizo',
     valido: !faltaEquipo && !faltaNota,
@@ -191,11 +216,11 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
       <div className="ct-paso">
         {enlazado && bloqueEquipos}
         {faltaEquipo && !persona && <p className="form-error">Esta acción necesita un equipo.</p>}
-        {pasos.length > 0 && (
-          <div className="ct-bloque">
-            <span className="ct-etq"><Route size={13} /> Pasos que seguiste · {tipo.proc_codigo || String(tipo.proc_titulo || '').replace(/^Procedimiento:\s*/i, '')}</span>
+        {grupos.map(({ tipo, pasos: suyos }) => (
+          <div key={tipo.id} className="ct-bloque">
+            <span className="ct-etq"><Route size={13} /> Pasos que seguiste · {tipo.proc_codigo || String(tipo.proc_titulo || '').replace(/^Procedimiento:\s*/i, '')}{grupos.length > 1 ? ` (${tipo.nombre})` : ''}</span>
             <div className="ct-checks">
-              {pasos.map((p, i) => (
+              {suyos.map((p, i) => (
                 <label key={p} className={hechos.has(p) ? 'on' : ''}>
                   <input type="checkbox" checked={hechos.has(p)} onChange={() => {
                     const n = new Set(hechos); if (n.has(p)) n.delete(p); else n.add(p); setHechos(n);
@@ -205,13 +230,13 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
               ))}
             </div>
           </div>
-        )}
+        ))}
         <label className="ct-bloque">
-          <span className="ct-etq">Nota {tipo?.pide_nota ? '(obligatoria para esta acción)' : '(opcional)'}</span>
+          <span className="ct-etq">Nota {pideNota ? '(obligatoria para esta acción)' : '(opcional)'}</span>
           <input className="form-input" maxLength={500} value={nota} onChange={e => setNota(e.target.value)} placeholder="Detalle corto" />
         </label>
-        {tipo?.accesorio && tipo.accion === 'entrega' && equipo && (
-          <p className="ui-ayuda">Al registrarlo, <b>{ACCESORIOS[tipo.accesorio]}</b> queda marcado en el equipo {nombreEquipo(equipo)} (con historial).</p>
+        {entregas.length > 0 && equipo && (
+          <p className="ui-ayuda">Al registrarlo, <b>{entregas.map(a => ACCESORIOS[a] || a).join(', ')}</b> {entregas.length > 1 ? 'quedan marcados' : 'queda marcado'} en el equipo {nombreEquipo(equipo)} (con historial).</p>
         )}
       </div>
     ),
@@ -235,7 +260,7 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
           <span className="ct-etq">Quién lo atiende</span>
           <select className="form-input" value={asignado} onChange={e => setAsignado(e.target.value)}>
             <option value="">Sin asignar (queda en la cola)</option>
-            {its.map(u => <option key={u.id} value={u.id}>{u.nombre}{u.edificio ? ` · ${u.edificio}` : u.rol === 'admin' ? ' · admin' : ''}</option>)}
+            {its.map(u => <option key={u.id} value={u.id}>{u.nombre}{u.id === miId ? ' (yo)' : ''}{u.edificio ? ` · ${u.edificio}` : u.rol === 'admin' ? ' · admin' : ''}</option>)}
           </select>
         </label>
         <label className="ct-bloque">
@@ -252,7 +277,7 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
     <dl className="ct-resumen">
       <dt>Agente</dt><dd>{persona ? `${codigoAgente(persona.id)} ${persona.nombre}` : 'Sin agente'}</dd>
       <dt>Equipo</dt><dd>{equipo ? nombreEquipo(equipo) : '—'}</dd>
-      <dt>{pedido ? 'Se necesita' : 'Qué se hizo'}</dt><dd>{tipo?.nombre}</dd>
+      <dt>{pedido ? 'Se necesita' : 'Qué se hizo'}</dt><dd>{tipos.map(t => t.nombre).join(' + ')}</dd>
       {!pedido && pasos.length > 0 && <><dt>Pasos</dt><dd>{[...hechos].length} de {pasos.length} <Check size={12} /></dd></>}
       {pedido && <><dt>Prioridad</dt><dd>{PRIORIDADES[prioridad].label}</dd><dt>Lo atiende</dt><dd>{asignadoNombre || 'Sin asignar'}</dd></>}
       {nota.trim() && <><dt>Nota</dt><dd>{nota.trim()}</dd></>}
@@ -263,11 +288,11 @@ export default function FlujoTicket({ modo = 'registro', personaId, equipoId, on
   const finalizar = async () => {
     try {
       const t = await crearTicketCola({
-        modo, tipo_id: tipo.id, persona_id: persona?.id ?? null, equipo_id: equipo?.id ?? null, nota,
+        modo, tipo_ids: tipos.map(t => t.id), tipo_id: tipos[0]?.id, persona_id: persona?.id ?? null, equipo_id: equipo?.id ?? null, nota,
         pasos: pasos.filter(p => hechos.has(p)), prioridad, asignado_id: asignado || null,
       });
       toast(t.equipo_actualizado
-        ? `Ticket #${t.id} registrado. ${ACCESORIOS[t.equipo_actualizado]} quedó marcado en el equipo.`
+        ? `Ticket #${t.id} registrado. ${textoAccesorios(t.equipo_actualizado)} en el equipo.`
         : pedido ? `Pedido #${t.id} abierto` : `Ticket #${t.id} registrado`);
       onHecho?.(t);
     } catch (e) {

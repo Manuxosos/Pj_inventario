@@ -7,8 +7,10 @@ import {
 import {
   getFicha, getFichaCatalogos, editarFicha, cambiarEstadoFicha, marcarPasoIngreso, crearEventoFicha, borrarEventoFicha,
   crearPertenencia, editarPertenencia, borrarPertenencia, crearPerfil, editarPerfil, borrarPerfil,
-  subirDocumentoFicha, verDocumentoFicha, borrarDocumentoFicha, buscarAntecedente, getUbicacionAgente,
+  subirDocumentoFicha, verDocumentoFicha, borrarDocumentoFicha, buscarAntecedente, getUbicacionAgente, verClavePerfil,
 } from '../api';
+import { CamposPerfil, ClaveGuardada } from './tickets/CargarCredenciales';
+import { AVISO_CLAVE, limpiarPerfil } from './tickets/comun';
 import EnlaceFicha, { EstadoAgente, Antecedente } from './EnlaceFicha';
 import { Migas, CabeceraFicha, SiguientePaso, Checks, Pagina, FlujoAgente } from './ui';
 import { migasDe } from '../recorrido';
@@ -276,7 +278,8 @@ function Siguiente({ d, r, puedeEditar, puedeCorreos, onAccion, navigate, onPedi
 }
 
 // ── Cambio de estado (tomar, no tomar, baja, reingreso, volver a postular) ──
-function DialogoEstado({ accion, ctx, onClose }) {
+// Se usa también desde el recorrido (dar de baja sin salir del plano)
+export function DialogoEstado({ accion, ctx, onClose }) {
   const { p, cat, guardar } = ctx;
   const motivos = accion === 'no_tomar' ? cat.motivosNoTomado : accion === 'baja' ? cat.motivosBaja : null;
   const [motivo, setMotivo] = useState('');
@@ -752,24 +755,33 @@ function Oficinas({ ctx }) {
 }
 
 // ── Perfiles en sistemas (CRM, Voiso, CROCO, Telegram) ───────────────────────
+// Los campos salen de SISTEMAS / CAMPOS_PERFIL (los mismos del ticket de
+// credenciales): Usuario, Contraseña y lo propio de cada sistema.
 function Sistemas({ ctx }) {
-  const { d, p, cat, guardar, permisos } = ctx;
+  const { d, p, cat, guardar, permisos, showToast } = ctx;
   const [form, setForm] = useState(null);
   const set = (k) => (e) => setForm(x => ({ ...x, [k]: e.target.value }));
   const sistema = cat.sistemas.find(s => s.id === form?.sistema);
+  const perfilForm = form?.id ? d.perfiles.find(x => x.id === form.id) : null;
+  const defs = cat.camposPerfil || {};
   const bloqueado = ['candidato', 'no_tomado', 'baja'].includes(p.estado);
+  const faltaUsuario = !!form && !form.usuario.trim() && (form.estado === 'activo' || !!form.clave?.trim());
+  // Ver la contraseña: admin o el IT del edificio (los que pueden editar la ficha)
+  const verClave = (x) => (permisos.editar && x?.tiene_clave ? () => verClavePerfil(p.id, x.id) : undefined);
   const enviar = async () => {
-    const { id, ...datos } = form;
+    const { id, ...datos } = limpiarPerfil(form);
+    if (!datos.clave) delete datos.clave;
     if (await guardar(id ? editarPerfil(p.id, id, datos) : crearPerfil(p.id, datos), 'Perfil guardado')) setForm(null);
   };
+  const vacio = { sistema: 'crm', usuario: '', clave: '', extension: '', marca: '', rol: '', estado: 'pedido', nota: '' };
   return (
     <section className="card fa-seccion">
       <div className="fa-sec-cab">
         <h3><KeyRound size={15} /> Perfiles en sistemas</h3>
-        {permisos.editar && !form && !bloqueado && <button className="btn btn-ghost btn-sm" onClick={() => setForm({ sistema: 'crm', usuario: '', extension: '', marca: '', rol: '', estado: 'pedido', nota: '' })}><Plus size={13} /> Agregar</button>}
+        {permisos.editar && !form && !bloqueado && <button className="btn btn-ghost btn-sm" onClick={() => setForm(vacio)}><Plus size={13} /> Agregar</button>}
       </div>
       {bloqueado && <p className="fa-ayuda">{p.estado === 'baja' ? 'Está de baja: no se crean accesos nuevos; marca los existentes como Revocado.' : 'Todavía no fue tomado: los accesos se piden durante el ingreso.'}</p>}
-      <p className="fa-ayuda">Aquí no se guardan contraseñas de estos sistemas.</p>
+      <p className="fa-ayuda"><Lock size={12} /> {AVISO_CLAVE}</p>
       {form && (
         <div className="fa-form">
           <label className="form-group"><span className="form-label">Sistema</span>
@@ -777,28 +789,19 @@ function Sistemas({ ctx }) {
               {cat.sistemas.map(s => <option key={s.id} value={s.id}>{s.nombre}</option>)}
             </select>
           </label>
-          <label className="form-group"><span className="form-label">{form.sistema === 'telegram' ? '@usuario' : 'Usuario'}</span><input className="form-input" value={form.usuario} onChange={set('usuario')} /></label>
-          {sistema?.campos.includes('extension') && <label className="form-group"><span className="form-label">Extensión</span><input className="form-input" value={form.extension} onChange={set('extension')} /></label>}
-          {sistema?.campos.includes('marca') && (
-            <label className="form-group"><span className="form-label">Marca / proyecto</span>
-              <select className="form-input" value={form.marca} onChange={set('marca')}>
-                <option value="">—</option>
-                {(form.marca && !cat.marcasCrm.some(m => m.id === form.marca) ? [...cat.marcasCrm, { id: form.marca, nombre: form.marca }] : cat.marcasCrm).map(m => <option key={m.id} value={m.id}>{m.nombre}</option>)}
-              </select>
-            </label>
-          )}
-          {sistema?.campos.includes('rol') && (
-            <label className="form-group"><span className="form-label">Rol</span>
-              <select className="form-input" value={form.rol} onChange={set('rol')}><option value="">—</option>{cat.rolesCrm.map(r => <option key={r.id} value={r.id}>{r.nombre}</option>)}</select>
-            </label>
+          {sistema && (
+            <CamposPerfil key={`${form.id ?? 'nuevo'}-${form.sistema}`} sistema={sistema} defs={defs} valores={form}
+              onCambiar={(c, v) => setForm(x => ({ ...x, [c]: v }))} marcas={cat.marcasCrm} roles={cat.rolesCrm}
+              perfil={perfilForm} onVerClave={verClave(perfilForm)} showToast={showToast} />
           )}
           <label className="form-group"><span className="form-label">Estado</span>
             <select className="form-input" value={form.estado} onChange={set('estado')}>{cat.estadosPerfil.map(s => <option key={s.id} value={s.id}>{s.nombre}</option>)}</select>
           </label>
-          <label className="form-group full-width"><span className="form-label">Nota</span><input className="form-input" value={form.nota} onChange={set('nota')} /></label>
+          <label className="form-group full-width"><span className="form-label">Nota (opcional)</span><input className="form-input" maxLength={500} value={form.nota} onChange={set('nota')} /></label>
+          {faltaUsuario && <p className="form-error full-width">Escribe el usuario de {sistema?.nombre}: {form.estado === 'activo' ? 'un perfil activo' : 'una contraseña'} necesita usuario.</p>}
           <div className="fa-form-acciones full-width">
             <button className="btn btn-ghost btn-sm" onClick={() => setForm(null)}>Cancelar</button>
-            <button className="btn btn-primary btn-sm" onClick={enviar}><Save size={13} /> Guardar</button>
+            <button className="btn btn-primary btn-sm" disabled={faltaUsuario} onClick={enviar}><Save size={13} /> Guardar</button>
           </div>
         </div>
       )}
@@ -813,13 +816,14 @@ function Sistemas({ ctx }) {
                   <b>{x.usuario || '(sin usuario)'}</b>
                   <small>{[x.extension && `ext. ${x.extension}`, x.marca, x.rol && nombreDe(cat.rolesCrm, x.rol)].filter(Boolean).join(' · ')}</small>
                   <small>{nombreDe(cat.estadosPerfil, x.estado)} · pedido {fmtFecha(x.pedido_en)}{x.activo_en ? ` · activo ${fmtFecha(x.activo_en)}` : ''}{x.revocado_en ? ` · revocado ${fmtFecha(x.revocado_en)}` : ''}</small>
+                  {x.tiene_clave && <ClaveGuardada fecha={x.clave_actualizada} onVer={verClave(x)} showToast={showToast} />}
                   {x.nota && <small>{x.nota}</small>}
                   {permisos.editar && (
                     <span className="fa-acciones-fila">
                       <select className="form-input fa-paso-sel" value={x.estado} aria-label="Estado del perfil" onChange={e => guardar(editarPerfil(p.id, x.id, { estado: e.target.value }), 'Perfil actualizado')}>
                         {cat.estadosPerfil.map(st => <option key={st.id} value={st.id}>{st.nombre}</option>)}
                       </select>
-                      <button className="btn btn-ghost btn-sm" title="Editar" onClick={() => setForm({ id: x.id, sistema: x.sistema, usuario: x.usuario, extension: x.extension, marca: x.marca, rol: x.rol, estado: x.estado, nota: x.nota })}><Pencil size={13} /></button>
+                      <button className="btn btn-ghost btn-sm" title="Editar" onClick={() => setForm({ id: x.id, sistema: x.sistema, usuario: x.usuario, clave: '', extension: x.extension, marca: x.marca, rol: x.rol, estado: x.estado, nota: x.nota })}><Pencil size={13} /></button>
                       {permisos.admin && <button className="btn btn-ghost btn-sm" title="Borrar" onClick={() => window.confirm('¿Borrar este perfil? Para quitar el acceso conviene marcarlo Revocado.') && guardar(borrarPerfil(p.id, x.id), 'Perfil borrado')}><Trash2 size={13} /></button>}
                     </span>
                   )}

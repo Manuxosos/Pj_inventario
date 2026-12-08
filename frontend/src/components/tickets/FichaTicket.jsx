@@ -4,16 +4,15 @@
 // historial con comentarios.
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Ticket, User, Laptop, History, Settings2, Send, CircleDot, Hourglass, PauseCircle, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Ticket, User, Laptop, History, Settings2, Send, CircleDot, Hourglass, PauseCircle, CheckCircle2, RotateCcw, UserCheck } from 'lucide-react';
 import { getTicket, getOpcionesTicket, getUbicacionAgente, getUbicacionEquipo, cambiarTicket, comentarTicket } from '../../api';
 import { Migas, CabeceraFicha, SiguientePaso, Seccion, FilaFicha, Indicador, Pagina } from '../ui';
 import { migasDe, rutaAgente, rutaEquipo } from '../../recorrido';
-import { ESTADOS, PRIORIDADES, ORDEN_PRIORIDADES, duracion, transcurrido, fmtFechaHora, tituloTicket, equipoTicket, errorDe } from './comun';
+import { ESTADOS, PRIORIDADES, ORDEN_PRIORIDADES, duracion, transcurrido, fmtFechaHora, tituloTicket, equipoTicket, errorDe, textoAccesorios } from './comun';
 import CargarCredenciales from './CargarCredenciales';
 import RevocarAccesos from './RevocarAccesos';
 import './tickets.css';
 
-const ACCESORIOS = { cargador: 'Cargador', mouse: 'Mouse', audifonos: 'Audífonos', monitor: 'Monitor', estuche: 'Estuche', adaptador_tplink: 'Adaptador TP-Link' };
 // Botones de estado: a qué se puede pasar desde cada estado
 const ACCIONES = {
   abierto: [['en_curso', 'Empezar', Hourglass], ['esperando', 'Esperando…', PauseCircle], ['resuelto', 'Resolver', CheckCircle2]],
@@ -96,7 +95,7 @@ export default function FichaTicket({ rol, miId, showToast }) {
     setGuardando(true);
     try {
       const r = await cambiarTicket(t.id, datos);
-      toast(r.equipo_actualizado ? `${msg}. ${ACCESORIOS[r.equipo_actualizado]} quedó marcado en el equipo.` : msg);
+      toast(r.equipo_actualizado ? `${msg}. ${textoAccesorios(r.equipo_actualizado)} en el equipo.` : msg);
       setPidiendo(null); setNota('');
       setRecarga(n => n + 1);
       window.dispatchEvent(new Event('ot:refresh-badges'));
@@ -186,7 +185,7 @@ export default function FichaTicket({ rol, miId, showToast }) {
       {siguiente}
 
       {deCredenciales && t.credenciales && t.estado !== 'esperando_correo' && (
-        <CargarCredenciales key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeCargar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => { setRecarga(n => n + 1); window.dispatchEvent(new Event('ot:refresh-badges')); }} />
+        <CargarCredenciales key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeCargar={t.puede_cargar_credenciales} puedeVer={t.puede_editar} showToast={toast} onHecho={() => { setRecarga(n => n + 1); window.dispatchEvent(new Event('ot:refresh-badges')); }} />
       )}
       {deRevocacion && t.revocacion && (
         <RevocarAccesos key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeRevocar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => { setRecarga(n => n + 1); window.dispatchEvent(new Event('ot:refresh-badges')); }} />
@@ -210,15 +209,20 @@ export default function FichaTicket({ rol, miId, showToast }) {
       {puede && (
         <Seccion icono={Settings2} titulo="Gestión">
           <div className="ct-gestion">
-            <label className="ct-bloque">
+            <div className="ct-bloque">
               <span className="ct-etq">Quién lo atiende</span>
-              <select className="form-input" value={t.asignado_id ?? ''} disabled={guardando}
-                onChange={e => cambiar({ asignado_id: e.target.value || null }, e.target.value ? 'Asignado' : 'Quedó sin asignar')}>
-                <option value="">Sin asignar</option>
-                {t.asignado_id && !it.some(u => u.id === t.asignado_id) && <option value={t.asignado_id}>{t.asignado_nombre}</option>}
-                {it.map(u => <option key={u.id} value={u.id}>{u.nombre}{u.id === miId ? ' (yo)' : ''}</option>)}
-              </select>
-            </label>
+              <div className="ct-asignar">
+                <select className="form-input" aria-label="Quién lo atiende" value={t.asignado_id ?? ''} disabled={guardando}
+                  onChange={e => cambiar({ asignado_id: e.target.value || null }, e.target.value ? 'Asignado' : 'Quedó sin asignar')}>
+                  <option value="">Sin asignar</option>
+                  {t.asignado_id && !it.some(u => u.id === t.asignado_id) && <option value={t.asignado_id}>{t.asignado_nombre}</option>}
+                  {it.map(u => <option key={u.id} value={u.id}>{u.nombre}{u.id === miId ? ' (yo)' : ''}</option>)}
+                </select>
+                {!t.asignado_id && miId != null && it.some(u => u.id === miId) && (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={guardando} onClick={tomar}><UserCheck size={14} /> Tomarlo yo</button>
+                )}
+              </div>
+            </div>
             <div className="ct-bloque">
               <span className="ct-etq">Prioridad</span>
               <div className="ct-chips">

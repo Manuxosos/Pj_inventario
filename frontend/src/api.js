@@ -294,3 +294,8 @@ export const crearAgente           = (datos)          => api.post('/fichas/alta'
 // params: { control_id, origen: 'automatica'|'manual', sla: 'vencido' }
 export const getEvidencias          = (params)   => api.get('/gobernanza/evidencias', { params }).then(r => r.data);
 export const crearEvidencia         = (d)        => api.post('/gobernanza/evidencias', d).then(r => r.data);
+
+// Contraseña guardada (cifrada) de un perfil en CRM / CROCO / Voiso. Cada
+// vista queda registrada en la línea de tiempo del agente, sin el valor.
+export const verClavePerfil      = (id, pid)          => api.post(`/fichas/${id}/perfiles/${pid}/clave/ver`).then(r => r.data);
+export const verClaveCredencial  = (ticketId, sistema) => api.post(`/cola/${ticketId}/credenciales/${sistema}/clave/ver`).then(r => r.data);

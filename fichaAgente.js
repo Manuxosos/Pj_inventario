@@ -21,6 +21,8 @@ const seguimiento = require('./seguimiento');
 const evidencias = require('./evidencias');
 
 const CONTEXTO_DOC = 'agentes-documentos';
+// Contraseñas de los perfiles en sistemas (CRM, CROCO, Voiso): llave propia
+const CONTEXTO_CLAVE = 'perfil_clave';
 const MAX_DOC = 5 * 1024 * 1024;
 const JER_LIDER = ['Team Leader', 'Responsable de área', 'Head'];
 // Estados en los que la persona no debe recibir correo, perfiles ni equipos
@@ -42,6 +44,33 @@ const tituloNombre = (s) => String(s || '').toLowerCase().replace(/(^|[\s'.-])\p
 
 class ErrorFicha extends Error {
   constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; }
+}
+
+// ── Contraseñas de perfiles (cifradas) ───────────────────────────────────────
+// Columnas nuevas de persona_perfiles (una sola vez, idempotente). Las usan
+// la ficha y el ticket de credenciales (tickets.js).
+let clavesListas = null;
+function asegurarClaves(pool) {
+  if (!clavesListas) {
+    clavesListas = (async () => {
+      await require('./database').initPromise;
+      await pool.query('ALTER TABLE persona_perfiles ADD COLUMN IF NOT EXISTS clave_cifrada BYTEA');
+      await pool.query('ALTER TABLE persona_perfiles ADD COLUMN IF NOT EXISTS clave_actualizada TIMESTAMPTZ');
+    })();
+    clavesListas.catch(() => { clavesListas = null; });
+  }
+  return clavesListas;
+}
+const cifrarClave = (texto) => cifrarBuffer(Buffer.from(String(texto), 'utf8'), CONTEXTO_CLAVE);
+// Un perfil como sale hacia el navegador: nunca con la contraseña
+const perfilPublico = ({ clave_cifrada, ...x }) => ({ ...x, tiene_clave: clave_cifrada != null });
+// Devuelve la contraseña de un perfil y deja registrado quién la vio (sin el valor)
+async function verClave(db, perfil, usuario) {
+  if (!perfil?.clave_cifrada) return null;
+  const clave = descifrarBuffer(perfil.clave_cifrada, CONTEXTO_CLAVE).toString('utf8');
+  await registrarEvento(db, perfil.persona_id, { tipo: 'perfil', titulo: `Vio la contraseña de ${cat.nombreDe(cat.SISTEMAS, perfil.sistema)}`,
+    nuevo: perfil.usuario || '' }, usuario);
+  return clave;
 }
 
 // ── Línea de tiempo ──────────────────────────────────────────────────────────
@@ -108,6 +137,8 @@ async function unirFichas(db, id, otra) {
 function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
   const r = express.Router();
   const puedeGestionar = (req) => req.user.rol === 'admin' || req.user.rol === 'it';
+  asegurarClaves(pool).catch(err => console.error('[fichas] columnas de contraseñas:', err));
+  r.use((req, res, next) => asegurarClaves(pool).then(() => next(), err => error500(res, err)));
 
   // Edificios a los que pertenece la persona: su oficina, sus equipos y sus
   // pertenencias vigentes.
@@ -264,7 +295,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     res.json({
       tiposDocumento: cat.TIPOS_DOCUMENTO, ladosDocumento: cat.LADOS_DOCUMENTO, estados: cat.ESTADOS_AGENTE,
       motivosNoTomado: cat.MOTIVOS_NO_TOMADO, motivosBaja: cat.MOTIVOS_BAJA, pasosIngreso: cat.PASOS_INGRESO,
-      estadosPaso: cat.ESTADOS_PASO, sistemas: cat.SISTEMAS, estadosPerfil: cat.ESTADOS_PERFIL, rolesCrm: cat.ROLES_CRM,
+      estadosPaso: cat.ESTADOS_PASO, sistemas: cat.SISTEMAS, camposPerfil: cat.CAMPOS_PERFIL, estadosPerfil: cat.ESTADOS_PERFIL, rolesCrm: cat.ROLES_CRM,
       marcasCrm: unir(cat.MARCAS_CRM, proyectos.map(x => x.proyecto)), jerarquias: cat.JERARQUIAS,
       areas: unir(cat.AREAS, areas.map(x => x.area)), mesas: unir([], mesas.map(x => x.equipo)),
       tiposEvento: cat.TIPOS_EVENTO, fuentesLinea: cat.FUENTES_LINEA,
@@ -639,7 +670,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       // Mismo criterio que el cierre automático (seguimiento.js): un correo
       // suspendido ya no cuenta como pendiente
       correos: correos.filter(c => ['Creado', 'Activo'].includes(c.estado)),
-      perfiles: perfiles.filter(x => x.estado !== 'revocado'),
+      perfiles: perfiles.filter(x => x.estado !== 'revocado').map(perfilPublico),
       equipos,
     } : null;
     const motivos = p.estado === 'baja' ? cat.MOTIVOS_BAJA : cat.MOTIVOS_NO_TOMADO;
@@ -660,7 +691,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       ingreso: pasos,
       pendientesBaja,
       pertenencias,
-      perfiles,
+      perfiles: perfiles.map(perfilPublico),
       correos,
       equipos,
       tickets,
@@ -1043,19 +1074,21 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     if (!sistema) throw new ErrorFicha(400, 'Elige el sistema');
     const estado = b.estado ?? previo.estado ?? 'pedido';
     if (!cat.ids(cat.ESTADOS_PERFIL).includes(estado)) throw new ErrorFicha(400, 'Estado inválido');
-    let usuario = txt(b.usuario ?? previo.usuario, 120);
+    const campo = (c) => (sistema.campos.includes(c) ? cat.valorCampo(c, b[c] ?? previo[c]) : '');
+    let usuario = cat.valorCampo('usuario', b.usuario ?? previo.usuario);
     if (sistema.id === 'telegram' && usuario) usuario = `@${usuario.replace(/^@+/, '')}`;
-    const rol = b.rol ?? previo.rol ?? '';
+    const rol = campo('rol');
     if (rol && !cat.ids(cat.ROLES_CRM).includes(rol)) throw new ErrorFicha(400, 'Rol inválido');
+    // La contraseña solo cambia si viene escrita (vacía = se deja la que estaba)
+    const clave = sistema.campos.includes('clave') ? cat.valorCampo('clave', b.clave) : '';
+    if (!usuario && (estado === 'activo' || clave)) throw new ErrorFicha(400, `Escribe el usuario de ${sistema.nombre}`);
     return {
-      sistema: sistema.id, estado, usuario,
-      extension: sistema.campos.includes('extension') ? txt(b.extension ?? previo.extension, 30) : '',
-      marca: sistema.campos.includes('marca') ? txt(b.marca ?? previo.marca, 120) : '',
-      rol: sistema.campos.includes('rol') ? rol : '',
+      sistema: sistema.id, estado, usuario, clave,
+      extension: campo('extension'), marca: campo('marca'), rol,
       nota: txt(b.nota ?? previo.nota, 500),
     };
   }
-  const describirPerfil = (d) => [cat.nombreDe(cat.ESTADOS_PERFIL, d.estado), d.usuario, d.extension && `ext. ${d.extension}`, d.marca, d.rol && cat.nombreDe(cat.ROLES_CRM, d.rol)].filter(Boolean).join(' · ');
+  const describirPerfil = (d) => [cat.nombreDe(cat.ESTADOS_PERFIL, d.estado), d.usuario, d.extension && `ext. ${d.extension}`, d.marca, d.rol && cat.nombreDe(cat.ROLES_CRM, d.rol), d.clave && 'contraseña guardada'].filter(Boolean).join(' · ');
   r.post('/:id/perfiles', manejar(async (req, res) => {
     const id = idDe(req);
     await enTransaccion(async (db, avisar) => {
@@ -1064,10 +1097,11 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       if (p.estado === 'baja') throw new ErrorFicha(400, 'Está de baja: no se le crean accesos nuevos');
       const d = datosPerfil(req.body || {});
       await db.query(
-        `INSERT INTO persona_perfiles (persona_id, sistema, usuario, extension, marca, rol, estado, nota, pedido_en, activo_en, revocado_en)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_DATE,$9,$10)`,
+        `INSERT INTO persona_perfiles (persona_id, sistema, usuario, extension, marca, rol, estado, nota, pedido_en, activo_en, revocado_en,
+                                       clave_cifrada, clave_actualizada)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_DATE,$9,$10,$11,CASE WHEN $11::bytea IS NULL THEN NULL ELSE NOW() END)`,
         [id, d.sistema, d.usuario, d.extension, d.marca, d.rol, d.estado, d.nota,
-         d.estado === 'activo' ? hoy() : null, d.estado === 'revocado' ? hoy() : null]);
+         d.estado === 'activo' ? hoy() : null, d.estado === 'revocado' ? hoy() : null, d.clave ? cifrarClave(d.clave) : null]);
       await registrarEvento(db, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, d.sistema)}`, nuevo: describirPerfil(d), nota: d.nota }, usuarioDe(req));
       await sincronizarIngreso(db, id, req, avisar);
     });
@@ -1085,9 +1119,11 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         `UPDATE persona_perfiles SET usuario = $1, extension = $2, marca = $3, rol = $4, estado = $5, nota = $6,
                 activo_en = CASE WHEN $5 = 'activo' AND estado <> 'activo' THEN CURRENT_DATE ELSE activo_en END,
                 revocado_en = CASE WHEN $5 = 'revocado' AND estado <> 'revocado' THEN CURRENT_DATE WHEN $5 <> 'revocado' THEN NULL ELSE revocado_en END,
+                clave_cifrada = COALESCE($8, clave_cifrada),
+                clave_actualizada = CASE WHEN $8::bytea IS NULL THEN clave_actualizada ELSE NOW() END,
                 updated_at = NOW()
-          WHERE id = $7`, [d.usuario, d.extension, d.marca, d.rol, d.estado, d.nota, ant.id]);
-      await registrarEvento(db, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, d.sistema)}`, ant: describirPerfil(ant), nuevo: describirPerfil(d), nota: d.nota }, usuarioDe(req));
+          WHERE id = $7`, [d.usuario, d.extension, d.marca, d.rol, d.estado, d.nota, ant.id, d.clave ? cifrarClave(d.clave) : null]);
+      await registrarEvento(db, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, d.sistema)}`, ant: describirPerfil({ ...ant, clave: '' }), nuevo: describirPerfil(d), nota: d.nota }, usuarioDe(req));
       await sincronizarIngreso(db, id, req, avisar);
     });
     res.json({ ok: true });
@@ -1097,8 +1133,23 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     if (req.user.rol !== 'admin') throw new ErrorFicha(403, 'Solo un administrador puede borrar un perfil (para quitar el acceso, márcalo Revocado)');
     const { rows: [x] } = await pool.query('DELETE FROM persona_perfiles WHERE id = $1 AND persona_id = $2 RETURNING *', [Number(req.params.pid), id]);
     if (!x) throw new ErrorFicha(404, 'No encontrado');
-    await registrarEvento(pool, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, x.sistema)} borrado`, ant: describirPerfil(x) }, usuarioDe(req));
+    await registrarEvento(pool, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, x.sistema)} borrado`, ant: describirPerfil({ ...x, clave: '' }) }, usuarioDe(req));
     res.json({ ok: true });
+  }));
+  // POST /:id/perfiles/:pid/clave/ver — la contraseña guardada. Admin o el IT
+  // del edificio del agente (el encargado de credenciales la ve desde su
+  // ticket, en /api/cola). Cada vista queda en la línea de tiempo, sin el valor.
+  r.post('/:id/perfiles/:pid/clave/ver', manejar(async (req, res) => {
+    const id = idDe(req);
+    if (!['admin', 'it'].includes(req.user.rol)) throw new ErrorFicha(403, 'No puedes ver contraseñas');
+    const { editar } = await acceso(req, id);
+    if (!editar) throw new ErrorFicha(403, 'No puedes ver contraseñas de esta persona');
+    const { rows: [x] } = await pool.query('SELECT * FROM persona_perfiles WHERE id = $1 AND persona_id = $2', [Number(req.params.pid), id]);
+    if (!x) throw new ErrorFicha(404, 'No encontrado');
+    if (!x.clave_cifrada) throw new ErrorFicha(404, 'Este perfil no tiene contraseña guardada');
+    const clave = await verClave(pool, x, usuarioDe(req));
+    res.set('Cache-Control', 'no-store');
+    res.json({ clave, clave_actualizada: x.clave_actualizada });
   }));
 
   // ── Documento de identidad (foto / escaneo, cifrado) ─────────────────────
@@ -1161,3 +1212,6 @@ module.exports.moverPertenencia = moverPertenencia;
 module.exports.unirFichas = unirFichas;
 module.exports.SIN_RECURSOS = SIN_RECURSOS;
 module.exports.SISTEMAS_CREDENCIALES = SISTEMAS_CREDENCIALES;
+module.exports.asegurarClaves = asegurarClaves;
+module.exports.cifrarClave = cifrarClave;
+module.exports.verClave = verClave;

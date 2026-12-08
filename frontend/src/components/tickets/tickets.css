@@ -72,3 +72,23 @@
 .cc-check.activa { border-color: var(--neon-green); color: var(--neon-green); }
 .cc-it { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--border); font-size: 14px; color: var(--text-muted); }
 .cc-it span:not(.ct-etq) { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Varias cosas en un mismo ticket: casillas en las tarjetas */
+.ct-tile-multi { position: relative; padding-right: 30px; }
+.ct-tile-check { position: absolute; top: 9px; right: 9px; width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border, rgba(255,255,255,.25)); color: var(--bg, #000); }
+.ct-tile-multi.activo .ct-tile-check { background: var(--neon-cyan); border-color: var(--neon-cyan); }
+/* Gestión: selector de quién lo atiende + "Tomarlo yo" */
+.ct-asignar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ct-asignar > .form-input { flex: 1 1 200px; min-width: 0; }
+
+/* Campos de un perfil en sistemas (ticket de credenciales y ficha del agente) */
+.cp-campo { min-width: 0; }
+.cp-clave-fila { display: flex; gap: 6px; align-items: center; }
+.cp-clave { position: relative; display: flex; flex: 1; min-width: 0; }
+.cp-clave > .form-input { flex: 1; min-width: 0; padding-right: 38px; }
+.cp-clave > .btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); padding: 4px 6px; }
+.cp-guardada { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 13px; }
+.cp-guardada-txt { display: inline-flex; align-items: center; gap: 5px; color: var(--neon-green, var(--text-muted)); }
+.cp-visible { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.cp-visible code { padding: 2px 8px; border-radius: 6px; background: rgba(0,245,255,.08); border: 1px solid rgba(0,245,255,.3); user-select: all; word-break: break-all; }

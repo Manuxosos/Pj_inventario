@@ -23,7 +23,7 @@ const express = require('express');
 const { initPromise } = require('./database');
 const { emitir } = require('./eventos');
 const { codigoAgente } = require('./personas');
-const { registrarEvento, SISTEMAS_CREDENCIALES } = require('./fichaAgente');
+const { registrarEvento, SISTEMAS_CREDENCIALES, asegurarClaves, cifrarClave, verClave } = require('./fichaAgente');
 const catAgente = require('./catalogosAgente');
 const seguimiento = require('./seguimiento');
 const evidencias = require('./evidencias');
@@ -45,6 +45,9 @@ async function init(pool) {
   await q(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS estado_desde TIMESTAMPTZ`);
   await q(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS cerrado_en TIMESTAMPTZ`);
   await q(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS actualizado_en TIMESTAMPTZ`);
+  // Un pedido puede llevar varias cosas a la vez ("Mouse + Audífonos").
+  // tipo_id sigue siendo la primera; tipo_ids, todas (NULL en los viejos = [tipo_id]).
+  await q(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS tipo_ids INTEGER[]`);
   // Migración de los tickets que todavía no tienen estado
   await q(`UPDATE tickets SET
              estado = CASE resultado WHEN 'escalado' THEN 'en_curso' WHEN 'seguimiento' THEN 'abierto' ELSE 'resuelto' END,
@@ -97,6 +100,7 @@ async function init(pool) {
            ON CONFLICT (nombre) DO UPDATE SET categoria = 'revocacion', accion = 'revocacion', activo = TRUE`);
   await q(`UPDATE tickets SET activado_en = created_at WHERE activado_en IS NULL AND estado <> 'esperando_correo'`);
   await seguimiento.asegurarColumnas(pool);
+  await asegurarClaves(pool);
 }
 
 const { duracion } = seguimiento;
@@ -108,7 +112,9 @@ const SELECT = `
   SELECT t.id, t.categoria, t.descripcion, t.nota, t.pasos, t.resultado, t.estado, t.prioridad, t.origen,
          t.created_at, t.estado_desde, t.cerrado_en, t.actualizado_en, t.activado_en,
          t.usuario_id, t.usuario_nombre, t.asignado_id, u.nombre AS asignado_nombre,
-         t.tipo_id, tt.nombre AS tipo_nombre,
+         t.tipo_id, COALESCE(t.tipo_ids, CASE WHEN t.tipo_id IS NULL THEN '{}'::int[] ELSE ARRAY[t.tipo_id] END) AS tipo_ids,
+         COALESCE((SELECT string_agg(x.nombre, ' + ' ORDER BY k.n) FROM unnest(t.tipo_ids) WITH ORDINALITY k(id, n)
+                     JOIN ticket_tipos x ON x.id = k.id), tt.nombre) AS tipo_nombre,
          t.edificio_id, ed.nombre AS edificio_nombre,
          t.persona_id, p.nombre AS persona_nombre, p.estado AS persona_estado,
          t.equipo_id, q.id_activo AS equipo_activo, q.numero_serie AS equipo_serie, q.marca_modelo AS equipo_modelo,
@@ -166,6 +172,21 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       [equipo.id, equipo.id_activo || equipo.numero_serie || String(equipo.id), req.user.id, quien(req),
        tipo.accesorio, String(equipo[tipo.accesorio] ?? ''), equipo.edificio_id]);
     return tipo.accesorio;
+  }
+  // Lo mismo para todas las cosas de un ticket: devuelve los accesorios marcados
+  async function aplicarEntregas(db, req, tipos, equipoId) {
+    const hechos = [];
+    for (const tipo of tipos) {
+      const a = await aplicarEntrega(db, req, tipo, equipoId);
+      if (a && !hechos.includes(a)) hechos.push(a);
+    }
+    return hechos.length ? hechos : null;
+  }
+  // Tipos de un ticket, en el orden elegido (los viejos solo tienen tipo_id)
+  async function tiposDe(db, t) {
+    const ids = t.tipo_ids?.length ? t.tipo_ids : t.tipo_id ? [t.tipo_id] : [];
+    const { rows } = await db.query('SELECT * FROM ticket_tipos WHERE id = ANY($1)', [ids]);
+    return ids.map(i => rows.find(x => x.id === i)).filter(Boolean);
   }
 
   // Un ticket se abre por su id aunque se esté mirando otro edificio; solo
@@ -262,17 +283,25 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
   });
 
   // POST / — crear. modo 'registro' (ya hecho → Resuelto) o 'pedido' (→ Abierto)
-  // { modo, tipo_id, persona_id?, equipo_id?, nota?, pasos?, prioridad?, asignado_id? }
+  // { modo, tipo_ids: [..] (o tipo_id), persona_id?, equipo_id?, nota?, pasos?, prioridad?, asignado_id? }
+  // Se pueden elegir varias cosas: la primera queda como tipo_id.
   r.post('/', editor, async (req, res) => {
     const b = req.body || {};
     const modo = b.modo === 'pedido' ? 'pedido' : 'registro';
     const client = await pool.connect();
     try {
-      const { rows: [tipo] } = await client.query('SELECT * FROM ticket_tipos WHERE id = $1 AND activo', [parseInt(b.tipo_id)]);
-      if (!tipo) return res.status(400).json({ error: modo === 'pedido' ? 'Elige qué se necesita' : 'Elige qué hiciste' });
+      const pedidos = [...new Set((Array.isArray(b.tipo_ids) && b.tipo_ids.length ? b.tipo_ids : [b.tipo_id]).map(x => parseInt(x)))]
+        .filter(Number.isInteger).slice(0, 12);
+      const { rows: hallados } = pedidos.length
+        ? await client.query(`SELECT * FROM ticket_tipos WHERE id = ANY($1) AND activo AND accion NOT IN ('credenciales','revocacion')`, [pedidos])
+        : { rows: [] };
+      const tipos = pedidos.map(i => hallados.find(x => x.id === i)).filter(Boolean);
+      if (!tipos.length || tipos.length !== pedidos.length) return res.status(400).json({ error: modo === 'pedido' ? 'Elige qué se necesita' : 'Elige qué hiciste' });
+      const tipo = tipos[0];
+      const nombreTipos = tipos.map(x => x.nombre).join(' + ');
       const nota = String(b.nota || '').trim().slice(0, 500);
       const pasos = Array.isArray(b.pasos) ? b.pasos.map(x => String(x).slice(0, 200)).slice(0, 40) : [];
-      if (modo === 'registro' && tipo.pide_nota && !nota) return res.status(400).json({ error: 'Esta acción necesita un detalle corto' });
+      if (modo === 'registro' && tipos.some(x => x.pide_nota) && !nota) return res.status(400).json({ error: 'Esta acción necesita un detalle corto' });
       const prioridad = PRIORIDADES[b.prioridad] ? b.prioridad : 'media';
 
       const fijo = req.user.edificio_id;
@@ -291,7 +320,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         if (!persona) return res.status(400).json({ error: 'Ese agente no existe' });
       }
       if (!persona && !equipo) return res.status(400).json({ error: 'Un ticket es de un agente o de un equipo: elige uno' });
-      if (tipo.pide_equipo && !equipo && modo === 'registro') return res.status(400).json({ error: 'Esta acción necesita el equipo' });
+      if (tipos.some(x => x.pide_equipo) && !equipo && modo === 'registro') return res.status(400).json({ error: 'Esta acción necesita el equipo' });
       if (persona && equipo && equipo.persona_id !== persona.id) {
         return res.status(400).json({ error: 'Ese equipo no está asignado a este agente. Asígnalo primero en Inventario.' });
       }
@@ -308,25 +337,25 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       if (modo === 'registro') asignado = { id: req.user.id };
 
       const etiqueta = persona ? `${codigoAgente(persona.id)} ${persona.nombre}` : null;
-      const descripcion = [tipo.nombre, etiqueta, equipo && (equipo.id_activo || equipo.numero_serie), equipo?.piso, nota].filter(Boolean).join(' · ');
+      const descripcion = [nombreTipos, etiqueta, equipo && (equipo.id_activo || equipo.numero_serie), equipo?.piso, nota].filter(Boolean).join(' · ');
 
       await client.query('BEGIN');
       const { rows: [t] } = await client.query(
         `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id, equipo_id,
-                              resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, cerrado_en, actualizado_en)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW(),$16,NOW()) RETURNING id`,
+                              resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, cerrado_en, actualizado_en, tipo_ids)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW(),$16,NOW(),$17) RETURNING id`,
         [tipo.categoria, descripcion, req.user.id, quien(req), edificioId, tipo.id, persona?.id ?? null, equipo?.id ?? null,
          resultadoDe(estado), JSON.stringify(pasos), nota, estado, prioridad, asignado?.id ?? null, modo,
-         estado === 'resuelto' ? new Date() : null]);
+         estado === 'resuelto' ? new Date() : null, tipos.map(x => x.id)]);
       await evento(client, t.id, req, 'creado', null, estado, nota);
       if (modo === 'pedido' && asignado) await evento(client, t.id, req, 'asignado', null, asignado.nombre);
-      const actualizado = estado === 'resuelto' ? await aplicarEntrega(client, req, tipo, equipo?.id) : null;
+      const actualizado = estado === 'resuelto' ? await aplicarEntregas(client, req, tipos, equipo?.id) : null;
       await client.query('COMMIT');
       const creado = await cargarTicket(pool, t.id, req);
       res.status(201).json({ ...creado, equipo_actualizado: actualizado });
       const { rows: [ed] } = await pool.query('SELECT nombre FROM edificios WHERE id = $1', [edificioId]);
       emitir('ticket_creado', {
-        ticket_id: t.id, edificio_id: edificioId, edificio: ed?.nombre ?? null, tipo: tipo.nombre, agente: etiqueta,
+        ticket_id: t.id, edificio_id: edificioId, edificio: ed?.nombre ?? null, tipo: nombreTipos, agente: etiqueta,
         equipo: equipo ? (equipo.id_activo || equipo.numero_serie || null) : null,
         resultado: modo === 'registro' ? 'Resuelto' : `${ESTADOS[estado]} · prioridad ${PRIORIDADES[prioridad].toLowerCase()}${asignado ? ` · lo atiende ${asignado.nombre}` : ''}`,
         usuario: quien(req),
@@ -397,10 +426,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       for (const [tipo, ant, nuevo] of cambios) await evento(client, id, req, tipo, ant, nuevo, tipo === 'estado' ? nota : '');
       if (nota && !conEstado) await evento(client, id, req, 'comentario', null, null, nota);
       let actualizado = null;
-      if (b.estado === 'resuelto') {
-        const { rows: [tipo] } = await client.query('SELECT * FROM ticket_tipos WHERE id = $1', [t.tipo_id]);
-        actualizado = await aplicarEntrega(client, req, tipo, t.equipo_id);
-      }
+      if (b.estado === 'resuelto') actualizado = await aplicarEntregas(client, req, await tiposDe(client, t), t.equipo_id);
       await client.query('COMMIT');
       res.json({ ...(await cargarTicket(pool, id, req)), equipo_actualizado: actualizado });
     } catch (err) {
@@ -434,10 +460,15 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
               e.nombre AS edificio, tl.nombre AS team_leader
          FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id LEFT JOIN edificios e ON e.id = o.edificio_id
          LEFT JOIN correo_personas tl ON tl.id = p.team_leader_id WHERE p.id = $1`, [personaId]);
+    // Nunca la contraseña: solo si hay una guardada y desde cuándo
     const { rows: perfiles } = await db.query(
-      `SELECT DISTINCT ON (sistema) id, sistema, usuario, extension, marca, rol, estado, activo_en
+      `SELECT DISTINCT ON (sistema) id, sistema, usuario, extension, marca, rol, estado, activo_en,
+              (clave_cifrada IS NOT NULL) AS tiene_clave, clave_actualizada
          FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'
         ORDER BY sistema, (estado = 'activo') DESC, id DESC`, [personaId, SISTEMAS_CREDENCIALES]);
+    // Marcas: las conocidas más los proyectos de Correos (igual que la ficha)
+    const { rows: proyectos } = await db.query(`SELECT DISTINCT proyecto FROM correo_equipos WHERE TRIM(proyecto) <> '' ORDER BY 1`);
+    const marcas = [...catAgente.MARCAS_CRM, ...proyectos.map(x => x.proyecto).filter(v => !catAgente.MARCAS_CRM.some(m => m.id === v)).map(v => ({ id: v, nombre: v }))];
     return {
       agente: p ? { ...p, codigo: codigoAgente(p.id) } : null,
       correo: p ? await seguimiento.correoDe(db, p.id) : null,
@@ -445,14 +476,15 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         const def = catAgente.SISTEMAS.find(x => x.id === id);
         return { id, nombre: def?.nombre || id, campos: def?.campos || ['usuario'], perfil: perfiles.find(x => x.sistema === id) || null };
       }),
-      roles_crm: catAgente.ROLES_CRM, marcas_crm: catAgente.MARCAS_CRM,
+      roles_crm: catAgente.ROLES_CRM, marcas_crm: marcas, campos_perfil: catAgente.CAMPOS_PERFIL,
     };
   }
 
-  // POST /:id/credenciales — { crm: { usuario, marca, rol }, croco: { usuario }, voiso: { usuario, extension }, nota }
-  // Guarda lo que venga (solo nombres de usuario, nunca contraseñas). Cuando
-  // los tres sistemas quedan activos el ticket se cierra solo y se avisa por
-  // Telegram cuánto se tardó desde que se creó el agente.
+  // POST /:id/credenciales — { crm: { usuario, clave, marca, rol }, croco: { usuario, clave }, voiso: { usuario, clave, extension }, nota }
+  // Guarda lo que venga. La contraseña es opcional, se guarda cifrada y solo
+  // cambia si viene escrita; nunca sale en respuestas, eventos ni Telegram.
+  // Cuando los tres sistemas quedan activos el ticket se cierra solo y se
+  // avisa por Telegram cuánto se tardó desde que se creó el agente.
   r.post('/:id/credenciales', async (req, res) => {
     if (!puedeCargarCredenciales(req)) return res.status(403).json({ error: 'Las credenciales las carga el encargado de credenciales' });
     const b = req.body || {};
@@ -469,12 +501,16 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       const entradas = [];
       for (const s of SISTEMAS_CREDENCIALES) {
         const x = b[s];
-        if (!x || !limpio(x.usuario, 120)) continue;
-        if (/contrase|password|clave/i.test(limpio(x.usuario, 120))) return res.status(400).json({ error: 'Escribe solo el nombre de usuario, nunca la contraseña' });
-        const rol = limpio(x.rol, 40);
-        if (s === 'crm' && rol && !catAgente.ids(catAgente.ROLES_CRM).includes(rol)) return res.status(400).json({ error: 'Rol de CRM inválido' });
-        entradas.push({ sistema: s, usuario: limpio(x.usuario, 120), extension: s === 'voiso' ? limpio(x.extension, 30) : '',
-          marca: s === 'crm' ? limpio(x.marca, 120) : '', rol: s === 'crm' ? rol : '' });
+        if (!x) continue;
+        const def = catAgente.SISTEMAS.find(d => d.id === s);
+        const campo = (c) => (def.campos.includes(c) ? catAgente.valorCampo(c, x[c]) : '');
+        const d = { sistema: s, usuario: campo('usuario'), clave: campo('clave'), extension: campo('extension'), marca: campo('marca'), rol: campo('rol') };
+        if (!d.usuario) {
+          if (d.clave || d.extension || d.marca || d.rol) return res.status(400).json({ error: `Escribe el usuario de ${def.nombre}` });
+          continue;
+        }
+        if (d.rol && !catAgente.ids(catAgente.ROLES_CRM).includes(d.rol)) return res.status(400).json({ error: 'Rol de CRM inválido' });
+        entradas.push(d);
       }
       if (!entradas.length) return res.status(400).json({ error: 'Escribe al menos un usuario' });
       const nota = limpio(b.nota, 500);
@@ -489,15 +525,19 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         if (ant) {
           await client.query(
             `UPDATE persona_perfiles SET usuario = $1, extension = $2, marca = $3, rol = $4, estado = 'activo',
-                    activo_en = COALESCE(activo_en, CURRENT_DATE), updated_at = NOW() WHERE id = $5`,
-            [d.usuario, d.extension, d.marca, d.rol, ant.id]);
+                    activo_en = COALESCE(activo_en, CURRENT_DATE), updated_at = NOW(),
+                    clave_cifrada = COALESCE($6, clave_cifrada),
+                    clave_actualizada = CASE WHEN $6::bytea IS NULL THEN clave_actualizada ELSE NOW() END
+              WHERE id = $5`,
+            [d.usuario, d.extension, d.marca, d.rol, ant.id, d.clave ? cifrarClave(d.clave) : null]);
         } else {
           await client.query(
-            `INSERT INTO persona_perfiles (persona_id, sistema, usuario, extension, marca, rol, estado, pedido_en, activo_en)
-             VALUES ($1,$2,$3,$4,$5,$6,'activo',CURRENT_DATE,CURRENT_DATE)`,
-            [t.persona_id, d.sistema, d.usuario, d.extension, d.marca, d.rol]);
+            `INSERT INTO persona_perfiles (persona_id, sistema, usuario, extension, marca, rol, estado, pedido_en, activo_en, clave_cifrada, clave_actualizada)
+             VALUES ($1,$2,$3,$4,$5,$6,'activo',CURRENT_DATE,CURRENT_DATE,$7,CASE WHEN $7::bytea IS NULL THEN NULL ELSE NOW() END)`,
+            [t.persona_id, d.sistema, d.usuario, d.extension, d.marca, d.rol, d.clave ? cifrarClave(d.clave) : null]);
         }
-        const desc = [d.usuario, d.extension && `ext. ${d.extension}`, d.marca, d.rol && catAgente.nombreDe(catAgente.ROLES_CRM, d.rol)].filter(Boolean).join(' · ');
+        const desc = [d.usuario, d.extension && `ext. ${d.extension}`, d.marca, d.rol && catAgente.nombreDe(catAgente.ROLES_CRM, d.rol),
+          d.clave && 'contraseña guardada'].filter(Boolean).join(' · ');
         await registrarEvento(client, t.persona_id, { tipo: 'perfil', titulo: `Credenciales de ${nombreSis}`, ant: ant ? ant.usuario : '', nuevo: `Activo · ${desc}` }, usuario);
       }
       const datos = await datosCredenciales(client, t.persona_id);
@@ -542,6 +582,26 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       client.release();
     }
     if (aviso) emitir('credenciales_listas', aviso);
+  });
+
+  // POST /:id/credenciales/:sistema/clave/ver — la contraseña guardada de ese
+  // sistema. Admin, el encargado de credenciales y el IT del edificio del
+  // ticket (cargarTicket ya limita por edificio). Cada vista queda en la línea
+  // de tiempo del agente, sin el valor.
+  r.post('/:id/credenciales/:sistema/clave/ver', gestor, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const t = Number.isInteger(id) ? await cargarTicket(pool, id, req) : null;
+      if (!t || !CATEGORIAS_CRED.includes(t.categoria) || !t.persona_id) return res.status(404).json({ error: 'Ese ticket de credenciales no existe' });
+      if (!SISTEMAS_CREDENCIALES.includes(req.params.sistema)) return res.status(400).json({ error: 'Sistema inválido' });
+      const { rows: [x] } = await pool.query(
+        `SELECT * FROM persona_perfiles WHERE persona_id = $1 AND sistema = $2 AND clave_cifrada IS NOT NULL
+          ORDER BY (estado = 'activo') DESC, (estado <> 'revocado') DESC, id DESC LIMIT 1`, [t.persona_id, req.params.sistema]);
+      if (!x) return res.status(404).json({ error: 'No hay contraseña guardada para ese sistema' });
+      const clave = await verClave(pool, x, { id: req.user.id, nombre: quien(req) });
+      res.set('Cache-Control', 'no-store');
+      res.json({ clave, clave_actualizada: x.clave_actualizada });
+    } catch (err) { error500(res, err); }
   });
 
   // ── Revocación (baja de un agente) ──────────────────────────────────────

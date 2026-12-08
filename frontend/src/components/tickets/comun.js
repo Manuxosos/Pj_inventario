@@ -64,3 +64,17 @@ export function slaDe(t) {
   const min = Math.round((new Date(t.cerrado_en) - new Date(t.activado_en || t.created_at)) / 60000);
   return { min, ok: min <= SLA_MIN };
 }
+
+// Contraseñas de los perfiles en sistemas (CRM, CROCO, Voiso)
+export const AVISO_CLAVE = 'La contraseña se guarda cifrada; solo se ve con «Ver» y queda registrado quién la vio.';
+// Lo que se manda al servidor: los valores de un perfil sin espacios a los lados
+export const limpiarPerfil = (v) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
+
+// Accesorios que un ticket resuelto marca en el equipo (equipo_actualizado:
+// lista de columnas; los viejos mandaban una sola)
+export const ACCESORIOS = { cargador: 'Cargador', mouse: 'Mouse', audifonos: 'Audífonos', monitor: 'Monitor', estuche: 'Estuche', adaptador_tplink: 'Adaptador TP-Link' };
+export function textoAccesorios(lista) {
+  const n = [].concat(lista || []).map(a => ACCESORIOS[a] || a);
+  if (!n.length) return '';
+  return n.length === 1 ? `${n[0]} quedó marcado` : `${n.slice(0, -1).join(', ')} y ${n[n.length - 1]} quedaron marcados`;
+}
