@@ -22,11 +22,10 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
   const [edificioWipe, setEdificioWipe] = useState('');
   const [confirmando, setConfirmando] = useState(null); // { tipo: 'equipo'|'edificio', equipo|edificio }
   const [detalle, setDetalle] = useState(null); // equipo cuyo detalle en vivo se está mostrando
-  const [sinCoincidencia, setSinCoincidencia] = useState([]); // endpoints del servicio sin match en el inventario
 
   const cargar = () => {
     setError('');
-    getBotonMagicoEstado().then(d => { setEquipos(d.equipos); setSinCoincidencia(d.sin_coincidencia || []); setNoConfigurado(false); })
+    getBotonMagicoEstado().then(d => { setEquipos(d); setNoConfigurado(false); })
       .catch(e => {
         if (e?.response?.status === 503) setNoConfigurado(true);
         else setError(e?.response?.data?.error || 'No se pudo cargar el estado en vivo.');
@@ -37,9 +36,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
   useEffect(cargar, [edificioSel]);
 
   // La lista de abajo es exclusivamente la de equipos que el servicio
-  // reporta con el agente instalado (lo único que de verdad se puede
-  // wipear) — los que no matchean se investigan aparte, en "Detectados en
-  // el servicio sin coincidencia" más abajo.
+  // reporta con el agente instalado (lo único que de verdad se puede wipear).
   const conAgente = useMemo(() => (equipos || []).filter(e => e.action1), [equipos]);
 
   const filtrados = useMemo(() => {
@@ -151,8 +148,7 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
         { key: 'total', icono: Laptop, etiqueta: 'Equipos', valor: equipos == null ? '…' : resumen.total },
         { key: 'online', icono: Wifi, etiqueta: 'En línea', valor: equipos == null ? '…' : resumen.online, tono: 'ok' },
         { key: 'offline', icono: WifiOff, etiqueta: 'Fuera de línea', valor: equipos == null ? '…' : resumen.offline, tono: 'rojo' },
-        { key: 'sin', icono: CircleSlash, etiqueta: 'Sin agente instalado', valor: equipos == null ? '…' : resumen.sinAgente, tono: 'neutro',
-          detalle: 'o con serie que no coincide', title: 'No se encontró en el servicio un equipo con este número de serie. Puede que de verdad no tenga agente, o que sí lo tenga pero con un dato distinto cargado — revisá "Detectados en el servicio sin coincidencia" para confirmar cuál es el caso.' },
+        { key: 'sin', icono: CircleSlash, etiqueta: 'Sin agente instalado', valor: equipos == null ? '…' : resumen.sinAgente, tono: 'neutro' },
       ]} />
 
       <Seccion icono={Laptop} titulo="Equipos con agente instalado" contador={equipos == null ? null : filtrados.length}
@@ -175,26 +171,6 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
           ))
         )}
       </Seccion>
-
-      {sinCoincidencia.length > 0 && (
-        <Seccion icono={AlertTriangle} titulo="Detectados en el servicio sin coincidencia en el inventario" contador={sinCoincidencia.length}
-          ayuda="El servicio reporta estos equipos con el agente instalado, pero ninguno de los números de serie del inventario coincide con los suyos. Suele ser una diferencia de formato (guiones, espacios, o el inventario tiene cargado otro dato) — compará el 'Serie en el servicio' de acá contra el número de serie de ese equipo en Inventario y corregí el que esté mal.">
-          <div className="table-wrapper">
-            <table className="equip-table">
-              <thead><tr><th>Nombre en el servicio</th><th>Serie en el servicio</th><th>Estado</th></tr></thead>
-              <tbody>
-                {sinCoincidencia.map((ep, i) => (
-                  <tr key={i}>
-                    <td>{ep.nombre || '—'}</td>
-                    <td className="mono">{ep.serial || '—'}</td>
-                    <td className="text-muted">{ep.status || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Seccion>
-      )}
 
       {esGlobal && (
         <Seccion icono={Building2} titulo="Wipe por edificio"
