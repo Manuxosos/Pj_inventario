@@ -573,23 +573,47 @@ app.get('/api/exportar', requireRol('admin', 'observador'), async (req, res) => 
 });
 
 // ── Historial de equipos ──────────────────────────────────────────────────────
+// ?desde / ?hasta (YYYY-MM-DD) son opcionales — sin ellos, el comportamiento
+// de siempre (últimos N). Con ellos, es la base del historial ampliado que
+// se abre desde "Actividad reciente" en Reportes; se permite un límite más
+// alto porque ahí se busca un rango concreto, no un feed corto.
 app.get('/api/historial', async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit) || 100, 200);
+    const { desde, hasta } = req.query;
+    const hayRango = /^\d{4}-\d{2}-\d{2}$/.test(desde || '') || /^\d{4}-\d{2}-\d{2}$/.test(hasta || '');
+    const limit = Math.min(parseInt(req.query.limit) || 100, hayRango ? 2000 : 200);
     const scope = scopeEdificio(req);
-    const params = [];
-    let cond = '';
-    if (scope != null) { params.push(scope); cond = `WHERE h.edificio_id = $${params.length}`; }
-    params.push(limit);
+    const { params, add } = mkParams();
+    let cond = 'WHERE 1=1';
+    if (scope != null) cond += ` AND h.edificio_id = ${add(scope)}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(desde)) cond += ` AND h.created_at >= ${add(desde)}::date`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(hasta)) cond += ` AND h.created_at < (${add(hasta)}::date + INTERVAL '1 day')`;
     const { rows } = await pool.query(
       `SELECT h.*, e.piso AS equipo_piso, e.marca_modelo AS equipo_modelo, e.numero_serie AS equipo_serie
        FROM historial_equipos h
        LEFT JOIN equipos e ON e.id = h.equipo_id
        ${cond}
-       ORDER BY h.created_at DESC LIMIT $${params.length}`,
+       ORDER BY h.created_at DESC LIMIT ${add(limit)}`,
       params
     );
     res.json(rows);
+  } catch (err) {
+    error500(res, err);
+  }
+});
+
+// GET /api/historial/rango — fecha del registro más antiguo (para que el
+// historial ampliado sepa hasta cuándo puede retroceder el filtro de fechas)
+app.get('/api/historial/rango', async (req, res) => {
+  try {
+    const scope = scopeEdificio(req);
+    const { params, add } = mkParams();
+    let cond = '';
+    if (scope != null) { cond = `WHERE edificio_id = ${add(scope)}`; }
+    const { rows } = await pool.query(
+      `SELECT MIN(created_at) AS desde FROM historial_equipos ${cond}`, params
+    );
+    res.json({ desde: rows[0]?.desde || null });
   } catch (err) {
     error500(res, err);
   }

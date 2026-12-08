@@ -61,9 +61,12 @@ export const deleteUsuario    = (id)       => api.delete(`/usuarios/${id}`).then
 export const getPermisosUsuarios = ()      => api.get('/usuarios/permisos').then(r => r.data);
 
 // Historial de equipos
-export const getHistorial       = (limit)    => api.get('/historial', { params: { limit } }).then(r => r.data);
-export const getHistorialEquipo = (id)       => api.get(`/historial/equipo/${id}`).then(r => r.data);
-export const updateNota         = (id, nota) => api.put(`/historial/${id}/nota`, { nota }).then(r => r.data);
+export const getHistorial         = (limit)        => api.get('/historial', { params: { limit } }).then(r => r.data);
+export const getHistorialEquipo   = (id)           => api.get(`/historial/equipo/${id}`).then(r => r.data);
+export const updateNota           = (id, nota)     => api.put(`/historial/${id}/nota`, { nota }).then(r => r.data);
+// Historial ampliado (modal "Ver historial completo" desde Reportes)
+export const getHistorialRango    = ()             => api.get('/historial/rango').then(r => r.data);
+export const getHistorialCompleto = (desde, hasta) => api.get('/historial', { params: { desde, hasta, limit: 2000 } }).then(r => r.data);
 
 // Tareas IT
 export const getTareas   = ()         => api.get('/tareas').then(r => r.data);
