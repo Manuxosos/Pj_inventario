@@ -291,6 +291,8 @@ export function DialogoEstado({ accion, ctx, onClose }) {
   const [fecha, setFecha] = useState(hoyInput());
   const [nota, setNota] = useState('');
   const [enviando, setEnviando] = useState(false);
+  // Dar de baja pide confirmar una segunda vez: no se deshace con un clic
+  const [confirmando, setConfirmando] = useState(false);
   const titulos = {
     tomar: `Tomar a ${p.nombre}`, no_tomar: `No tomar a ${p.nombre}`, baja: `Dar de baja a ${p.nombre}`,
     reingreso: `Reingreso de ${p.nombre}`, repostular: `${p.nombre} vuelve a postular`,
@@ -303,6 +305,7 @@ export function DialogoEstado({ accion, ctx, onClose }) {
     repostular: 'Vuelve a quedar como candidato. Su historial anterior se conserva en la línea de tiempo.',
   };
   const enviar = async () => {
+    if (accion === 'baja' && !confirmando) { setConfirmando(true); return; }
     setEnviando(true);
     const ok = await guardar(cambiarEstadoFicha(p.id, { accion, motivo: motivo || undefined, fecha, nota }), 'Estado actualizado');
     setEnviando(false);
@@ -328,10 +331,23 @@ export function DialogoEstado({ accion, ctx, onClose }) {
           <label className="form-group"><span className="form-label">Nota {motivo === 'otro' ? '(obligatoria)' : '(opcional)'}</span>
             <textarea className="form-input" rows={3} value={nota} onChange={e => setNota(e.target.value)} />
           </label>
+          {confirmando && (
+            <div className="fa-confirmar-baja" role="alertdialog">
+              <AlertTriangle size={18} />
+              <div>
+                <b>¿Seguro que quieres dar de baja a {p.nombre}?</b>
+                <span>Se abre el ticket para revocar sus accesos, se avisa por Telegram y queda pendiente suspender su correo y recuperar su equipo.</span>
+              </div>
+            </div>
+          )}
         </div>
         <div className="modal-footer">
-          <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-          <button className="btn btn-primary" disabled={enviando || (motivos && !motivo)} onClick={enviar}>{enviando ? 'Guardando…' : 'Confirmar'}</button>
+          {confirmando
+            ? <button className="btn btn-ghost" onClick={() => setConfirmando(false)}>Volver</button>
+            : <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>}
+          <button className={`btn ${confirmando ? 'btn-danger' : 'btn-primary'}`} disabled={enviando || (motivos && !motivo)} onClick={enviar}>
+            {enviando ? 'Guardando…' : confirmando ? 'Sí, dar de baja' : accion === 'baja' ? 'Continuar' : 'Confirmar'}
+          </button>
         </div>
       </div>
     </div>
