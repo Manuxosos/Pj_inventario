@@ -36,8 +36,9 @@ function Cantidad({ n }) {
     : <strong className="accesorio-cantidad accesorio-cantidad-cero" title="Sin stock">0</strong>;
 }
 
-export default function AccesorioCard({ categoria, titulo, Icono, atributoOptions, rol, esGlobal, edificioSel, refresh }) {
-  const puedeEditar = rol === 'admin' || rol === 'it';
+// `soloLectura`: nunca muestra edición (Reportes: el stock se ve, no se toca)
+export default function AccesorioCard({ categoria, titulo, Icono, atributoOptions, rol, esGlobal, edificioSel, refresh, soloLectura }) {
+  const puedeEditar = !soloLectura && (rol === 'admin' || rol === 'it');
   const mostrarTodos = esGlobal && edificioSel == null;
   const tieneAtributo = !!atributoOptions;
   const atributoLabelDe = (valor) => atributoOptions?.find(o => o.value === valor)?.label || valor;

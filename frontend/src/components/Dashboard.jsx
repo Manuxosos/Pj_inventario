@@ -1,22 +1,28 @@
+// Reportes: lo mismo que el resto del sistema, armado con el kit común
+// (migas, tarjetas de resumen, secciones y filas). Todo es para mirar: cada
+// tarjeta o barra lleva al inventario filtrado; nada se edita aquí.
 import { useState, useEffect, useMemo } from 'react';
 import { getEquipos, getHistorial } from '../api';
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend,
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
 } from 'recharts';
-import { Laptop, Headphones, Monitor, Smartphone, ArrowRight } from 'lucide-react';
+import { Laptop, Headphones, Monitor, Smartphone, ArrowRight, Layers, MemoryStick, BarChart3, History, Package, Settings } from 'lucide-react';
 import PisoAgentesModal from './PisoAgentesModal';
 import AccesorioCard from './AccesorioCard';
 import { AUDIFONO_TIPOS } from '../accesorioConfig';
 import { CAMPO_LABEL } from '../campoLabel';
 import { metaEstado, grupoRam, ordenRam, coloresRam, CAMPO_ICON } from '../semantica';
-import { EstadoBadge, GrupoChip } from './Etiquetas';
+import { EstadoBadge } from './Etiquetas';
+import { Pagina, Migas, TarjetasResumen, Seccion, FilaFicha } from './ui';
 import './Dashboard.css';
 
 // Gráficos de una sola serie (equipos por piso, por modelo) usan un solo
 // color: el cian de la marca. Pintar cada barra distinto sugería categorías
 // con significado propio y chocaba con los colores de estado.
 const COLOR_DATO = '#00e5ff';
+// Texto de los ejes: el mismo gris de --text-muted (contraste AA sobre la tarjeta)
+const TEXTO_EJE = '#93b6cc';
 
 const CustomTooltip = ({ active, payload, label }) => {
   if (!active || !payload?.length) return null;
@@ -37,7 +43,7 @@ const CustomLegend = ({ payload }) => (
   <ul className="custom-legend">
     {payload.map((entry, i) => (
       <li key={i} className="legend-item">
-        <span className="legend-dot" style={{ background: entry.color, boxShadow: `0 0 6px ${entry.color}` }} />
+        <span className="legend-dot" style={{ background: entry.color }} />
         <span className="legend-text">{entry.value}</span>
       </li>
     ))}
@@ -53,16 +59,18 @@ function fmtDate(iso) {
 
 // El stock de accesorios aquí es solo para ver: se repone desde el alta del
 // agente o el inventario, nunca desde Reportes (lo cargado una vez se ve en todos lados)
-export default function Dashboard({ onNavigate, onOpenEquipo, refresh, esGlobal, edificioSel }) {
+export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGlobal, edificioSel }) {
   const [todos,     setTodos]     = useState([]);
   const [loading,   setLoading]   = useState(true);
   const [actividad, setActividad] = useState([]);
-  const [pisoSeleccionado,   setPisoSeleccionado]   = useState(null);
+  const [pisoSeleccionado, setPisoSeleccionado] = useState(null);
 
   useEffect(() => {
-    getEquipos().then(d => { setTodos(d); setLoading(false); });
-    getHistorial(15).then(setActividad).catch(() => {});
-  }, [refresh]);
+    let vivo = true;
+    getEquipos().then(d => { if (vivo) { setTodos(d); setLoading(false); } });
+    getHistorial(15).then(h => vivo && setActividad(h)).catch(() => {});
+    return () => { vivo = false; };
+  }, [refresh, edificioSel]);
 
   const agentesPiso = useMemo(() => {
     if (!pisoSeleccionado) return [];
@@ -79,13 +87,29 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, esGlobal,
     return [...map.values()].sort((a, b) => a.localeCompare(b, 'es'));
   }, [pisoSeleccionado, todos]);
 
-  if (loading) return <DashboardSkeleton />;
+  const migas = (
+    <Migas items={[
+      { label: rol === 'admin' ? 'Administración' : 'Gastos y reportes', icono: <Settings size={13} />, to: rol === 'admin' ? '/gobernanza' : '/gastos' },
+      { label: 'Reportes' },
+    ]} />
+  );
+
+  if (loading) {
+    return (
+      <Pagina>
+        {migas}
+        <div className="skeleton-bar" style={{ height: 90, borderRadius: 14 }} />
+        <div className="skeleton-bar" style={{ height: 260, borderRadius: 14 }} />
+      </Pagina>
+    );
+  }
 
   const count = fn => todos.filter(fn).length;
-
-  const enUso    = count(e => e.estado === 'En uso');
-  const lista    = count(e => e.estado === 'Disponible');
-  const revision = count(e => e.estado === 'En revisión');
+  const nav = onNavigate || (() => {});
+  const tarjetaEstado = (estado, etiqueta, tono) => {
+    const { Icon, desc } = metaEstado(estado);
+    return { key: estado, icono: Icon, etiqueta, valor: count(e => e.estado === estado), tono, title: desc, onClick: () => nav({ estado }) };
+  };
 
   // Pisos
   const byPiso = Object.entries(
@@ -120,56 +144,45 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, esGlobal,
   const ramColor = coloresRam(ramGrupos);
   const byRam = ramGrupos.map(name => ({ name, value: ramMap[name], fill: ramColor[name] }));
 
-  const nav = onNavigate || (() => {});
+  const eje = { fontSize: 12, fill: TEXTO_EJE };
 
   return (
-    <div className="dashboard">
+    <Pagina>
+      {migas}
 
-      {/* KPIs */}
-      <div className="kpi-row">
-        <KpiCard value={todos.length} label="Total Equipos" color="var(--neon-cyan)" Icon={Laptop}
-          onClick={() => nav({})} />
-        <KpiEstado estado="En uso"      value={enUso}    label="En Uso"      onClick={() => nav({ estado: 'En uso' })} />
-        <KpiEstado estado="Disponible"  value={lista}    label="Disponibles" onClick={() => nav({ estado: 'Disponible' })} />
-        <KpiEstado estado="En revisión" value={revision} label="En Revisión" onClick={() => nav({ estado: 'En revisión' })} />
-      </div>
+      <TarjetasResumen items={[
+        { key: 'total', icono: Laptop, etiqueta: 'Total de equipos', valor: todos.length, tono: 'info', onClick: () => nav({}) },
+        tarjetaEstado('En uso', 'En uso', 'info'),
+        tarjetaEstado('Disponible', 'Disponibles', 'ok'),
+        tarjetaEstado('En revisión', 'En revisión', 'ambar'),
+      ]} />
 
-      <div className="accesorios-row">
-        <AccesorioCard categoria="audifonos" titulo="Audífonos disponibles" Icono={Headphones}
-          atributoOptions={AUDIFONO_TIPOS} rol="observador" esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
-        <AccesorioCard categoria="monitores" titulo="Monitores disponibles" Icono={Monitor}
-          rol="observador" esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
-        <AccesorioCard categoria="celulares" titulo="Celulares disponibles" Icono={Smartphone}
-          rol="observador" esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
-      </div>
+      <Seccion icono={Package} titulo="Stock de accesorios" ayuda="Solo para ver. Se entregan desde la ficha del agente y se reponen desde el inventario.">
+        <div className="dash-accesorios">
+          <AccesorioCard categoria="audifonos" titulo="Audífonos disponibles" Icono={Headphones} atributoOptions={AUDIFONO_TIPOS}
+            soloLectura rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
+          <AccesorioCard categoria="monitores" titulo="Monitores disponibles" Icono={Monitor}
+            soloLectura rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
+          <AccesorioCard categoria="celulares" titulo="Celulares disponibles" Icono={Smartphone}
+            soloLectura rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
+        </div>
+      </Seccion>
 
-      {/* Fila 1: Piso + RAM */}
-      <div className="dash-row-2col">
-
-        {/* Piso */}
-        <div className="dash-card card">
-          <h3 className="dash-card-title">Equipos por piso</h3>
-          <p className="dash-card-hint">Click en una barra para ver los agentes de ese piso</p>
+      <div className="dash-graficos">
+        <Seccion icono={Layers} titulo="Equipos por piso" ayuda="Toca una barra para ver los agentes de ese piso.">
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={byPiso} margin={{ top: 4, right: 10, left: -20, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,229,255,0.06)" vertical={false} />
-              <XAxis dataKey="piso" tick={{ fontSize: 12, fill: '#3a6a88' }}
-                axisLine={{ stroke: 'rgba(0,229,255,0.1)' }} tickLine={false} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#3a6a88' }}
-                axisLine={false} tickLine={false} />
+              <XAxis dataKey="piso" tick={eje} axisLine={{ stroke: 'rgba(0,229,255,0.1)' }} tickLine={false} />
+              <YAxis allowDecimals={false} tick={eje} axisLine={false} tickLine={false} />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0,229,255,0.08)' }} />
-              <Bar dataKey="total" name="Equipos" radius={[4, 4, 0, 0]} maxBarSize={40}
-                fill={COLOR_DATO} style={{ cursor: 'pointer', filter: `drop-shadow(0 0 4px ${COLOR_DATO}66)` }}
-                onClick={(data) => setPisoSeleccionado(data.piso)}>
-              </Bar>
+              <Bar dataKey="total" name="Equipos" radius={[4, 4, 0, 0]} maxBarSize={40} fill={COLOR_DATO} style={{ cursor: 'pointer' }}
+                onClick={(data) => setPisoSeleccionado(data.piso)} />
             </BarChart>
           </ResponsiveContainer>
-        </div>
+        </Seccion>
 
-        {/* RAM */}
-        <div className="dash-card card">
-          <h3 className="dash-card-title">RAM</h3>
-          <p className="dash-card-hint">De menor a mayor capacidad · click en un segmento para filtrar</p>
+        <Seccion icono={MemoryStick} titulo="RAM" ayuda="De menor a mayor capacidad. Toca un segmento para ver esos equipos.">
           <ResponsiveContainer width="100%" height={220}>
             <PieChart>
               <Pie data={byRam} dataKey="value" nameKey="name"
@@ -185,136 +198,63 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, esGlobal,
               <Legend content={() => <CustomLegend payload={byRam.map(r => ({ value: r.name, color: r.fill }))} />} />
             </PieChart>
           </ResponsiveContainer>
-        </div>
+        </Seccion>
 
-      </div>
-
-      {/* Fila 2: Modelos + Actividad reciente */}
-      <div className="dash-row-modelos-act">
-
-        {/* Modelos */}
-        <div className="dash-card card">
-          <h3 className="dash-card-title">Modelos de equipos</h3>
-          <p className="dash-card-hint">Click en una barra para ver esos equipos en el inventario</p>
+        <Seccion icono={BarChart3} titulo="Modelos de equipos" ayuda="Los 8 más comunes. Toca una barra para ver esos equipos en el inventario.">
           <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={byModelo} layout="vertical"
-              margin={{ top: 4, right: 30, left: 10, bottom: 4 }}>
+            <BarChart data={byModelo} layout="vertical" margin={{ top: 4, right: 30, left: 10, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,229,255,0.06)" horizontal={false} />
-              <XAxis type="number" allowDecimals={false}
-                tick={{ fontSize: 12, fill: '#3a6a88' }} axisLine={false} tickLine={false} />
-              <YAxis dataKey="modelo" type="category" width={155}
-                tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+              <XAxis type="number" allowDecimals={false} tick={eje} axisLine={false} tickLine={false} />
+              <YAxis dataKey="modelo" type="category" width={155} tick={eje} axisLine={false} tickLine={false} />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0,229,255,0.04)' }} />
-              <Bar dataKey="total" name="Equipos" radius={[0, 4, 4, 0]} maxBarSize={22}
-                fill={COLOR_DATO} style={{ cursor: 'pointer', filter: `drop-shadow(0 0 4px ${COLOR_DATO}66)` }}
-                onClick={(data) => nav({ modelo: data.modelo })}>
-              </Bar>
+              <Bar dataKey="total" name="Equipos" radius={[0, 4, 4, 0]} maxBarSize={22} fill={COLOR_DATO} style={{ cursor: 'pointer' }}
+                onClick={(data) => nav({ modelo: data.modelo })} />
             </BarChart>
           </ResponsiveContainer>
-        </div>
+        </Seccion>
 
-        {/* Actividad reciente */}
-        <div className="dash-card card dash-actividad-card">
-          <h3 className="dash-card-title">Actividad reciente</h3>
-          {actividad.length === 0 ? (
-            <p style={{ fontSize: 13, color: 'var(--text-muted)', padding: '12px 0' }}>Sin actividad registrada aún.</p>
-          ) : (
-            <div className="dash-feed">
-              {actividad.map((h, i) => (
-                <div key={h.id}
-                  className={`dash-feed-item dash-feed-clickable ${i < actividad.length - 1 ? 'dash-feed-border' : ''}`}
-                  onClick={() => onOpenEquipo?.(h.equipo_id)}>
-                  <span className="dash-feed-dot" />
-                  <div className="dash-feed-content">
-                    <div className="dash-feed-top">
-                      <span className="dash-feed-equipo">{h.equipo_modelo || `Equipo #${h.equipo_id}`}</span>
-                      {h.equipo_serie && <span className="dash-feed-serie">NS: {h.equipo_serie}</span>}
-                      {h.equipo_piso && <GrupoChip piso={h.equipo_piso} />}
-                      <span className="dash-feed-time">{fmtDate(h.created_at)}</span>
-                    </div>
-                    <FeedCambio h={h} />
-                    {h.nota && <span className="dash-feed-nota">"{h.nota}"</span>}
-                    <span className="dash-feed-usuario">por {h.usuario_nombre}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
+        <Seccion icono={History} titulo="Actividad reciente" contador={actividad.length || null} ayuda="Los últimos cambios en equipos. Toca uno para abrir su ficha.">
+          {actividad.length === 0
+            ? <p className="ui-ayuda">Sin actividad registrada aún.</p>
+            : (
+              <div className="ui-lista dash-actividad">
+                {actividad.map(h => {
+                  const Icono = CAMPO_ICON[h.campo] || Laptop;
+                  return (
+                    <FilaFicha key={h.id} onClick={() => onOpenEquipo?.(h.equipo_id)} icono={<Icono size={16} />}
+                      titulo={h.equipo_modelo || `Equipo #${h.equipo_id}`}
+                      detalle={[fmtDate(h.created_at), h.equipo_piso, `por ${h.usuario_nombre}`, h.nota && `“${h.nota}”`].filter(Boolean).join(' · ')}>
+                      <FeedCambio h={h} />
+                    </FilaFicha>
+                  );
+                })}
+              </div>
+            )}
+        </Seccion>
       </div>
 
       {pisoSeleccionado && (
         <PisoAgentesModal piso={pisoSeleccionado} agentes={agentesPiso} onClose={() => setPisoSeleccionado(null)} />
       )}
-
-    </div>
+    </Pagina>
   );
-}
-
-function KpiCard({ value, label, color, Icon, onClick, title }) {
-  return (
-    <div className="kpi-card kpi-tono" onClick={onClick} title={title} style={{ cursor: 'pointer', '--c': color }}>
-      <div className="kpi-icon"><Icon size={20} /></div>
-      <span className="kpi-num">{value}</span>
-      <span className="kpi-label">{label}</span>
-    </div>
-  );
-}
-
-// KPI de un estado de equipo: usa el color e icono reservados de ese estado,
-// los mismos que ven las etiquetas del inventario y los asientos de Agentes.
-function KpiEstado({ estado, ...props }) {
-  const { color, Icon, desc } = metaEstado(estado);
-  return <KpiCard {...props} color={color} Icon={Icon} title={desc} />;
 }
 
 const CAMPOS_EVENTO = { creacion: 'disponible', restauracion: 'disponible', eliminacion: 'baja' };
 
-// Una línea del historial: icono del campo + valor anterior (tachado) →
-// valor nuevo. Los cambios de estado se muestran con su etiqueta de estado.
+// Una línea del historial: campo + valor anterior (tachado) → valor nuevo.
+// Los cambios de estado se muestran con su etiqueta de estado.
 function FeedCambio({ h }) {
-  const Icon = CAMPO_ICON[h.campo];
   if (CAMPOS_EVENTO[h.campo]) {
-    return (
-      <span className="dash-feed-evento" style={{ '--c': `var(--estado-${CAMPOS_EVENTO[h.campo]})` }}>
-        {Icon && <Icon size={12} />} {h.valor_nuevo}
-      </span>
-    );
+    return <span className="dash-feed-evento" style={{ '--c': `var(--estado-${CAMPOS_EVENTO[h.campo]})` }}>{h.valor_nuevo}</span>;
   }
   const esEstado = h.campo === 'estado';
   return (
-    <div className="dash-feed-cambio">
-      <span className="dash-feed-campo">
-        {Icon && <Icon size={12} />} {CAMPO_LABEL[h.campo] || h.campo}:
-      </span>
+    <span className="dash-feed-cambio">
+      <span className="dash-feed-campo">{CAMPO_LABEL[h.campo] || h.campo}:</span>
       {esEstado && h.valor_ant ? <EstadoBadge estado={h.valor_ant} size={10} /> : <span className="dash-feed-ant">{h.valor_ant || '—'}</span>}
       <ArrowRight size={11} className="dash-feed-flecha" />
       {esEstado && h.valor_nuevo ? <EstadoBadge estado={h.valor_nuevo} size={10} /> : <span className="dash-feed-nuevo">{h.valor_nuevo || '—'}</span>}
-    </div>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <div className="dashboard">
-      <div className="kpi-row">
-        {[1, 2, 3, 4].map(i => (
-          <div key={i} className="kpi-card" style={{ gap: 10 }}>
-            <div className="skeleton-bar" style={{ width: 28, height: 28, borderRadius: '50%' }} />
-            <div className="skeleton-bar" style={{ width: '60%', height: 22 }} />
-            <div className="skeleton-bar" style={{ width: '80%' }} />
-          </div>
-        ))}
-      </div>
-      <div className="dash-row-2col">
-        {[1, 2].map(i => (
-          <div key={i} className="dash-card card" style={{ gap: 12 }}>
-            <div className="skeleton-bar" style={{ width: '40%' }} />
-            <div className="skeleton-bar" style={{ height: 180, borderRadius: 12 }} />
-          </div>
-        ))}
-      </div>
-    </div>
+    </span>
   );
 }
