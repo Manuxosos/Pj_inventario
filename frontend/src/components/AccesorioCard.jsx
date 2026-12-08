@@ -63,7 +63,19 @@ export default function AccesorioCard({ categoria, titulo, Icono, atributoOption
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { cargar(); setAgregando(false); setEditandoId(null); }, [refresh, mostrarTodos, edificioSel, categoria]);
+  // Al cambiar lo que se mira (edificio, categoría, recarga) se cierra la
+  // edición y se vuelve a cargar. El reinicio va en el render, no en el efecto.
+  const clave = [refresh, mostrarTodos, edificioSel, categoria].join('|');
+  const [claveVista, setClaveVista] = useState(clave);
+  if (clave !== claveVista) { setClaveVista(clave); setAgregando(false); setEditandoId(null); setLoading(true); }
+  useEffect(() => {
+    let vivo = true;
+    getAccesorios(categoria)
+      .then(rows => vivo && setItems(rows))
+      .catch(() => vivo && setItems([]))
+      .finally(() => vivo && setLoading(false));
+    return () => { vivo = false; };
+  }, [clave, categoria]);
 
   const empezarEditar = (item) => {
     setEditandoId(item.id);

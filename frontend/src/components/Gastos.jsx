@@ -103,8 +103,21 @@ export default function Gastos({ rol, esGlobal, edificioSel, edificios, refresh,
     if (puedeEditar) getGastosPendientes().then(setPendientes);
   };
 
-  useEffect(() => { cargar(); }, [refresh, mes, verTodos]);
-  useEffect(() => { cargarExtras(); }, [refresh, edificioSel]);
+  // Cambiar de mes o de vista muestra la carga desde el render; el efecto solo trae los datos
+  const clave = [refresh, mes, verTodos].join('|');
+  const [claveVista, setClaveVista] = useState(clave);
+  if (clave !== claveVista) { setClaveVista(clave); setLoading(true); }
+  useEffect(() => {
+    let vivo = true;
+    getGastos(verTodos ? {} : { mes }).then(g => { if (vivo) { setGastos(g); setLoading(false); } });
+    return () => { vivo = false; };
+  }, [clave, mes, verTodos]);
+  useEffect(() => {
+    let vivo = true;
+    getGastosResumenMensual().then(r => vivo && setResumenMensual(r));
+    if (puedeEditar) getGastosPendientes().then(p => vivo && setPendientes(p));
+    return () => { vivo = false; };
+  }, [refresh, edificioSel, puedeEditar]);
 
   const handleDelete = async () => {
     await deleteGasto(confirmDelete.id);

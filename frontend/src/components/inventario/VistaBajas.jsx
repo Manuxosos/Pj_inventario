@@ -5,7 +5,7 @@
 import { useState, useEffect } from 'react';
 import { Ban, Download, History, Trash2, Package } from 'lucide-react';
 import { Seccion, FilaFicha, Indicador } from '../ui';
-import { BAJA_CATEGORIA_LABEL } from '../BajaModal';
+import { BAJA_CATEGORIA_LABEL } from '../../bajaCategorias';
 import ConfirmModal from '../ConfirmModal';
 import { getBajas, deleteBaja, exportarBajas } from '../../api';
 import { rutaEquipo } from '../../recorrido';

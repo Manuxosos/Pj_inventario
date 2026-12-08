@@ -106,6 +106,9 @@ export default function Correos({ showToast }) {
     const n = d.alertasAgentes?.realineados?.length || 0;
     if (n > 0) toast(`Se corrigió el edificio/piso de ${n} ${n === 1 ? 'persona' : 'personas'} para que coincida con Agentes`);
   }).catch(e => setError(e?.response?.status === 403 ? (e.response.data?.error || 'No tienes acceso a Correos.') + '.' : 'No se pudieron cargar los correos.'));
+  // Solo al abrir: después recarga quien guarda (guardar → cargar). `cargar` usa
+  // el aviso del padre, que cambia en cada render; incluirlo recargaría sin fin.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { cargar(); getSeguridadProcedimientos().then(setProcesos).catch(() => {}); }, []);
 
   const guardar = async (promesa, ok) => {
@@ -307,16 +310,12 @@ export default function Correos({ showToast }) {
 
       {(vista === 'revisor' || atencion) && (
       <section className="correos-atencion" aria-label="Necesita atención">
-        {tarjetas.map(t => (
-          <button key={t.key} type="button"
-            className={`card correos-at correos-at-${t.tono} ${(t.revisor ? vista === 'revisor' && revAbierta === t.key : atencion === t.key) ? 'activo' : ''} ${t.n === 0 ? 'cero' : ''}`}
-            aria-pressed={t.revisor ? vista === 'revisor' && revAbierta === t.key : atencion === t.key}
-            onClick={() => (t.revisor ? abrirRevisor(t.key) : elegirAtencion(t.key))}>
-            <b>{t.n}</b>
-            <span>{t.label}</span>
-            <small>{t.n === 0 ? 'Todo en orden' : t.detalle}</small>
-          </button>
-        ))}
+        <TarjetasResumen items={tarjetas.map(t => ({
+          key: t.key, etiqueta: t.label, valor: t.n, detalle: t.n === 0 ? 'Todo en orden' : t.detalle,
+          tono: t.n === 0 ? 'ok' : t.tono,
+          activa: t.revisor ? vista === 'revisor' && revAbierta === t.key : atencion === t.key,
+          onClick: () => (t.revisor ? abrirRevisor(t.key) : elegirAtencion(t.key)),
+        }))} />
       </section>
       )}
 

@@ -16,12 +16,11 @@ export default function PapeleraModal({ onClose, onCambio, showToast }) {
   const [procesando, setProcesando] = useState(null);
   const [confirmarBorrado, setConfirmarBorrado] = useState(null); // { id, label }
 
-  const cargar = () => {
-    setLoading(true);
-    getPapelera().then(d => { setEquipos(d); setLoading(false); });
-  };
-
-  useEffect(() => { cargar(); }, []);
+  useEffect(() => {
+    let vivo = true;
+    getPapelera().then(d => { if (vivo) { setEquipos(d); setLoading(false); } });
+    return () => { vivo = false; };
+  }, []);
 
   const handleRestaurar = async (eq) => {
     setProcesando(eq.id);
@@ -30,7 +29,7 @@ export default function PapeleraModal({ onClose, onCambio, showToast }) {
       setEquipos(prev => prev.filter(e => e.id !== eq.id));
       onCambio?.();
       showToast?.('Equipo restaurado correctamente');
-    } catch (err) {
+    } catch {
       showToast?.('Error al restaurar el equipo', 'error');
     } finally {
       setProcesando(null);
@@ -44,7 +43,7 @@ export default function PapeleraModal({ onClose, onCambio, showToast }) {
       await eliminarDefinitivo(confirmarBorrado.id);
       setEquipos(prev => prev.filter(e => e.id !== confirmarBorrado.id));
       showToast?.('Equipo eliminado definitivamente');
-    } catch (err) {
+    } catch {
       showToast?.('Error al eliminar el equipo', 'error');
     } finally {
       setProcesando(null);

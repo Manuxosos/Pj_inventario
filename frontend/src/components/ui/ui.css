@@ -49,6 +49,8 @@
   background: var(--glass-bg); border: 1px solid var(--border); border-left: 3px solid var(--t); color: var(--text); }
 button.ui-tarjeta { cursor: pointer; }
 button.ui-tarjeta:hover { border-color: var(--t); }
+.ui-tarjeta.activa { border-color: var(--t); background: color-mix(in srgb, var(--t) 10%, transparent); }
+.ui-tarjeta-det { font-size: var(--fs-xs); color: var(--text-muted); }
 .ui-tarjeta-etq { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-muted); }
 .ui-tarjeta-etq svg { color: var(--t); }
 .ui-tarjeta b { font-size: var(--fs-xl); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

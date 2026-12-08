@@ -1,19 +1,14 @@
-import { useState, useEffect, Fragment } from 'react';
+import { useState, Fragment } from 'react';
 import {
-  ShieldCheck, Building2, KanbanSquare, Workflow, AlertTriangle, CircleCheck,
-  Layers, ListChecks, FileText, Plus, Trash2, X, ChevronRight, User, Bot,
+  Layers, Plus, Trash2, X, ChevronRight, User, Bot,
 } from 'lucide-react';
 import {
-  getSeguridadCatalogos,
-  getSeguridadRiesgos, crearSeguridadRiesgo, actualizarSeguridadRiesgo, borrarSeguridadRiesgo,
-  getSeguridadControles, crearSeguridadControl, actualizarSeguridadControl, borrarSeguridadControl,
-  getSeguridadActivos, crearSeguridadActivo, actualizarSeguridadActivo, borrarSeguridadActivo,
-  getSeguridadAcciones, crearSeguridadAccion, actualizarSeguridadAccion, borrarSeguridadAccion,
-  getSeguridadProcedimientos,
+  crearSeguridadRiesgo, actualizarSeguridadRiesgo, borrarSeguridadRiesgo,
+  crearSeguridadControl, actualizarSeguridadControl, borrarSeguridadControl,
+  crearSeguridadActivo, actualizarSeguridadActivo, borrarSeguridadActivo,
 } from '../api';
 import ConfirmModal from './ConfirmModal';
 import EdificioIso from './EdificioIso';
-import { ListaProcedimientos } from './Procesos';
 import './Seguridad.css';
 
 // ── Catálogos de presentación (color + icono + texto, nunca solo color) ────
@@ -36,11 +31,6 @@ const CLASIF_META = {
   interna:      { label: '🟢 Interna',      color: 'var(--seg-verde)' },
   confidencial: { label: '🟡 Confidencial', color: 'var(--seg-amarillo)' },
   restringida:  { label: '🔴 Restringida',  color: 'var(--seg-rojo)' },
-};
-const FASE_META = {
-  ahora:  { label: 'Ahora',       color: 'var(--seg-rojo)' },
-  '30_60': { label: '30–60 días', color: 'var(--seg-amarillo)' },
-  '60_90': { label: '60–90 días', color: 'var(--seg-verde)' },
 };
 const TIPO_ACTIVO = { informacion: 'Información', aplicacion: 'Aplicación' };
 
@@ -214,29 +204,6 @@ function ActivoForm({ cat, inicial, onGuardar, onCancelar }) {
       <input className="form-input" placeholder="Nota del dueño (ej. super_admin)" value={f.dueno_nota} onChange={e => setF({ ...f, dueno_nota: e.target.value })} style={{ width: 160 }} />
       <input className="form-input" placeholder="Ubicación" value={f.ubicacion} onChange={e => setF({ ...f, ubicacion: e.target.value })} style={{ minWidth: 160, flex: 1 }} />
       <SelectEdificio value={f.edificio_id} edificios={cat.edificios} onChange={v => setF({ ...f, edificio_id: v })} />
-      <div className="seg-form-botones">
-        <button type="submit" className="btn btn-primary btn-sm">Guardar</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancelar}>Cancelar</button>
-      </div>
-    </form>
-  );
-}
-
-function AccionForm({ cat, riesgos, controles, inicial, onGuardar, onCancelar }) {
-  const [f, setF] = useState(inicial || {
-    descripcion: '', nota_referencia: '', fase: 'ahora', orden: 0, completado: false,
-    edificio_id: null, actor_ids: [], riesgo_ids: [], control_ids: [],
-  });
-  return (
-    <form className="card seguridad-form-nueva" onSubmit={e => { e.preventDefault(); if (f.descripcion.trim()) onGuardar(f); }}>
-      <input className="form-input" placeholder="Descripción de la acción" value={f.descripcion} onChange={e => setF({ ...f, descripcion: e.target.value })} style={{ minWidth: 260, flex: 1 }} required />
-      <select className="form-input seguridad-select" value={f.fase} onChange={e => setF({ ...f, fase: e.target.value })}>
-        {Object.entries(FASE_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
-      </select>
-      <SelectEdificio value={f.edificio_id} edificios={cat.edificios} onChange={v => setF({ ...f, edificio_id: v })} />
-      <ActorPicker actores={cat.actores} value={f.actor_ids} onChange={ids => setF({ ...f, actor_ids: ids })} />
-      <RefPicker label="Riesgos" opciones={riesgos.map(r => ({ id: r.id, label: r.titulo.slice(0, 36) }))} value={f.riesgo_ids} onChange={ids => setF({ ...f, riesgo_ids: ids })} />
-      <RefPicker label="Controles" opciones={controles.map(c => ({ id: c.id, label: c.nombre.slice(0, 36) }))} value={f.control_ids} onChange={ids => setF({ ...f, control_ids: ids })} />
       <div className="seg-form-botones">
         <button type="submit" className="btn btn-primary btn-sm">Guardar</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onCancelar}>Cancelar</button>
@@ -429,68 +396,6 @@ export function ActivosTab({ cat, activos, recargar, showToast }) {
   );
 }
 
-function PlanTab({ cat, riesgos, controles, acciones, recargar, showToast }) {
-  const [nuevo, setNuevo] = useState(false);
-  const [editando, setEditando] = useState(null);
-  const [borrando, setBorrando] = useState(null);
-
-  const crear = async (f) => {
-    try { await crearSeguridadAccion(f); setNuevo(false); await recargar(); showToast('Acción creada'); }
-    catch (err) { showToast(errMsg(err, 'No se pudo crear la acción'), 'error'); }
-  };
-  const actualizar = async (id, f) => {
-    try { await actualizarSeguridadAccion(id, f); setEditando(null); await recargar(); }
-    catch (err) { showToast(errMsg(err, 'No se pudo actualizar'), 'error'); }
-  };
-  const toggle = (a) => actualizar(a.id, { completado: !a.completado });
-  const borrar = async () => {
-    await borrarSeguridadAccion(borrando); setBorrando(null); await recargar(); showToast('Acción eliminada');
-  };
-
-  return (
-    <div>
-      <div className="seguridad-toolbar">
-        <button className="btn btn-primary btn-sm" onClick={() => setNuevo(v => !v)}><Plus size={14} /> Nueva acción</button>
-      </div>
-      {nuevo && <AccionForm cat={cat} riesgos={riesgos} controles={controles} onGuardar={crear} onCancelar={() => setNuevo(false)} />}
-      {Object.entries(FASE_META).map(([faseKey, meta]) => {
-        const items = acciones.filter(a => a.fase === faseKey);
-        if (items.length === 0) return null;
-        return (
-          <div key={faseKey} className="seguridad-categoria">
-            <h3 className="seguridad-categoria-titulo"><Badge color={meta.color} label={meta.label} /></h3>
-            <div className="seguridad-plan-lista">
-              {items.map(a => (
-                <Fragment key={a.id}>
-                  <div className={`seguridad-plan-item ${a.completado ? 'completado' : ''}`}>
-                    <input type="checkbox" checked={a.completado} onChange={() => toggle(a)} />
-                    <div className="seguridad-plan-cuerpo" onClick={() => setEditando(editando === a.id ? null : a.id)}>
-                      <span className="seguridad-plan-desc">{a.descripcion}</span>
-                      <span className="seguridad-plan-meta">
-                        {(a.riesgo_ids || []).join(', ')}{a.riesgo_ids?.length && a.control_ids?.length ? ' / ' : ''}{(a.control_ids || []).join(', ')}
-                        {a.nota_referencia && ` · ${a.nota_referencia}`}
-                        {(a.actores || []).length > 0 && ` · ${a.actores.map(x => x.nombre).join(', ')}`}
-                        {a.edificio_nombre && ` · ${a.edificio_nombre}`}
-                      </span>
-                    </div>
-                    <button className="btn-ghost btn-sm" onClick={() => setBorrando(a.id)} aria-label="Eliminar"><Trash2 size={14} /></button>
-                  </div>
-                  {editando === a.id && (
-                    <AccionForm cat={cat} riesgos={riesgos} controles={controles}
-                      inicial={{ ...a, actor_ids: (a.actores || []).map(x => x.id) }}
-                      onGuardar={f => actualizar(a.id, f)} onCancelar={() => setEditando(null)} />
-                  )}
-                </Fragment>
-              ))}
-            </div>
-          </div>
-        );
-      })}
-      {borrando && <ConfirmModal title="Eliminar acción" message="¿Eliminar esta acción del plan? No se puede deshacer." onConfirm={borrar} onCancel={() => setBorrando(null)} />}
-    </div>
-  );
-}
-
 // ═══════════════════════════════════ Vistas gráficas ═══════════════════════
 
 function nivelSeguridad(riesgosSubset, controlesSubset) {
@@ -544,54 +449,6 @@ export function EdificiosView({ cat, riesgos, controles }) {
   );
 }
 
-function KanbanView({ riesgos, controles, recargar, showToast }) {
-  const [modo, setModo] = useState('riesgos');
-  const [dragId, setDragId] = useState(null);
-  const columnas = modo === 'riesgos' ? Object.entries(EST_RIESGO_META) : Object.entries(EST_CTRL_META);
-  const items = modo === 'riesgos' ? riesgos : controles;
-
-  const soltar = async (estado) => {
-    if (dragId == null) return;
-    try {
-      if (modo === 'riesgos') await actualizarSeguridadRiesgo(dragId, { estado });
-      else await actualizarSeguridadControl(dragId, { estado });
-      await recargar();
-    } catch (err) { showToast(errMsg(err, 'No se pudo mover'), 'error'); }
-    setDragId(null);
-  };
-
-  return (
-    <div>
-      <div className="seguridad-toolbar">
-        <div className="seguridad-tabs">
-          <button className={`seguridad-tab ${modo === 'riesgos' ? 'active' : ''}`} onClick={() => setModo('riesgos')}>Riesgos</button>
-          <button className={`seguridad-tab ${modo === 'controles' ? 'active' : ''}`} onClick={() => setModo('controles')}>Controles</button>
-        </div>
-      </div>
-      <div className="seg-kanban">
-        {columnas.map(([key, meta]) => (
-          <div key={key} className="seg-kanban-col" onDragOver={e => e.preventDefault()} onDrop={() => soltar(key)}>
-            <div className="seg-kanban-col-titulo">
-              <Badge color={meta.color} label={meta.label} /> <span className="seg-kanban-count">{items.filter(i => i.estado === key).length}</span>
-            </div>
-            <div className="seg-kanban-col-cuerpo">
-              {items.filter(i => i.estado === key).map(i => (
-                <div key={i.id} className="seg-kanban-card" draggable onDragStart={() => setDragId(i.id)}>
-                  <strong>{i.id}</strong>
-                  <span>{i.titulo || i.nombre}</span>
-                  {modo === 'riesgos' && <Badge color={NIVEL_META[i.nivel].color} label={NIVEL_META[i.nivel].label} />}
-                  {modo === 'controles' && i.categoria_nombre && <Badge color="var(--neon-cyan)" label={i.categoria_nombre} />}
-                </div>
-              ))}
-              {items.filter(i => i.estado === key).length === 0 && <p className="seg-kanban-vacio">Suelta aquí</p>}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function FlujoView({ riesgos, controles, acciones }) {
   return (
     <div className="seg-flujo">
@@ -627,84 +484,6 @@ export function FlujoView({ riesgos, controles, acciones }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function ResumenCards({ riesgos, controles, acciones }) {
-  const altosAbiertos = riesgos.filter(r => r.nivel === 'alto' && r.estado !== 'resuelto').length;
-  const mediosAbiertos = riesgos.filter(r => r.nivel === 'medio' && r.estado !== 'resuelto').length;
-  const pctImplementado = controles.length ? Math.round(100 * controles.filter(c => c.estado === 'implementado').length / controles.length) : 0;
-  const accionesPendientes = acciones.filter(a => !a.completado).length;
-  return (
-    <div className="seguridad-resumen">
-      <div className="card seguridad-resumen-card"><span className="seguridad-resumen-num" style={{ color: 'var(--seg-rojo)' }}>{altosAbiertos}</span><span className="seguridad-resumen-label">Riesgos altos abiertos</span></div>
-      <div className="card seguridad-resumen-card"><span className="seguridad-resumen-num" style={{ color: 'var(--seg-amarillo)' }}>{mediosAbiertos}</span><span className="seguridad-resumen-label">Riesgos medios abiertos</span></div>
-      <div className="card seguridad-resumen-card"><span className="seguridad-resumen-num">{pctImplementado}%</span><span className="seguridad-resumen-label">Controles implementados</span></div>
-      <div className="card seguridad-resumen-card"><span className="seguridad-resumen-num">{accionesPendientes}</span><span className="seguridad-resumen-label">Acciones pendientes</span></div>
-    </div>
-  );
-}
-
-// ═══════════════════════════════════ Componente principal ══════════════════
-
-const TABS = [
-  { key: 'edificios', label: 'Edificios', Icon: Building2 },
-  { key: 'kanban', label: 'Kanban', Icon: KanbanSquare },
-  { key: 'flujo', label: 'Flujo', Icon: Workflow },
-  { key: 'riesgos', label: 'Riesgos', Icon: AlertTriangle },
-  { key: 'controles', label: 'Controles', Icon: CircleCheck },
-  { key: 'activos', label: 'Activos', Icon: Layers },
-  { key: 'plan', label: 'Plan de acción', Icon: ListChecks },
-  { key: 'procedimientos', label: 'Procedimientos', Icon: FileText },
-];
-
-export default function Seguridad({ showToast }) {
-  const [tab, setTab] = useState('edificios');
-  const [cat, setCat] = useState(null);
-  const [riesgos, setRiesgos] = useState([]);
-  const [controles, setControles] = useState([]);
-  const [activos, setActivos] = useState([]);
-  const [acciones, setAcciones] = useState([]);
-  const [procedimientos, setProcedimientos] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const cargarTodo = async () => {
-    const [c, r, co, ac, acc, pr] = await Promise.all([
-      getSeguridadCatalogos(), getSeguridadRiesgos(), getSeguridadControles(),
-      getSeguridadActivos(), getSeguridadAcciones(), getSeguridadProcedimientos(),
-    ]);
-    setCat(c); setRiesgos(r); setControles(co); setActivos(ac); setAcciones(acc); setProcedimientos(pr);
-    setLoading(false);
-  };
-  useEffect(() => { cargarTodo(); }, []);
-
-  if (loading || !cat) {
-    return <div className="seguridad-page"><div className="skeleton-bar" style={{ height: 220, borderRadius: 14 }} /></div>;
-  }
-
-  return (
-    <div className="seguridad-page">
-      <header className="seguridad-header">
-        <h1 className="seguridad-title"><ShieldCheck size={22} /> Seguridad</h1>
-        <p className="seguridad-sub">Riesgos, controles, activos y plan de acción de la empresa.</p>
-      </header>
-      <ResumenCards riesgos={riesgos} controles={controles} acciones={acciones} />
-      <nav className="seguridad-tabs">
-        {TABS.map(t => (
-          <button key={t.key} className={`seguridad-tab ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>
-            <t.Icon size={14} /> {t.label}
-          </button>
-        ))}
-      </nav>
-      {tab === 'edificios' && <EdificiosView cat={cat} riesgos={riesgos} controles={controles} />}
-      {tab === 'kanban' && <KanbanView riesgos={riesgos} controles={controles} recargar={cargarTodo} showToast={showToast} />}
-      {tab === 'flujo' && <FlujoView riesgos={riesgos} controles={controles} acciones={acciones} />}
-      {tab === 'riesgos' && <RiesgosTab cat={cat} riesgos={riesgos} controles={controles} recargar={cargarTodo} showToast={showToast} />}
-      {tab === 'controles' && <ControlesTab cat={cat} riesgos={riesgos} controles={controles} recargar={cargarTodo} showToast={showToast} />}
-      {tab === 'activos' && <ActivosTab cat={cat} activos={activos} recargar={cargarTodo} showToast={showToast} />}
-      {tab === 'plan' && <PlanTab cat={cat} riesgos={riesgos} controles={controles} acciones={acciones} recargar={cargarTodo} showToast={showToast} />}
-      {tab === 'procedimientos' && <ListaProcedimientos procedimientos={procedimientos} />}
     </div>
   );
 }

@@ -327,17 +327,6 @@
 /* ═══ Rediseño: atención + mapa edificio → piso → persona → ficha ═══ */
 .correos-buscar-top { flex: 0 1 280px; min-width: 200px; }
 
-.correos-atencion { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.correos-at { --c: var(--text-muted); display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; text-align: left; padding: 14px 16px; cursor: pointer; font: inherit; color: var(--text); transition: border-color var(--dur-rapida), box-shadow var(--dur-rapida); }
-.correos-at-rojo  { --c: var(--neon-pink); }
-.correos-at-ambar { --c: var(--neon-amber); }
-.correos-at b { grid-row: span 2; font-family: var(--font-display); font-size: 30px; line-height: 1; color: var(--c); min-width: 40px; }
-.correos-at span { font-weight: 600; font-size: var(--fs-md); }
-.correos-at small { color: var(--text-muted); font-size: var(--fs-xs); }
-.correos-at:hover { border-color: color-mix(in srgb, var(--c) 60%, transparent); }
-.correos-at.activo { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 22px color-mix(in srgb, var(--c) 18%, transparent); }
-.correos-at.cero { opacity: 0.55; }
-.correos-at.cero b { color: var(--neon-green); }
 
 .correos-barra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .correos-barra .correos-vistas { margin-left: 0; }
@@ -411,7 +400,6 @@
 @media (max-width: 760px) {
   .cm { grid-template-columns: 1fr; }
   .cm-edificio { position: static; }
-  .correos-atencion { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cm-ficha { animation: none; }
@@ -471,8 +459,6 @@
 
 
 /* ═══ Mapa 3D repartido + Revisor ═══ */
-.correos-atencion { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 1000px) { .correos-atencion { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .correos-tab-n { margin-left: 6px; min-width: 18px; height: 17px; padding: 0 5px; border-radius: var(--r-pill); display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 700; color: #1a1200; background: var(--neon-amber); }
 
 .cm { grid-template-columns: 290px minmax(0, 1fr) 340px; }

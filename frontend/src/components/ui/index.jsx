@@ -66,17 +66,20 @@ export function SiguientePaso({ etiqueta = 'Siguiente paso', texto, detalle, pas
   );
 }
 
-// Tarjetas de resumen: [{ key, icono, etiqueta, valor, tono: ok|ambar|rojo|neutro, onClick }]
+// Tarjetas de resumen: [{ key, icono, etiqueta, valor, detalle, tono: ok|ambar|rojo|neutro|info, onClick, activa }]
+// `activa`: la tarjeta es un filtro y está elegido (aria-pressed).
 export function TarjetasResumen({ items }) {
   return (
     <div className="ui-tarjetas">
-      {items.map(({ key, icono: Icono, etiqueta, valor, tono = 'neutro', onClick, title }) => {
+      {items.map(({ key, icono: Icono, etiqueta, valor, detalle, tono = 'neutro', onClick, title, activa }) => {
         // Sin acción es un dato, no un botón deshabilitado (lectores de pantalla y teclado)
         const Tag = onClick ? 'button' : 'div';
         return (
-          <Tag key={key} type={onClick ? 'button' : undefined} className={`ui-tarjeta ui-tono-${tono}`} onClick={onClick} title={title}>
+          <Tag key={key} type={onClick ? 'button' : undefined} className={`ui-tarjeta ui-tono-${tono} ${activa ? 'activa' : ''}`} onClick={onClick} title={title}
+            aria-pressed={onClick && activa != null ? !!activa : undefined}>
             <span className="ui-tarjeta-etq">{Icono && <Icono size={14} />} {etiqueta}</span>
             <b>{valor}</b>
+            {detalle && <small className="ui-tarjeta-det">{detalle}</small>}
           </Tag>
         );
       })}

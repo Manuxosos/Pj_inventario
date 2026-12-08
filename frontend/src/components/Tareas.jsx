@@ -50,7 +50,16 @@ export default function Tareas({ rol, miId, refresh }) {
     });
   };
 
-  useEffect(() => { cargar(); }, [refresh]);
+  useEffect(() => {
+    let vivo = true;
+    Promise.all([getTareas(), getUsuariosAsign()]).then(([t, u]) => {
+      if (!vivo) return;
+      setTareas(t);
+      setUsuarios(u);
+      setLoading(false);
+    });
+    return () => { vivo = false; };
+  }, [refresh]);
 
   const handleDelete = async (t) => {
     if (!confirm(`¿Eliminar la tarea "${t.titulo}"?`)) return;
