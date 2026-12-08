@@ -1,8 +1,14 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Zap, Wifi, WifiOff, CircleSlash, Building2, Laptop, History, AlertTriangle, RefreshCw } from 'lucide-react';
 import { getBotonMagicoEstado, getBotonMagicoHistorial, dispararWipe } from '../api';
-import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Seccion, FilaFicha, Indicador } from './ui';
+import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Seccion, Indicador } from './ui';
 import { fmtDate } from './Dashboard';
+
+// TODO: confirmar con un ejemplo real qué texto exacto devuelve el servicio
+// para "conectado ahora" — por ahora se asume que contiene "online".
+function esOnline(ep) {
+  return !!ep && /online/i.test(ep.status || '');
+}
 
 // Reservado a admin y a la(s) cuenta(s) con puede_wipe=true (ver App.jsx y
 // requirePuedeWipe en server.js, que vuelve a revisar esto contra la BD en
@@ -39,9 +45,57 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
   const resumen = useMemo(() => {
     const lista = equipos || [];
     const conAgente = lista.filter(e => e.action1);
-    const online = conAgente.filter(e => /online/i.test(e.action1.status || '')).length;
+    const online = conAgente.filter(e => esOnline(e.action1)).length;
     return { total: lista.length, online, offline: conAgente.length - online, sinAgente: lista.length - conAgente.length };
   }, [equipos]);
+
+  // Agrupados por edificio para que se vea separado por organización, igual
+  // que el resto de la app. Si todo es un solo edificio (vista filtrada), no
+  // tiene sentido mostrar el encabezado del grupo.
+  const gruposPorEdificio = useMemo(() => {
+    const porEdificio = new Map();
+    for (const eq of filtrados) {
+      const key = eq.edificio_nombre || 'Sin edificio';
+      if (!porEdificio.has(key)) porEdificio.set(key, []);
+      porEdificio.get(key).push(eq);
+    }
+    return [...porEdificio.entries()];
+  }, [filtrados]);
+
+  // Fila propia (no FilaFicha): esta fila no navega a ningún lado, y lleva un
+  // botón de acción real adentro — anidar un <button> dentro del <button> que
+  // arma FilaFicha es HTML inválido y rompe la hidratación.
+  const renderFilaEquipo = (eq) => {
+    const ep = eq.action1;
+    const online = ep && esOnline(ep);
+    const tono = ep ? (online ? 'ok' : 'rojo') : 'neutro';
+    return (
+      <div key={eq.equipo_id} className="ui-fila" style={{ cursor: 'default' }}>
+        <span className="ui-fila-icono"><Laptop size={16} /></span>
+        <span className="ui-fila-txt">
+          <b>{eq.marca_modelo || eq.numero_serie || `Equipo #${eq.equipo_id}`}{eq.id_activo && <span className="ui-codigo">{eq.id_activo}</span>}</b>
+          <small>{[eq.edificio_nombre, eq.numero_serie, eq.responsable].filter(Boolean).join(' · ')}</small>
+        </span>
+        <span className="ui-fila-extra">
+          {ep ? (
+            <Indicador tono={tono} title={ep.last_seen ? `Última conexión: ${fmtDate(ep.last_seen)}` : ''}>
+              <span style={{ color: `var(--${online ? 'neon-green' : 'neon-pink'})`, display: 'inline-flex' }}>
+                {online ? <Wifi size={12} /> : <WifiOff size={12} />}
+              </span>
+              {ep.status || 'Desconocido'}
+            </Indicador>
+          ) : (
+            <Indicador tono="neutro"><CircleSlash size={12} /> Sin agente</Indicador>
+          )}
+          <button className="btn btn-danger btn-sm" disabled={!ep}
+            title={ep ? 'Formatear este equipo de forma remota' : 'Este equipo no tiene el agente de wipe remoto instalado'}
+            onClick={() => setConfirmando({ tipo: 'equipo', equipo: eq })}>
+            Wipe
+          </button>
+        </span>
+      </div>
+    );
+  };
 
   const dispararEquipo = async (eq, confirmacion) => {
     await dispararWipe({ modo: 'equipo', equipo_id: eq.equipo_id, confirmacion });
@@ -96,32 +150,17 @@ export default function BotonMagico({ esGlobal, edificioSel, edificios, showToas
           <div className="skeleton-bar" style={{ height: 160, borderRadius: 12 }} />
         ) : filtrados.length === 0 ? (
           <p className="ui-ayuda">{buscar ? 'Nada coincide con la búsqueda.' : 'No hay equipos para mostrar.'}</p>
+        ) : gruposPorEdificio.length <= 1 ? (
+          <div className="ui-lista">{filtrados.map(renderFilaEquipo)}</div>
         ) : (
-          <div className="ui-lista">
-            {filtrados.map(eq => {
-              const ep = eq.action1;
-              const online = ep && /online/i.test(ep.status || '');
-              return (
-                <FilaFicha key={eq.equipo_id} icono={<Laptop size={16} />}
-                  titulo={eq.marca_modelo || eq.numero_serie || `Equipo #${eq.equipo_id}`}
-                  codigo={eq.id_activo}
-                  detalle={[eq.edificio_nombre, eq.numero_serie, eq.responsable].filter(Boolean).join(' · ')}
-                  estado={ep ? (
-                    <Indicador tono={online ? 'ok' : 'rojo'} title={ep.last_seen ? `Última conexión: ${fmtDate(ep.last_seen)}` : ''}>
-                      {online ? <Wifi size={12} /> : <WifiOff size={12} />} {ep.status || 'Desconocido'}
-                    </Indicador>
-                  ) : (
-                    <Indicador tono="neutro"><CircleSlash size={12} /> Sin agente</Indicador>
-                  )}>
-                  <button className="btn btn-danger btn-sm" disabled={!ep}
-                    title={ep ? 'Formatear este equipo de forma remota' : 'Este equipo no tiene el agente de wipe remoto instalado'}
-                    onClick={() => setConfirmando({ tipo: 'equipo', equipo: eq })}>
-                    Wipe
-                  </button>
-                </FilaFicha>
-              );
-            })}
-          </div>
+          gruposPorEdificio.map(([nombre, items]) => (
+            <div key={nombre} style={{ marginBottom: 18 }}>
+              <h4 style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 8px', color: 'var(--text-muted)', fontSize: 13, textTransform: 'uppercase', letterSpacing: '.04em' }}>
+                <Building2 size={13} /> {nombre}
+              </h4>
+              <div className="ui-lista">{items.map(renderFilaEquipo)}</div>
+            </div>
+          ))
         )}
       </Seccion>
 
