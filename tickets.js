@@ -428,7 +428,18 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       let actualizado = null;
       if (b.estado === 'resuelto') actualizado = await aplicarEntregas(client, req, await tiposDe(client, t), t.equipo_id);
       await client.query('COMMIT');
-      res.json({ ...(await cargarTicket(pool, id, req)), equipo_actualizado: actualizado });
+      const tk = await cargarTicket(pool, id, req);
+      res.json({ ...tk, equipo_actualizado: actualizado });
+      // Aviso a Telegram al resolver (los de alta y baja tienen sus propios avisos)
+      if (b.estado === 'resuelto' && !CATEGORIAS_CRED.includes(t.categoria) && tk) {
+        const min = Math.max(0, Math.round((Date.now() - new Date(t.created_at).getTime()) / 60000));
+        emitir('ticket_resuelto', {
+          ticket_id: id, edificio_id: tk.edificio_id ?? t.edificio_id, edificio: tk.edificio_nombre ?? null, tipo: tk.tipo_nombre || '',
+          agente: tk.persona_nombre || null, equipo: tk.equipo_activo || tk.equipo_serie || null,
+          duracion: min < 60 ? `${min} min` : min < 1440 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`,
+          nota: nota || null, usuario: quien(req),
+        });
+      }
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       error500(res, err);

@@ -1805,6 +1805,8 @@ app.use('/api/correos', require('./correos')({ pool, error500, usuarioActual, ni
 
 // Ficha única del agente: identidad, ciclo de vida, RRHH, perfiles, documentos
 app.use('/api/fichas', fichaAgente({ pool, error500, esSuperAdmin, scopeEdificio }));
+// Subir agentes desde Excel (una fila por agente con correo, sistemas y equipo)
+app.use('/api/importar-agentes', require('./importarAgentes')({ pool, error500 }));
 app.use('/api/recorrido', require('./recorrido')({ pool, error500 }));
 app.use('/api/cola', require('./tickets')({ pool, error500, scopeEdificio, requireRol }));
 // Evidencias del SGSI (las automáticas salen de altas y bajas; ver evidencias.js)

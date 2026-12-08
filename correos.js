@@ -1526,3 +1526,8 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
 
   return r;
 };
+// Para la carga de agentes desde Excel (importarAgentes.js): mismo cifrado
+// de claves de correo y mismo lector de CSV.
+module.exports.cifrar = cifrar;
+module.exports.descifrar = descifrar;
+module.exports.parseCsv = parseCsv;

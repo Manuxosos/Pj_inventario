@@ -1,0 +1,7 @@
+.sub-paso { display: flex; flex-direction: column; gap: 12px; }
+.sub-lineas { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); }
+.sub-archivo { display: flex; align-items: center; gap: 10px; padding: 22px; border: 1px dashed var(--border); border-radius: var(--r-md); cursor: pointer; color: var(--text-muted); }
+.sub-archivo:hover { border-color: var(--neon-cyan, currentColor); }
+.sub-archivo input { display: none; }
+.sub-titulo { margin: 6px 0 0; font-size: var(--fs-sm); }
+.sub-faltan { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }

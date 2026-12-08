@@ -13,6 +13,7 @@
 const express = require('express');
 const personasReg = require('./personas');
 const { registrarEvento, SIN_RECURSOS } = require('./fichaAgente');
+const { emitir } = require('./eventos');
 
 const BODEGA = 'BODEGA';
 const txt = (v, max = 500) => String(v ?? '').trim().slice(0, max);
@@ -44,6 +45,23 @@ async function init(pool) {
 }
 
 module.exports = function inventarioRouter({ pool, error500, requireRol, scopeEdificio }) {
+  // Aviso a Telegram de entregas y devoluciones (después de confirmar)
+  async function avisar(evento, { persona_id, edificio_id, ...extra }, req) {
+    try {
+      let p = null;
+      if (persona_id) {
+        ({ rows: [p] } = await pool.query(
+          `SELECT p.id, p.nombre, p.piso, p.equipo AS mesa, o.edificio_id, e.nombre AS edificio
+             FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id LEFT JOIN edificios e ON e.id = o.edificio_id
+            WHERE p.id = $1`, [persona_id]));
+      }
+      const edId = p?.edificio_id ?? edificio_id ?? null;
+      const ed = p?.edificio ?? (edId ? (await pool.query('SELECT nombre FROM edificios WHERE id = $1', [edId])).rows[0]?.nombre : null);
+      emitir(evento, { ...extra, edificio_id: edId, edificio: ed, nombre: p?.nombre, codigo: p ? personasReg.codigoAgente(p.id) : null,
+        piso: p?.piso, mesa: p?.mesa, usuario: quien(req) });
+    } catch (err) { console.error('[inventario] aviso', evento, err.message); }
+  }
+
   const listo = require('./database').initPromise.then(() => init(pool)).catch(e => console.error('inventario.init', e));
   const r = express.Router();
   r.use((req, res, next) => { listo.then(() => next()); });
@@ -169,9 +187,11 @@ module.exports = function inventarioRouter({ pool, error500, requireRol, scopeEd
         await registrarEvento(db, anterior, { tipo: 'nota', titulo: `Se le retiró el equipo ${etiqueta(eq)}`, nuevo: `Reasignado a ${agente.persona.nombre}`, nota }, usuarioDe(req));
       }
       await registrarEvento(db, agente.persona.id, { tipo: 'nota', titulo: `Se le asignó el equipo ${etiqueta(eq)}`, nuevo: eq.marca_modelo || '', nota }, usuarioDe(req));
-      return { ok: true, agente: agente.persona.nombre };
+      return { ok: true, agente: agente.persona.nombre, aviso: { persona_id: agente.persona.id, edificio_id: eq.edificio_id, equipo: `${etiqueta(eq)}${eq.marca_modelo ? ` · ${eq.marca_modelo}` : ''}` } };
     });
-    res.json(out);
+    const { aviso, ...resto } = out;
+    res.json(resto);
+    avisar('equipo_asignado', aviso, req);
   }));
 
   // POST /equipos/:id/devolver { nota, a_bodega = true }
@@ -186,9 +206,12 @@ module.exports = function inventarioRouter({ pool, error500, requireRol, scopeEd
       if (eq.persona_id) {
         await registrarEvento(db, eq.persona_id, { tipo: 'nota', titulo: `Devolvió el equipo ${etiqueta(eq)}`, nuevo: bodega ? 'A bodega' : 'Disponible', nota }, usuarioDe(req));
       }
-      return { ok: true, bodega: !!bodega };
+      return { ok: true, bodega: !!bodega, aviso: { persona_id: eq.persona_id, edificio_id: eq.edificio_id, equipo: `${etiqueta(eq)}${eq.marca_modelo ? ` · ${eq.marca_modelo}` : ''}`,
+        destino: enReparacion ? 'En reparación' : bodega ? 'En bodega, disponible' : 'Disponible' } };
     });
-    res.json(out);
+    const { aviso, ...resto } = out;
+    res.json(resto);
+    avisar('equipo_devuelto', aviso, req);
   }));
 
   // POST /equipos/:id/reparacion { motivo, nota, quitar_agente }
@@ -295,9 +318,11 @@ module.exports = function inventarioRouter({ pool, error500, requireRol, scopeEd
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         [p.id, s.edificio_id, s.id, s.categoria, s.modelo, s.atributo, nota, quien(req)]);
       await registrarEvento(db, p.id, { tipo: 'nota', titulo: `Se le entregó ${s.modelo} (${s.categoria})`, nuevo: 'Del stock del edificio', nota }, usuarioDe(req));
-      return { ok: true, id: a.id };
+      return { ok: true, id: a.id, aviso: { persona_id: p.id, edificio_id: s.edificio_id, accesorio: `${s.modelo} (${s.categoria})` } };
     });
-    res.status(201).json(out);
+    const { aviso, ...resto } = out;
+    res.status(201).json(resto);
+    avisar('equipo_asignado', aviso, req);
   }));
 
   // POST /accesorios/:aid/devolver { a_stock = true, nota } — el agente lo
@@ -311,9 +336,11 @@ module.exports = function inventarioRouter({ pool, error500, requireRol, scopeEd
       await db.query(`UPDATE persona_accesorios SET hasta = NOW(), nota = CONCAT_WS(' · ', NULLIF(nota, ''), NULLIF($2::text, '')) WHERE id = $1`, [a.id, nota]);
       if (aStock) await db.query('UPDATE accesorios_stock SET cantidad = cantidad + 1 WHERE id = $1', [a.stock_id]);
       await registrarEvento(db, a.persona_id, { tipo: 'nota', titulo: `Devolvió ${a.modelo} (${a.categoria})`, nuevo: aStock ? 'Vuelve al stock' : 'No vuelve al stock', nota }, usuarioDe(req));
-      return { ok: true, a_stock: aStock };
+      return { ok: true, a_stock: aStock, aviso: { persona_id: a.persona_id, edificio_id: a.edificio_id, accesorio: `${a.modelo} (${a.categoria})`, destino: aStock ? 'Vuelve al stock' : 'No vuelve al stock' } };
     });
-    res.json(out);
+    const { aviso, ...resto } = out;
+    res.json(resto);
+    avisar('equipo_devuelto', aviso, req);
   }));
 
   // GET /accesorios-entregados — accesorios en manos de agentes (vista Stock)

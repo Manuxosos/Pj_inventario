@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, IdCard, UserPlus, Building2, Hourglass, UserCheck, UserX, UserMinus, Users } from 'lucide-react';
+import { Search, IdCard, UserPlus, Building2, Hourglass, UserCheck, UserX, UserMinus, Users, FileSpreadsheet } from 'lucide-react';
 import { getFichas } from '../api';
 import { EstadoAgente } from './EnlaceFicha';
 import { fmtFecha, rutaFicha } from '../fichaAgente';
 import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Seccion } from './ui';
+import SubirAgentes from './SubirAgentes';
 import './FichaAgente.css';
 
 // Personas por etapa del ciclo de vida (candidatos, en ingreso, activos, no
@@ -17,12 +18,15 @@ const GRUPOS = [
   ['', 'Todos', null, Users],
 ];
 
-export default function IngresoAgentes({ refresh }) {
+export default function IngresoAgentes({ refresh, rol, showToast }) {
   const navigate = useNavigate();
   const [grupo, setGrupo] = useState('candidato,tomado');
   const [q, setQ] = useState('');
   const [datos, setDatos] = useState({ personas: [], conteo: {} });
   const [cargando, setCargando] = useState(true);
+  const [subir, setSubir] = useState(false);
+  // Subir agentes: admin e IT (el observador no ve el botón)
+  const puedeSubir = rol === 'admin' || rol === 'it';
 
   const cargar = useCallback(() => getFichas({ estado: grupo || undefined, q: q.trim() || undefined })
     .then(setDatos).catch(() => {}).finally(() => setCargando(false)), [grupo, q]);
@@ -38,7 +42,13 @@ export default function IngresoAgentes({ refresh }) {
     <Pagina>
       <Migas items={[{ label: 'Edificios', to: '/edificios', icono: <Building2 size={13} /> }, { label: 'Ingresos y bajas' }]} />
       <CabeceraFicha icono={UserPlus} titulo="Ingresos y bajas"
-        subtitulo="Cada persona según su etapa: candidatos, en ingreso, activos, no tomados y bajas. Toca una fila para abrir su ficha." />
+        subtitulo="Cada persona según su etapa: candidatos, en ingreso, activos, no tomados y bajas. Toca una fila para abrir su ficha."
+        acciones={puedeSubir && (
+          <button type="button" className="btn btn-primary" data-escritura onClick={() => setSubir(true)}>
+            <FileSpreadsheet size={15} /> Subir agentes (Excel)
+          </button>
+        )} />
+      {subir && <SubirAgentes onCerrar={() => setSubir(false)} onHecho={cargar} showToast={showToast} />}
       {/* Las tarjetas eligen la etapa (la elegida queda en cian) */}
       <TarjetasResumen items={GRUPOS.map(([k, txt, estados, Icono]) => ({
         key: k || 'todos', icono: Icono, etiqueta: txt, valor: contar(estados), tono: grupo === k ? 'info' : 'neutro', onClick: () => setGrupo(k),

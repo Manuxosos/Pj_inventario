@@ -10,6 +10,7 @@
 // Permisos: admin todo; IT solo personas de su edificio (por su oficina, sus
 // equipos o una pertenencia vigente); observador solo lectura, sin ver
 // documentos y con el número de documento enmascarado.
+const { nombrePropio, limpiarDocumento, correoValido } = require('./validar');
 const express = require('express');
 const personasReg = require('./personas');
 const cat = require('./catalogosAgente');
@@ -40,7 +41,7 @@ const fechaValida = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || '')) ? String
 const fechaLocal = (d) => { const f = new Date(d); return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`; };
 const hoy = () => fechaLocal(new Date());
 const txt = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
-const tituloNombre = (s) => String(s || '').toLowerCase().replace(/(^|[\s'.-])\p{L}/gu, m => m.toUpperCase()).trim();
+const tituloNombre = (s) => nombrePropio(s); // validar.js: misma regla en alta, ficha y Excel
 
 class ErrorFicha extends Error {
   constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; }
@@ -86,6 +87,14 @@ async function registrarHistorial(db, p, campo, ant, nuevo, usuario) {
     `INSERT INTO correo_historial (persona_id, persona_nombre, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo)
      VALUES ($1,$2,$3,$4,$5,$6,$7)`,
     [p.id, p.nombre, usuario.id ?? null, usuario.nombre || 'Sistema', campo, String(ant ?? ''), String(nuevo ?? '')]);
+}
+
+// La oficina (de Correos) de un edificio: la que se llama igual, si hay varias.
+// ed = { id, nombre }. Devuelve { id } o undefined si el edificio no tiene.
+async function oficinaDelEdificio(db, ed) {
+  const { rows: [of] } = await db.query(
+    `SELECT id FROM correo_oficinas WHERE edificio_id = $1 ORDER BY (UPPER(TRIM(nombre)) = UPPER(TRIM($2))) DESC, id LIMIT 1`, [ed.id, ed.nombre]);
+  return of;
 }
 
 // Pertenencia: al cambiar de oficina se cierra la vigente y se abre la nueva.
@@ -381,10 +390,13 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     const nombreReal = tituloNombre(txt(b.nombre_real, 200));
     const nombre = tituloNombre(txt(b.nombre, 200)) || nombreReal;
     const docTipo = txt(b.doc_tipo, 40);
-    const docNumero = normDoc(b.doc_numero);
+    const docLimpio = limpiarDocumento(docTipo, b.doc_numero);
+    if (docLimpio.error) throw new ErrorFicha(400, docLimpio.error.charAt(0).toUpperCase() + docLimpio.error.slice(1));
+    const docNumero = normDoc(docLimpio.valor);
     const oficina = b.oficina_id ? Number(b.oficina_id) : null;
     const jerarquia = b.jerarquia || 'Agente';
     if (!nombreReal) throw new ErrorFicha(400, 'Falta el nombre real (como figura en el documento)');
+    if (/\d/.test(nombreReal)) throw new ErrorFicha(400, 'El nombre no lleva números');
     if (!cat.ids(cat.TIPOS_DOCUMENTO).includes(docTipo)) throw new ErrorFicha(400, 'Elige el tipo de documento');
     if (docNumero.length < 4) throw new ErrorFicha(400, 'Falta el número de documento');
     if (!cat.ids(cat.JERARQUIAS).includes(jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');
@@ -435,12 +447,15 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     const nombreReal = tituloNombre(txt(b.nombre_real, 200));
     const nombre = tituloNombre(txt(b.nombre, 200)) || nombreReal;
     const docTipo = txt(b.doc_tipo, 40);
-    const docNumero = normDoc(b.doc_numero);
+    const docLimpio = limpiarDocumento(docTipo, b.doc_numero);
+    if (docLimpio.error) throw new ErrorFicha(400, docLimpio.error.charAt(0).toUpperCase() + docLimpio.error.slice(1));
+    const docNumero = normDoc(docLimpio.valor);
     const jerarquia = b.jerarquia || 'Agente';
     const piso = txt(b.piso, 40).toUpperCase();
     const mesa = txt(b.mesa, 100);
     const nota = txt(b.nota);
     if (!nombreReal) throw new ErrorFicha(400, 'Falta el nombre real (como figura en el documento)');
+    if (/\d/.test(nombreReal)) throw new ErrorFicha(400, 'El nombre no lleva números');
     if (!cat.ids(cat.TIPOS_DOCUMENTO).includes(docTipo)) throw new ErrorFicha(400, 'Elige el tipo de documento');
     if (docNumero.length < 4) throw new ErrorFicha(400, 'Falta el número de documento');
     if (!cat.ids(cat.JERARQUIAS).includes(jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');
@@ -448,9 +463,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
 
     const { rows: [ed] } = await pool.query('SELECT id, nombre FROM edificios WHERE id = $1', [edificioId]);
     if (!ed) throw new ErrorFicha(400, 'Ese edificio no existe');
-    // La oficina del edificio (la que se llama igual, si hay varias)
-    const { rows: [of] } = await pool.query(
-      `SELECT id FROM correo_oficinas WHERE edificio_id = $1 ORDER BY (UPPER(TRIM(nombre)) = UPPER(TRIM($2))) DESC, id LIMIT 1`, [edificioId, ed.nombre]);
+    const of = await oficinaDelEdificio(pool, ed);
     if (!of) throw new ErrorFicha(400, `${ed.nombre} todavía no tiene oficina en Correos: pide a un administrador que la cree`);
     let lider = null;
     if (b.team_leader_id) {
@@ -494,7 +507,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     const modoCorreo = ['ahora', 'pendiente'].includes(co.modo) ? co.modo : null;
     if (!modoCorreo) throw new ErrorFicha(400, 'Elige qué pasa con su correo corporativo');
     const direccion = modoCorreo === 'ahora' ? txt(co.direccion, 200).toLowerCase() : null;
-    if (modoCorreo === 'ahora' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(direccion || '')) throw new ErrorFicha(400, 'Escribe el correo completo (nombre@dominio)');
+    if (modoCorreo === 'ahora' && !correoValido(direccion)) throw new ErrorFicha(400, 'Escribe el correo completo (nombre@dominio.com), sin espacios');
     let servicioId = Number.isInteger(Number(co.servicio_id)) && co.servicio_id !== '' && co.servicio_id != null ? Number(co.servicio_id) : null;
     if (direccion) {
       servicioId = (await pool.query('SELECT id FROM correo_servicios WHERE LOWER(dominio) = $1', [direccion.split('@')[1]])).rows[0]?.id ?? servicioId;
@@ -756,7 +769,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       for (const [c, max] of Object.entries(texto)) {
         if (b[c] === undefined) continue;
         let v = txt(b[c], max);
-        if (c === 'nombre_real') v = tituloNombre(v);
+        if (c === 'nombre_real' || c === 'nombre') v = tituloNombre(v);
         if (c === 'nombre' && !v) throw new ErrorFicha(400, 'El nombre es obligatorio');
         if (v !== p[c]) nuevo[c] = v;
       }
@@ -769,7 +782,9 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         nuevo.doc_tipo = b.doc_tipo || '';
       }
       if (b.doc_numero !== undefined && normDoc(b.doc_numero) !== p.doc_numero) {
-        const n = normDoc(b.doc_numero);
+        const dl = limpiarDocumento(b.doc_tipo ?? p.doc_tipo, b.doc_numero);
+        if (dl.error) throw new ErrorFicha(400, dl.error.charAt(0).toUpperCase() + dl.error.slice(1));
+        const n = normDoc(dl.valor);
         if (n && n.length < 4) throw new ErrorFicha(400, 'Número de documento muy corto');
         const previo = n && await antecedente(db, n, id);
         if (previo) throw new ErrorFicha(409, `Ese documento ya es de ${previo.codigo} ${previo.nombre} (${previo.estado_nombre.toLowerCase()})`, { antecedente: previo });
@@ -834,6 +849,15 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       for (const c of ['nombre', 'nombre_interno', 'nota']) {
         if (c in nuevo) await registrarHistorial(db, p, c, p[c], nuevo[c], usuario);
       }
+      // Aviso a Telegram: cambios de puesto (jerarquía, área, mesa, Team Leader, piso, nombre)
+      const visibles = [];
+      if ('jerarquia' in nuevo) visibles.push({ campo: 'Jerarquía', antes: p.jerarquia, despues: nuevo.jerarquia });
+      if ('area' in nuevo) visibles.push({ campo: 'Área', antes: p.area, despues: nuevo.area });
+      if ('equipo' in nuevo) visibles.push({ campo: 'Mesa', antes: p.equipo, despues: nuevo.equipo });
+      if ('team_leader_id' in nuevo) visibles.push({ campo: 'Team Leader', antes: await nombrePersona(p.team_leader_id), despues: await nombrePersona(nuevo.team_leader_id) });
+      if ('oficina_id' in nuevo) visibles.push({ campo: oficinaCambia ? 'Edificio y piso' : 'Piso', antes: `${await nombreOf(p.oficina_id)}${p.piso ? ` · ${p.piso}` : ''}`, despues: `${await nombreOf(nuevo.oficina_id)}${nuevo.piso ? ` · ${nuevo.piso}` : ''}` });
+      if ('nombre' in nuevo) visibles.push({ campo: 'Nombre', antes: p.nombre, despues: nuevo.nombre });
+      if (visibles.length) avisar('agente_actualizado', { ...(await payloadBase(db, { ...p, ...nuevo }, req)), mesa: nuevo.equipo ?? p.equipo, cambios: visibles });
       await sincronizarIngreso(db, id, req, avisar);
       return { cambios: campos.length };
     });
@@ -1103,6 +1127,9 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         [id, d.sistema, d.usuario, d.extension, d.marca, d.rol, d.estado, d.nota,
          d.estado === 'activo' ? hoy() : null, d.estado === 'revocado' ? hoy() : null, d.clave ? cifrarClave(d.clave) : null]);
       await registrarEvento(db, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, d.sistema)}`, nuevo: describirPerfil(d), nota: d.nota }, usuarioDe(req));
+      // Aviso a Telegram (nunca con la contraseña)
+      avisar('agente_sistema', { ...(await payloadBase(db, p, req)), sistema: cat.nombreDe(cat.SISTEMAS, d.sistema), accion: 'acceso agregado',
+        usuario_sistema: d.usuario, estado: cat.nombreDe(cat.ESTADOS_PERFIL, d.estado) });
       await sincronizarIngreso(db, id, req, avisar);
     });
     res.status(201).json({ ok: true });
@@ -1124,6 +1151,11 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
                 updated_at = NOW()
           WHERE id = $7`, [d.usuario, d.extension, d.marca, d.rol, d.estado, d.nota, ant.id, d.clave ? cifrarClave(d.clave) : null]);
       await registrarEvento(db, id, { tipo: 'perfil', titulo: `Perfil de ${cat.nombreDe(cat.SISTEMAS, d.sistema)}`, ant: describirPerfil({ ...ant, clave: '' }), nuevo: describirPerfil(d), nota: d.nota }, usuarioDe(req));
+      const accion = d.estado !== ant.estado
+        ? (d.estado === 'revocado' ? 'acceso revocado' : d.estado === 'activo' ? 'acceso activado' : `pasa a ${cat.nombreDe(cat.ESTADOS_PERFIL, d.estado).toLowerCase()}`)
+        : d.clave ? 'contraseña cambiada' : 'datos actualizados';
+      avisar('agente_sistema', { ...(await payloadBase(db, p, req)), sistema: cat.nombreDe(cat.SISTEMAS, d.sistema), accion,
+        usuario_sistema: d.usuario, estado: cat.nombreDe(cat.ESTADOS_PERFIL, d.estado) });
       await sincronizarIngreso(db, id, req, avisar);
     });
     res.json({ ok: true });
@@ -1215,3 +1247,7 @@ module.exports.SISTEMAS_CREDENCIALES = SISTEMAS_CREDENCIALES;
 module.exports.asegurarClaves = asegurarClaves;
 module.exports.cifrarClave = cifrarClave;
 module.exports.verClave = verClave;
+module.exports.registrarHistorial = registrarHistorial;
+module.exports.oficinaDelEdificio = oficinaDelEdificio;
+module.exports.normDoc = normDoc;
+module.exports.JER_LIDER = JER_LIDER;

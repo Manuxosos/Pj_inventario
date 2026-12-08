@@ -299,3 +299,6 @@ export const crearEvidencia         = (d)        => api.post('/gobernanza/eviden
 // vista queda registrada en la línea de tiempo del agente, sin el valor.
 export const verClavePerfil      = (id, pid)          => api.post(`/fichas/${id}/perfiles/${pid}/clave/ver`).then(r => r.data);
 export const verClaveCredencial  = (ticketId, sistema) => api.post(`/cola/${ticketId}/credenciales/${sistema}/clave/ver`).then(r => r.data);
+// ── Subir agentes desde Excel (una fila = un agente) ──
+// data: { nombre, archivo (base64), aplicar }. Con aplicar=false es la vista previa.
+export const subirAgentesExcel   = (data)             => api.post('/importar-agentes', data).then(r => r.data);

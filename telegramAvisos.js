@@ -40,6 +40,11 @@ const EVENTOS = {
   baja_cerrada:           'Baja completada (con el tiempo que tomó)',
   seguimiento_vencido:    'Algo se demoró (correo, credenciales o revocación)',
   ticket_creado:          'Ticket creado',
+  ticket_resuelto:        'Ticket resuelto',
+  agente_actualizado:     'Cambio de datos de un agente (jerarquía, área, mesa, Team Leader)',
+  agente_sistema:         'Acceso a un sistema activado, cambiado o revocado',
+  equipo_asignado:        'Equipo o accesorio entregado a un agente',
+  equipo_devuelto:        'Equipo o accesorio devuelto',
   correo_pedido:          'Pedido de correo',
   alertas_registro:       'Resumen de alertas',
 };
@@ -47,8 +52,9 @@ const EVENTOS = {
 // Eventos que se marcan solos al elegir el tipo (se pueden cambiar)
 const EVENTOS_POR_TIPO = {
   credenciales: ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido'],
-  equipos_it:   ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido'],
-  it_edificio:  ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido', 'ticket_creado', 'alertas_registro'],
+  equipos_it:   ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido', 'equipo_asignado', 'equipo_devuelto'],
+  it_edificio:  ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido', 'ticket_creado', 'alertas_registro',
+                 'ticket_resuelto', 'agente_actualizado', 'agente_sistema', 'equipo_asignado', 'equipo_devuelto'],
   correos:      ['correo_pedido'],
   general:      ['alertas_registro'],
 };
@@ -159,6 +165,32 @@ function plantilla(evento, tipo, p) {
       return unir(
         `<b>Ticket #${e(p.ticket_id)}</b>: ${e(p.tipo || '')}`,
         linea('Edificio', p.edificio), linea('Agente', p.agente), linea('Equipo', p.equipo), linea('Resultado', p.resultado), pie(p));
+
+    case 'ticket_resuelto':
+      return unir(
+        `<b>Ticket #${e(p.ticket_id)} resuelto</b> ✅ ${e(p.tipo || '')}`,
+        linea('Edificio', p.edificio), linea('Agente', p.agente), linea('Equipo', p.equipo),
+        p.duracion ? `Se resolvió en <b>${e(p.duracion)}</b>.` : null, linea('Nota', p.nota), pie(p));
+
+    case 'agente_actualizado': {
+      const cambios = Array.isArray(p.cambios) ? p.cambios : [];
+      if (!cambios.length) return null;
+      return unir('<b>Cambio de datos</b>', `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)),
+        cambios.map(c => `• ${e(c.campo)}: ${c.antes ? `<s>${e(c.antes)}</s> → ` : ''}<b>${e(c.despues || '—')}</b>`), pie(p));
+    }
+
+    case 'agente_sistema':
+      // Nunca lleva contraseñas: solo el sistema, el usuario y el estado
+      return unir(`<b>${e(p.sistema || 'Sistema')}</b>: ${e(p.accion || 'actualizado')}`, `Agente: ${agente(p)}`, linea('Edificio', p.edificio),
+        linea('Usuario', p.usuario_sistema), linea('Estado', p.estado), pie(p));
+
+    case 'equipo_asignado':
+      return unir('<b>Entrega a un agente</b>', `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)),
+        linea('Equipo', p.equipo), linea('Accesorio', p.accesorio), pie(p));
+
+    case 'equipo_devuelto':
+      return unir('<b>Devolución</b>', p.nombre ? `Agente: ${agente(p)}` : null, linea('Edificio', p.edificio),
+        linea('Equipo', p.equipo), linea('Accesorio', p.accesorio), linea('Queda', p.destino), pie(p));
 
     case 'correo_pedido':
       return unir(
@@ -361,6 +393,18 @@ let iniciado = null;
 function iniciar(pool) {
   if (iniciado) return iniciado;
   const avisos = crearAvisos(pool);
+  // Una sola vez: los destinos del IT que ya existían también reciben los
+  // avisos nuevos (cambios de agentes, accesos, entregas y tickets resueltos)
+  (async () => {
+    const CLAVE = 'telegram_avisos_it_v2';
+    const ya = await pool.query('SELECT 1 FROM migraciones_datos WHERE clave = $1', [CLAVE]).catch(() => null);
+    if (!ya || ya.rowCount) return;
+    for (const tipo of ['it_edificio', 'equipos_it']) {
+      await pool.query(`UPDATE telegram_destinos SET eventos = ARRAY(SELECT DISTINCT unnest(eventos || $1::text[])) WHERE tipo = $2`,
+        [EVENTOS_POR_TIPO[tipo], tipo]);
+    }
+    await pool.query('INSERT INTO migraciones_datos (clave) VALUES ($1) ON CONFLICT DO NOTHING', [CLAVE]);
+  })().catch(err => console.error('[telegram] no se pudieron sumar los avisos nuevos:', err.message));
   for (const ev of Object.keys(EVENTOS)) escuchar(ev, (p) => avisos.notificar(ev, p));
   const reloj = setInterval(avisos.revisarResumen, 60 * 1000);
   reloj.unref();

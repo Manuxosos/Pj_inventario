@@ -2275,6 +2275,7 @@ function PanelImportar({ onClose, onHecho, toast }) {
           <a className="btn btn-ghost" href="/plantillas/plantilla-importar-oficina.xlsx" download><Download size={14} /> Descargar plantilla</a>
           {' '}Para cargar una oficina completa: trae todas las columnas (incluida Contraseña, que se guarda cifrada) y una hoja con instrucciones.
         </p>
+        <p className="correos-ayuda">¿Vas a subir agentes completos (con CRM, CROCO y Voiso)? Usa Ingresos y bajas › Subir agentes.</p>
         <label className="correos-archivo"
           onDragOver={e => e.preventDefault()}
           onDrop={e => { e.preventDefault(); leer(e.dataTransfer.files[0]); }}>
