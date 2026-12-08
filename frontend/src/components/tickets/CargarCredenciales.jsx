@@ -4,7 +4,7 @@
 // solo y Telegram avisa cuánto se tardó. Solo nombres de usuario, nunca
 // contraseñas.
 import { useState } from 'react';
-import { KeyRound, CheckCircle2, Clock, User, MapPin, Save } from 'lucide-react';
+import { KeyRound, CheckCircle2, Clock, User, MapPin, Save, Mail, Copy } from 'lucide-react';
 import { cargarCredenciales } from '../../api';
 import { Seccion, Indicador, Progreso } from '../ui';
 import { errorDe } from './comun';
@@ -51,6 +51,14 @@ export default function CargarCredenciales({ ticket, puedeCargar, onHecho, showT
           <span><User size={15} /> <b>{a.nombre}</b> <code>{a.codigo}</code>{a.nombre_real && a.nombre_real !== a.nombre ? ` · ${a.nombre_real}` : ''}</span>
           <span><MapPin size={15} /> {[a.edificio, a.piso, a.mesa && `Mesa ${a.mesa}`].filter(Boolean).join(' › ') || 'Sin ubicación'}</span>
           {a.team_leader && <span>Team Leader: {a.team_leader}</span>}
+        </div>
+      )}
+      {datos.correo && (
+        <div className="cc-correo">
+          <Mail size={16} /> <span className="ct-etq">Correo</span> <code>{datos.correo}</code>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigator.clipboard?.writeText(datos.correo).then(() => toast('Correo copiado'), () => {})}>
+            <Copy size={13} /> Copiar
+          </button>
         </div>
       )}
       <Progreso valor={listos} total={datos.sistemas.length} etiqueta="sistemas listos" />

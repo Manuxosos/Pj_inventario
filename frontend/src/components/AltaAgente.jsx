@@ -1,10 +1,11 @@
 // Alta de un agente desde el recorrido Edificio › Piso › Mesa.
-// El IT lo crea ya activo, en su lugar y con su dispositivo, en un solo
-// flujo. Al guardar, el servidor abre el ticket "Asignar credenciales CRM,
-// CROCO y Voiso" y avisa por Telegram.
+// El IT lo crea ya activo, en su lugar, con su correo y su dispositivo, en un
+// solo flujo. Al guardar, el servidor abre el ticket "Asignar credenciales
+// CRM, CROCO y Voiso". Si el correo quedó pendiente, el ticket espera: se
+// abre solo (y avisa por Telegram) cuando el IT carga el correo en Correos.
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, PackageCheck, PackagePlus, PackageX, AlertTriangle, IdCard } from 'lucide-react';
+import { Search, PackageCheck, PackagePlus, PackageX, AlertTriangle, IdCard, MailCheck, MailQuestion } from 'lucide-react';
 import { FlujoGuiado, Indicador } from './ui';
 import CampoCatalogo from './CampoCatalogo';
 import { getFichaCatalogos, getInventario, crearAgente, buscarAntecedente } from '../api';
@@ -20,6 +21,7 @@ import './AltaAgente.css';
 const NUEVO_VACIO = { tipo: 'LAP', marca_modelo: '', numero_serie: '', procesador: '', ram: '', disco_duro: '', so: '' };
 const ACCESORIOS = [['cargador', 'Cargador'], ['mouse', 'Mouse'], ['audifonos', 'Audífonos']];
 const nombreEquipo = (eq) => `${eq.id_activo || 'Sin ID'} · ${tituloEquipo(eq)}`;
+const CORREO_RX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // "Esta persona ya pasó por la empresa…": el documento ya tiene ficha
 function AvisoAntecedente({ a }) {
@@ -95,6 +97,8 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
   const [equipo, setEquipo] = useState(null);
   const [nuevo, setNuevo] = useState(NUEVO_VACIO);
   const [acc, setAcc] = useState({ cargador: false, mouse: false, audifonos: false });
+  const [correo, setCorreo] = useState({ modo: null, direccion: '' }); // modo: 'ahora' | 'pendiente'
+  const correoValido = correo.modo === 'pendiente' || (correo.modo === 'ahora' && CORREO_RX.test(correo.direccion.trim()));
   const [antecedente, setAntecedente] = useState(null);
   const [error, setError] = useState('');
 
@@ -142,6 +146,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
         nombre_real: f.nombre_real.trim(), nombre: f.nombre.trim(), doc_tipo: f.doc_tipo, doc_numero: f.doc_numero.trim(),
         jerarquia: f.jerarquia, area: f.area, team_leader_id: f.team_leader_id ? Number(f.team_leader_id) : null, nota: f.nota.trim(),
         equipo: datosEquipo, accesorios: acc,
+        correo: correo.modo === 'ahora' ? { modo: 'ahora', direccion: correo.direccion.trim() } : { modo: 'pendiente' },
       });
       onCreado?.({ ...r, nombre: f.nombre.trim() || f.nombre_real.trim() });
     } catch (e) {
@@ -155,7 +160,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
     : null;
 
   const pasos = [
-    { titulo: 'Persona', valido: !!(cat && f.nombre_real.trim() && f.doc_tipo && f.doc_numero.trim()), render: () => cargando || (
+    { titulo: 'Persona', valido: !!(cat && f.nombre_real.trim() && f.doc_tipo && f.doc_numero.trim() && correoValido), render: () => cargando || (
       <div className="fa-form">
         <Campo label="Nombre real (como en el documento)" ancho><input className="form-input" autoFocus value={f.nombre_real} onChange={set('nombre_real')} /></Campo>
         <Campo label="Nombre de uso (opcional)" ancho><input className="form-input" value={f.nombre} onChange={set('nombre')} placeholder="Si se deja vacío, el nombre real" /></Campo>
@@ -176,6 +181,27 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
             {lideres.map(l => <option key={l.id} value={l.id}>{l.nombre} · {l.codigo}</option>)}
           </select>
         </Campo>
+        <fieldset className="full-width aa-correo">
+          <legend className="form-label">Correo corporativo (Zoho o Google)</legend>
+          <div className="aa-modos" role="radiogroup" aria-label="Correo corporativo">
+            <button type="button" role="radio" aria-checked={correo.modo === 'ahora'} className={`inv-opcion aa-modo ${correo.modo === 'ahora' ? 'activa' : ''}`}
+              onClick={() => setCorreo(c => ({ ...c, modo: 'ahora' }))}>
+              <MailCheck size={24} /><b>Ya tiene correo</b><small>Lo escribo ahora: credenciales arranca al instante</small>
+            </button>
+            <button type="button" role="radio" aria-checked={correo.modo === 'pendiente'} className={`inv-opcion aa-modo ${correo.modo === 'pendiente' ? 'activa' : ''}`}
+              onClick={() => setCorreo(c => ({ ...c, modo: 'pendiente' }))}>
+              <MailQuestion size={24} /><b>Lo creo después</b><small>Queda pendiente en Correos y en mis Pendientes</small>
+            </button>
+          </div>
+          {correo.modo === 'ahora' && (
+            <input className="form-input" type="email" autoComplete="off" value={correo.direccion} placeholder="nombre@dominio.com"
+              aria-label="Correo corporativo" onChange={e => setCorreo(c => ({ ...c, direccion: e.target.value }))} />
+          )}
+          {correo.modo === 'ahora' && correo.direccion.trim() && !CORREO_RX.test(correo.direccion.trim()) && <p className="form-error">Escribe el correo completo (nombre@dominio)</p>}
+          {correo.modo === 'pendiente' && (
+            <p className="ui-ayuda">El ticket de credenciales <b>espera</b> hasta que cargues el correo en Correos; recién ahí se avisa al encargado.</p>
+          )}
+        </fieldset>
       </div>
     ) },
     { titulo: 'Lugar', valido: !!(cat && f.piso), render: () => cargando || (
@@ -257,6 +283,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
             <div><dt>Lugar</dt><dd>{[edificio.nombre, f.piso, f.mesa.trim() || 'Sin mesa'].join(' › ')}</dd></div>
             <div><dt>Dispositivo</dt><dd>{modo === 'sin' ? <Indicador tono="ambar">Todavía no tiene equipo</Indicador> : textoEquipo}</dd></div>
             <div><dt>Accesorios</dt><dd>{textoAcc}</dd></div>
+            <div><dt>Correo</dt><dd>{correo.modo === 'ahora' ? correo.direccion.trim() : <Indicador tono="ambar">Pendiente: lo creo después en Correos</Indicador>}</dd></div>
             <div><dt>Estado</dt><dd><Indicador tono="ok">Activo</Indicador></dd></div>
           </dl>
           <div className="form-group aa-nota">
@@ -265,7 +292,11 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
           </div>
           {antecedente && <AvisoAntecedente a={antecedente} />}
           {error && <p className="form-error">{error}</p>}
-          <p className="ui-ayuda aa-pie">Al crear, se abre un ticket para que el encargado cargue sus credenciales de CRM, CROCO y Voiso, y se avisa por Telegram.</p>
+          <p className="ui-ayuda aa-pie">
+            {correo.modo === 'ahora'
+              ? 'Al crear, se abre el ticket para que el encargado cargue sus credenciales de CRM, CROCO y Voiso, y se avisa por Telegram.'
+              : 'Al crear, el ticket de credenciales queda esperando el correo. Cuando lo cargues en Correos se abre solo y se avisa por Telegram.'}
+          </p>
         </div>
       )} />
   );

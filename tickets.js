@@ -25,8 +25,12 @@ const { emitir } = require('./eventos');
 const { codigoAgente } = require('./personas');
 const { registrarEvento, SISTEMAS_CREDENCIALES } = require('./fichaAgente');
 const catAgente = require('./catalogosAgente');
+const seguimiento = require('./seguimiento');
 
-const ESTADOS = { abierto: 'Abierto', en_curso: 'En curso', esperando: 'Esperando', resuelto: 'Resuelto' };
+const ESTADOS = { esperando_correo: 'Esperando correo', abierto: 'Abierto', en_curso: 'En curso', esperando: 'Esperando', resuelto: 'Resuelto' };
+// Solo el sistema pone o saca un ticket de "esperando_correo" (ver seguimiento.js)
+const AUTOMATICOS = new Set(['esperando_correo']);
+const CATEGORIAS_CRED = ['credenciales', 'revocacion'];
 const PRIORIDADES = { baja: 'Baja', media: 'Media', alta: 'Alta', urgente: 'Urgente' };
 const ACCESORIO_COLS = ['cargador', 'mouse', 'audifonos', 'monitor', 'estuche', 'adaptador_tplink'];
 
@@ -48,12 +52,20 @@ async function init(pool) {
              estado_desde = created_at,
              actualizado_en = created_at
            WHERE estado IS NULL`);
+  // Desde cuándo corre el reloj del ticket (credenciales: desde que hay correo)
+  await q(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS activado_en TIMESTAMPTZ`);
+  // Aviso de "se demoró" ya enviado (una sola vez). Al crear la columna, lo
+  // que ya estaba abierto cuenta como avisado (no se manda una ráfaga).
+  const { rowCount: sinAlerta } = await pool.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = 'tickets' AND column_name = 'alerta_en'`);
+  await q(`ALTER TABLE tickets ADD COLUMN IF NOT EXISTS alerta_en TIMESTAMPTZ`);
+  if (!sinAlerta) await q(`UPDATE tickets SET alerta_en = NOW() WHERE estado <> 'resuelto'`);
   await q(`ALTER TABLE tickets ALTER COLUMN estado SET DEFAULT 'abierto'`);
   await q(`ALTER TABLE tickets ALTER COLUMN estado SET NOT NULL`);
   await q(`ALTER TABLE tickets ALTER COLUMN estado_desde SET DEFAULT NOW()`);
   await q(`ALTER TABLE tickets ALTER COLUMN actualizado_en SET DEFAULT NOW()`);
   await q(`ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_estado_check`);
-  await q(`ALTER TABLE tickets ADD CONSTRAINT tickets_estado_check CHECK (estado IN ('abierto','en_curso','esperando','resuelto'))`);
+  await q(`ALTER TABLE tickets ADD CONSTRAINT tickets_estado_check CHECK (estado IN ('esperando_correo','abierto','en_curso','esperando','resuelto'))`);
   await q(`ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_prioridad_check`);
   await q(`ALTER TABLE tickets ADD CONSTRAINT tickets_prioridad_check CHECK (prioridad IN ('baja','media','alta','urgente'))`);
   await q(`CREATE INDEX IF NOT EXISTS idx_tickets_estado ON tickets (estado)`);
@@ -78,23 +90,22 @@ async function init(pool) {
   await q(`INSERT INTO ticket_tipos (categoria, nombre, accion, orden)
            VALUES ('credenciales', 'Asignar credenciales (CRM, CROCO y Voiso)', 'credenciales', 0)
            ON CONFLICT (nombre) DO UPDATE SET categoria = 'credenciales', accion = 'credenciales', activo = TRUE`);
+  // Y el que se abre solo al dar de baja a un agente
+  await q(`INSERT INTO ticket_tipos (categoria, nombre, accion, orden)
+           VALUES ('revocacion', 'Revocar accesos (CRM, CROCO y Voiso)', 'revocacion', 0)
+           ON CONFLICT (nombre) DO UPDATE SET categoria = 'revocacion', accion = 'revocacion', activo = TRUE`);
+  await q(`UPDATE tickets SET activado_en = created_at WHERE activado_en IS NULL AND estado <> 'esperando_correo'`);
+  await seguimiento.asegurarColumnas(pool);
 }
 
-// "2 h 15 min", "3 días 4 h", "12 min"
-function duracion(ms) {
-  const min = Math.max(1, Math.round(ms / 60000));
-  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
-  if (d) return `${d} día${d === 1 ? '' : 's'}${h ? ` ${h} h` : ''}`;
-  if (h) return `${h} h${m ? ` ${m} min` : ''}`;
-  return `${m} min`;
-}
+const { duracion } = seguimiento;
 
 // `resultado` (columna vieja) sincronizado con el estado
 const resultadoDe = (estado, anterior) => (estado === 'resuelto' ? 'resuelto' : anterior === 'escalado' ? 'escalado' : 'seguimiento');
 
 const SELECT = `
   SELECT t.id, t.categoria, t.descripcion, t.nota, t.pasos, t.resultado, t.estado, t.prioridad, t.origen,
-         t.created_at, t.estado_desde, t.cerrado_en, t.actualizado_en,
+         t.created_at, t.estado_desde, t.cerrado_en, t.actualizado_en, t.activado_en,
          t.usuario_id, t.usuario_nombre, t.asignado_id, u.nombre AS asignado_nombre,
          t.tipo_id, tt.nombre AS tipo_nombre,
          t.edificio_id, ed.nombre AS edificio_nombre,
@@ -135,7 +146,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
   // IT que puede atender un ticket de un edificio: it/admin activos, del
   // edificio o sin edificio fijo
   async function itValido(db, usuarioId, edificioId, categoria = null) {
-    const roles = categoria === 'credenciales' ? ['credenciales', 'admin'] : ['it', 'admin'];
+    const roles = CATEGORIAS_CRED.includes(categoria) ? ['credenciales', 'admin'] : ['it', 'admin'];
     const { rows: [u] } = await db.query(
       `SELECT id, nombre FROM usuarios WHERE id = $1 AND activo AND rol = ANY($3)
           AND (edificio_id IS NULL OR $2::int IS NULL OR edificio_id = $2)`, [usuarioId, edificioId ?? null, roles]);
@@ -162,7 +173,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
     const params = [id];
     let cond = 'WHERE t.id = $1';
     if (req.user.edificio_id != null) { params.push(req.user.edificio_id); cond += ' AND t.edificio_id = $2'; }
-    if (soloCredenciales(req)) cond += ` AND t.categoria = 'credenciales'`;
+    if (soloCredenciales(req)) cond += ` AND t.categoria IN ('credenciales','revocacion') AND t.estado <> 'esperando_correo'`;
     const { rows: [t] } = await db.query(`${SELECT} ${cond}`, params);
     return conCodigo(t);
   }
@@ -177,14 +188,14 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         pool.query(`SELECT tt.id, tt.categoria, tt.nombre, tt.accesorio, tt.accion, tt.pide_equipo, tt.pide_nota, tt.procedimiento_id,
                            sp.titulo AS proc_titulo, sp.codigo AS proc_codigo, sp.contenido AS proc_contenido
                       FROM ticket_tipos tt LEFT JOIN seguridad_procedimientos sp ON sp.id = tt.procedimiento_id
-                     WHERE tt.activo AND tt.accion <> 'credenciales' ORDER BY tt.orden, tt.id`),
+                     WHERE tt.activo AND tt.accion NOT IN ('credenciales','revocacion') ORDER BY tt.orden, tt.id`),
         pool.query(`SELECT u.id, u.nombre, u.rol, u.edificio_id, e.nombre AS edificio
                       FROM usuarios u LEFT JOIN edificios e ON e.id = u.edificio_id
                      WHERE u.activo AND u.rol IN ('it','admin','credenciales')
                        AND (u.edificio_id IS NULL OR $1::int IS NULL OR u.edificio_id = $1)
                      ORDER BY (u.rol = 'it') DESC, u.nombre`, [ed]),
       ]);
-      res.json({ estados: ESTADOS, prioridades: PRIORIDADES, tipos,
+      res.json({ estados: Object.fromEntries(Object.entries(ESTADOS).filter(([k]) => !AUTOMATICOS.has(k))), prioridades: PRIORIDADES, tipos,
         it: it.filter(u => u.rol !== 'credenciales'), encargados_credenciales: it.filter(u => u.rol !== 'it'),
         puede_editar: puedeEditar(req), rol: req.user.rol });
     } catch (err) { error500(res, err); }
@@ -200,8 +211,10 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       const w = [];
       const scope = scopeEdificio(req);
       if (scope != null) w.push(`t.edificio_id = ${add(scope)}`);
-      if (soloCredenciales(req)) w.push(`t.categoria = 'credenciales'`);
-      else if (req.query.categoria === 'credenciales') w.push(`t.categoria = 'credenciales'`);
+      // El encargado de credenciales ve altas y bajas, pero no lo que todavía
+      // espera el correo (eso es del IT del edificio)
+      if (soloCredenciales(req)) w.push(`t.categoria IN ('credenciales','revocacion') AND t.estado <> 'esperando_correo'`);
+      if (req.query.categoria === 'credenciales') w.push(`t.categoria IN ('credenciales','revocacion')`);
       const estados = String(req.query.estado || '').split(',').filter(e => ESTADOS[e]);
       if (estados.length) w.push(`t.estado = ANY(${add(estados)})`);
       if (PRIORIDADES[req.query.prioridad]) w.push(`t.prioridad = ${add(req.query.prioridad)}`);
@@ -241,7 +254,8 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
           texto: t.nota || '', usuario_id: t.usuario_id, usuario_nombre: t.usuario_nombre, created_at: t.created_at });
       }
       const credenciales = t.categoria === 'credenciales' && t.persona_id ? await datosCredenciales(pool, t.persona_id) : null;
-      res.json({ ...t, eventos, credenciales, puede_cargar_credenciales: puedeCargarCredenciales(req),
+      const revocacion = t.categoria === 'revocacion' && t.persona_id ? await datosRevocacion(pool, t.persona_id) : null;
+      res.json({ ...t, eventos, credenciales, revocacion, puede_cargar_credenciales: puedeCargarCredenciales(req),
         puede_editar: puedeEditar(req), ahora: new Date().toISOString() });
     } catch (err) { error500(res, err); }
   });
@@ -357,7 +371,11 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         cambios.push(['prioridad', t.prioridad, b.prioridad]);
       }
       if (b.estado && b.estado !== t.estado) {
-        if (!ESTADOS[b.estado]) return res.status(400).json({ error: 'Estado inválido' });
+        if (!ESTADOS[b.estado] || AUTOMATICOS.has(b.estado)) return res.status(400).json({ error: 'Estado inválido' });
+        if (AUTOMATICOS.has(t.estado)) return res.status(400).json({ error: 'Este ticket se abre solo cuando el agente tenga su correo en Correos' });
+        if (CATEGORIAS_CRED.includes(t.categoria) && b.estado === 'resuelto') {
+          return res.status(400).json({ error: t.categoria === 'revocacion' ? 'Se cierra solo al marcar los tres accesos como revocados' : 'Se cierra solo al cargar las tres credenciales' });
+        }
         if (b.estado === 'esperando' && !nota) return res.status(400).json({ error: 'Cuenta qué se está esperando' });
         set('estado', b.estado);
         set('resultado', resultadoDe(b.estado, t.resultado));
@@ -421,6 +439,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         ORDER BY sistema, (estado = 'activo') DESC, id DESC`, [personaId, SISTEMAS_CREDENCIALES]);
     return {
       agente: p ? { ...p, codigo: codigoAgente(p.id) } : null,
+      correo: p ? await seguimiento.correoDe(db, p.id) : null,
       sistemas: SISTEMAS_CREDENCIALES.map(id => {
         const def = catAgente.SISTEMAS.find(x => x.id === id);
         return { id, nombre: def?.nombre || id, campos: def?.campos || ['usuario'], perfil: perfiles.find(x => x.sistema === id) || null };
@@ -443,6 +462,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       const t = Number.isInteger(id) ? await cargarTicket(client, id, req) : null;
       if (!t || t.categoria !== 'credenciales') return res.status(404).json({ error: 'Ese ticket de credenciales no existe' });
       if (t.estado === 'resuelto') return res.status(400).json({ error: 'Este ticket ya está cerrado' });
+      if (t.estado === 'esperando_correo') return res.status(400).json({ error: 'Todavía falta su correo: el ticket se abre solo cuando el IT lo cargue en Correos' });
       if (!t.persona_id) return res.status(400).json({ error: 'El ticket no tiene agente' });
       const limpio = (v, max) => String(v ?? '').trim().slice(0, max);
       const entradas = [];
@@ -502,7 +522,8 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       if (!t.asignado_id) await evento(client, id, req, 'asignado', null, quien(req));
       await client.query('COMMIT');
       if (completo) {
-        const ms = Date.now() - new Date(t.created_at).getTime();
+        // El reloj de credenciales corre desde que el agente tiene correo
+        const ms = Date.now() - new Date(t.activado_en || t.created_at).getTime();
         aviso = {
           persona_id: t.persona_id, nombre: datos.agente?.nombre, codigo: datos.agente?.codigo, edificio_id: t.edificio_id,
           edificio: datos.agente?.edificio, ticket_id: id, duracion: duracion(ms), minutos: Math.round(ms / 60000),
@@ -517,6 +538,76 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       client.release();
     }
     if (aviso) emitir('credenciales_listas', aviso);
+  });
+
+  // ── Revocación (baja de un agente) ──────────────────────────────────────
+  // Los accesos que tiene o se le pidieron en CRM, CROCO y Voiso
+  async function datosRevocacion(db, personaId) {
+    const base = await datosCredenciales(db, personaId);
+    const { rows: perfiles } = await db.query(
+      `SELECT DISTINCT ON (sistema) id, sistema, usuario, extension, estado, revocado_en
+         FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2)
+        ORDER BY sistema, (estado <> 'revocado') DESC, id DESC`, [personaId, SISTEMAS_CREDENCIALES]);
+    const pend = await seguimiento.pendientesDeBaja(db, personaId);
+    return {
+      agente: base.agente,
+      sistemas: base.sistemas.map(x => ({ id: x.id, nombre: x.nombre, perfil: perfiles.find(pf => pf.sistema === x.id) || null })),
+      // Lo que cierra el IT del edificio (para ver el avance completo)
+      correos: pend.correos, equipos: pend.equipos,
+    };
+  }
+
+  // POST /:id/revocar — { sistemas: ['crm','croco','voiso'], nota }
+  // Marca esos accesos como revocados. Sin accesos vivos el ticket se cierra
+  // solo; la baja queda definitiva cuando además no tiene correo ni equipos.
+  r.post('/:id/revocar', async (req, res) => {
+    if (!puedeCargarCredenciales(req)) return res.status(403).json({ error: 'Los accesos los revoca el encargado de credenciales' });
+    const b = req.body || {};
+    const client = await pool.connect();
+    let personaId = null;
+    try {
+      const id = parseInt(req.params.id);
+      const t = Number.isInteger(id) ? await cargarTicket(client, id, req) : null;
+      if (!t || t.categoria !== 'revocacion') return res.status(404).json({ error: 'Ese ticket de revocación no existe' });
+      if (t.estado === 'resuelto') return res.status(400).json({ error: 'Este ticket ya está cerrado' });
+      const sistemas = (Array.isArray(b.sistemas) ? b.sistemas : []).filter(x => SISTEMAS_CREDENCIALES.includes(x));
+      if (!sistemas.length) return res.status(400).json({ error: 'Marca al menos un sistema' });
+      const nota = String(b.nota || '').trim().slice(0, 500);
+      const usuario = { id: req.user.id, nombre: quien(req) };
+      personaId = t.persona_id;
+      await client.query('BEGIN');
+      const { rows: hechos } = await client.query(
+        `UPDATE persona_perfiles SET estado = 'revocado', revocado_en = CURRENT_DATE, updated_at = NOW()
+          WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado' RETURNING sistema, usuario`, [t.persona_id, sistemas]);
+      for (const h of hechos) {
+        await registrarEvento(client, t.persona_id, { tipo: 'perfil', titulo: `Acceso a ${catAgente.nombreDe(catAgente.SISTEMAS, h.sistema)} revocado`,
+          ant: h.usuario || '', nuevo: 'Revocado' }, usuario);
+      }
+      const { rows: [{ vivos }] } = await client.query(
+        `SELECT COUNT(*)::int AS vivos FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'`,
+        [t.persona_id, SISTEMAS_CREDENCIALES]);
+      const nombres = hechos.map(h => catAgente.nombreDe(catAgente.SISTEMAS, h.sistema)).join(', ') || 'nada nuevo';
+      if (!vivos) {
+        await client.query(
+          `UPDATE tickets SET estado = 'resuelto', resultado = 'resuelto', estado_desde = NOW(), cerrado_en = NOW(), actualizado_en = NOW(),
+                  asignado_id = COALESCE(asignado_id, $2) WHERE id = $1`, [id, req.user.id]);
+        await evento(client, id, req, 'estado', t.estado, 'resuelto', [`Revocado: ${nombres}. No le quedan accesos.`, nota].filter(Boolean).join('\n'));
+      } else {
+        await client.query(`UPDATE tickets SET estado = CASE WHEN estado = 'abierto' THEN 'en_curso' ELSE estado END, estado_desde = CASE WHEN estado = 'abierto' THEN NOW() ELSE estado_desde END,
+                                   actualizado_en = NOW(), asignado_id = COALESCE(asignado_id, $2) WHERE id = $1`, [id, req.user.id]);
+        await evento(client, id, req, 'comentario', null, null, [`Revocado: ${nombres}. Faltan ${vivos}.`, nota].filter(Boolean).join('\n'));
+      }
+      if (!t.asignado_id) await evento(client, id, req, 'asignado', null, quien(req));
+      await client.query('COMMIT');
+      // ¿Con esto la baja ya quedó cerrada? (aviso a Telegram si sí)
+      await seguimiento.revisar(pool, t.persona_id);
+      res.json({ ...(await cargarTicket(pool, id, req)), revocacion: await datosRevocacion(pool, t.persona_id), completo: !vivos });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally {
+      client.release();
+    }
   });
 
   return r;

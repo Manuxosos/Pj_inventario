@@ -37,7 +37,7 @@ export default function Pendientes({ userInfo, rol, esAdmin, puedeCorreos, refre
 
   const cargar = useCallback(() => Promise.all([
     getTareas().catch(() => []),
-    getColaTickets({ estado: 'abierto,en_curso,esperando' }).then(d => d.tickets).catch(() => []),
+    getColaTickets({ estado: `abierto,en_curso,esperando${puedeEditar ? ',esperando_correo' : ''}` }).then(d => d.tickets).catch(() => []),
     getRecorridoEdificios().catch(() => []),
     puedeEditar ? getAlertasRegistro().catch(() => null) : null,
     esAdmin ? getSeguridadAcciones().catch(() => []) : [],
@@ -49,6 +49,16 @@ export default function Pendientes({ userInfo, rol, esAdmin, puedeCorreos, refre
     if (!datos) return [];
     const l = [];
     for (const t of datos.tickets) {
+      // Alta sin correo: le toca al IT crear el correo; recién ahí se piden las credenciales
+      if (t.estado === 'esperando_correo') {
+        l.push({
+          key: `c${t.id}`, Icono: Mail, origen: 'Correo pendiente', titulo: `Crear el correo de ${agenteTicket(t) || 'un agente nuevo'}`,
+          detalle: [t.edificio_nombre, 'sin correo no se pueden pedir sus credenciales'].filter(Boolean).join(' · '),
+          tono: 'ambar', etiqueta: 'Correo', p: 68,
+          ir: () => navigate(`/agentes/${t.persona_id}#sec-correo`), accion: 'Cargar correo',
+        });
+        continue;
+      }
       const lugar = [t.edificio_nombre, agenteTicket(t) || equipoTicket(t)].filter(Boolean).join(' · ');
       const sinAsignar = !t.asignado_id;
       l.push({
@@ -130,6 +140,7 @@ export default function Pendientes({ userInfo, rol, esAdmin, puedeCorreos, refre
 
       {datos && (
         <TarjetasResumen items={[
+          ...(cuenta('c') ? [{ key: 'c', icono: Mail, etiqueta: 'Correos por crear', valor: cuenta('c'), tono: 'ambar', onClick: () => navigate('/correos') }] : []),
           { key: 'k', icono: Ticket, etiqueta: 'Tickets abiertos', valor: cuenta('k'), tono: cuenta('k') ? 'ambar' : 'ok', onClick: () => navigate('/tickets') },
           { key: 't', icono: CheckSquare, etiqueta: 'Tareas', valor: cuenta('t'), tono: cuenta('t') ? 'ambar' : 'ok', onClick: () => navigate('/tareas') },
           { key: 'e', icono: Building2, etiqueta: 'En los edificios', valor: cuenta('e'), tono: cuenta('e') ? 'rojo' : 'ok', onClick: () => navigate('/edificios') },

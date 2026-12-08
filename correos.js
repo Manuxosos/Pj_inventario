@@ -58,6 +58,7 @@ function generarClave(largo = 14, { simbolos = true } = {}) {
 const zoho = require('./zohoMail')(descifrar);
 const personasReg = require('./personas');
 const { emitir } = require('./eventos');
+const seguimiento = require('./seguimiento');
 const catalogos = require('./catalogos');
 
 // ── Utilidades ───────────────────────────────────────────────────────────────
@@ -191,6 +192,14 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
     /^POST \/cuentas\/\d+\/zoho\/(crear|estado)$/,
   ];
   const permitida = (lista, req) => lista.some(rx => rx.test(`${req.method} ${req.path}`));
+  // Un correo que queda Creado/Activo libera el ticket de credenciales que lo
+  // esperaba, y uno suspendido puede cerrar una baja (ver seguimiento.js)
+  r.use((req, res, next) => {
+    if (req.method !== 'GET' && /^\/(cuentas|sincronizar|zoho)/.test(req.path)) {
+      res.on('finish', () => { if (res.statusCode < 300) seguimiento.revisarLuego(pool); });
+    }
+    next();
+  });
   r.use(async (req, res, next) => {
     try {
       const u = await usuarioActual(req.user?.id);

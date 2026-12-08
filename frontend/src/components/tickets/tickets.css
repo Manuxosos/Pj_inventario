@@ -62,3 +62,13 @@
 .cc-cabeza b { color: var(--text); font-size: 16px; flex: 1; }
 .cc-valor { margin: 0; font-size: 14px; color: var(--text); }
 .cc-pie { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 14px; }
+/* Correo del agente, destacado y copiable (ticket de ALTA) */
+.cc-correo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, var(--neon-cyan) 40%, transparent); background: color-mix(in srgb, var(--neon-cyan) 6%, transparent); }
+.cc-correo > svg { color: var(--neon-cyan); }
+.cc-correo code { font-size: 15px; color: var(--text); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Revocación (ticket de BAJA) */
+.cc-check { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 13.5px; border: 1px solid var(--border); }
+.cc-check.activa { border-color: var(--neon-green); color: var(--neon-green); }
+.cc-it { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--border); font-size: 14px; color: var(--text-muted); }
+.cc-it span:not(.ct-etq) { display: inline-flex; align-items: center; gap: 6px; }

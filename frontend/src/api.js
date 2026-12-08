@@ -261,6 +261,7 @@ export const cambiarTicket       = (id, data)     => api.patch(`/cola/${id}`, da
 export const comentarTicket      = (id, texto)    => api.post(`/cola/${id}/comentarios`, { texto }).then(r => r.data);
 // El encargado de credenciales carga los usuarios de CRM, CROCO y Voiso; con los tres el ticket se cierra solo
 export const cargarCredenciales  = (id, data)     => api.post(`/cola/${id}/credenciales`, data).then(r => r.data);
+export const revocarAccesos     = (id, data)     => api.post(`/cola/${id}/revocar`, data).then(r => r.data);
 // Agentes y equipos elegibles para un ticket (sin limitar al edificio activo)
 export const getElegiblesTicket  = ()             => api.get('/tickets/catalogo', { params: { edificio: undefined } }).then(r => r.data);
 // ── Gobernanza (rediseño) ──

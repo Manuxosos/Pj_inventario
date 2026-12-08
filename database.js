@@ -375,7 +375,7 @@ async function initSchema() {
     )
   `);
   await pool.query(`ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_categoria_check`);
-  await pool.query(`ALTER TABLE tickets ADD CONSTRAINT tickets_categoria_check CHECK (categoria IN ('accesorio','instalacion','reparacion','soporte','credenciales','otro'))`);
+  await pool.query(`ALTER TABLE tickets ADD CONSTRAINT tickets_categoria_check CHECK (categoria IN ('accesorio','instalacion','reparacion','soporte','credenciales','revocacion','otro'))`);
 
   // Gastos mensuales de IT (compras, suscripciones). Reemplaza el control en
   // Excel de una hoja por mes: acá es una sola lista filtrable por mes, con
@@ -1151,6 +1151,17 @@ async function initSchema() {
     await pool.query(
       `UPDATE telegram_destinos SET eventos = array_append(eventos, 'credenciales_listas')
         WHERE 'agente_tomado' = ANY(eventos) AND NOT ('credenciales_listas' = ANY(eventos))`);
+  }
+  // Una sola vez: los destinos que ya recibían bajas reciben también el
+  // cierre de la baja y los avisos de "se demoró" (correo, credenciales, revocación)
+  const { rowCount: migSeg } = await pool.query(
+    `INSERT INTO telegram_config (clave, valor) VALUES ('mig_seguimiento', '1') ON CONFLICT (clave) DO NOTHING`);
+  if (migSeg) {
+    for (const ev of ['baja_cerrada', 'seguimiento_vencido']) {
+      await pool.query(
+        `UPDATE telegram_destinos SET eventos = array_append(eventos, $1::text)
+          WHERE 'agente_baja' = ANY(eventos) AND NOT ($1::text = ANY(eventos))`, [ev]);
+    }
   }
   // ── Catálogos de opciones (ver catalogos.js) ───────────────────────────
   // Toda entrada que sea una opción se elige de una lista. Único por tipo +

@@ -4,7 +4,7 @@
 // Cada ticket abre su ficha (/tickets/:id).
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Ticket, PlusCircle, ClipboardCheck, Search, CircleDot, Hourglass, PauseCircle, CheckCircle2, UserCheck, X } from 'lucide-react';
+import { Ticket, PlusCircle, ClipboardCheck, Search, CircleDot, Hourglass, PauseCircle, CheckCircle2, UserCheck, X, MailQuestion } from 'lucide-react';
 import { getColaTickets, getOpcionesTicket } from '../../api';
 import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, Pagina } from '../ui';
 import { slug } from '../procedimiento';
@@ -13,14 +13,16 @@ import FlujoTicket from './FlujoTicket';
 import { ESTADOS, ORDEN_ESTADOS, PRIORIDADES, ORDEN_PRIORIDADES, ESPERA_LARGA_MS, abierto, tituloTicket, equipoTicket, agenteTicket, errorDe } from './comun';
 import './tickets.css';
 
-const ICONO_ESTADO = { abierto: CircleDot, en_curso: Hourglass, esperando: PauseCircle, resuelto: CheckCircle2 };
+const ICONO_ESTADO = { esperando_correo: MailQuestion, abierto: CircleDot, en_curso: Hourglass, esperando: PauseCircle, resuelto: CheckCircle2 };
 const RESUELTOS_VISIBLES = 15;
 
 // Filtros rápidos (pendientes y tarjetas): cada uno es un predicado
 const FILTROS = {
-  credenciales: { titulo: 'Credenciales por cargar', f: (t) => abierto(t) && t.categoria === 'credenciales' },
-  sin_asignar: { titulo: 'Sin asignar', f: (t) => abierto(t) && !t.asignado_id },
-  urgentes: { titulo: 'Urgentes', f: (t) => abierto(t) && t.prioridad === 'urgente' },
+  bajas: { titulo: 'Bajas: revocar accesos', f: (t) => abierto(t) && t.categoria === 'revocacion' },
+  credenciales: { titulo: 'Credenciales por cargar', f: (t) => abierto(t) && t.categoria === 'credenciales' && t.estado !== 'esperando_correo' },
+  sin_correo: { titulo: 'Esperan su correo', f: (t) => t.estado === 'esperando_correo' },
+  sin_asignar: { titulo: 'Sin asignar', f: (t) => abierto(t) && t.estado !== 'esperando_correo' && !t.asignado_id },
+  urgentes: { titulo: 'Urgentes', f: (t) => abierto(t) && t.estado !== 'esperando_correo' && t.prioridad === 'urgente' },
   esperando_largo: { titulo: 'Esperando hace más de 3 días', f: (t, ahora) => t.estado === 'esperando' && ahora - new Date(t.estado_desde || t.created_at) > ESPERA_LARGA_MS },
 };
 
@@ -64,7 +66,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
     <>
       <Migas items={[{ label: 'Tickets', icono: <Ticket size={13} /> }]} />
       <CabeceraFicha icono={Ticket} titulo="Tickets" subtitulo={rol === 'credenciales'
-        ? 'Agentes nuevos esperando sus credenciales de CRM, CROCO y Voiso. Abre uno, carga los usuarios y se cierra solo.'
+        ? 'ALTA: agentes nuevos que esperan sus usuarios de CRM, CROCO y Voiso. BAJA: accesos que hay que revocar ya. Cada ticket se cierra solo al terminar.'
         : 'Cola de trabajo: lo pedido, quién lo atiende y cuánto lleva. Cada ticket es de un agente o de un equipo.'}
         acciones={puedeEditar && (
           <>
@@ -89,7 +91,9 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
   const misAbiertos = abiertos.filter(t => t.asignado_id === miId).length;
 
   const pendientes = [
+    ['bajas', 'rojo', (n) => `${n} ${n === 1 ? 'baja' : 'bajas'}: revocar CRM, CROCO y Voiso ya`, 'Ver'],
     ['credenciales', 'ambar', (n) => `${n} ${n === 1 ? 'agente nuevo espera' : 'agentes nuevos esperan'} sus credenciales`, 'Ver'],
+    ['sin_correo', 'ambar', (n) => `${n} ${n === 1 ? 'agente espera' : 'agentes esperan'} su correo para pedir credenciales`, 'Ver'],
     ['sin_asignar', 'rojo', (n) => `${n} ${n === 1 ? 'ticket sin asignar' : 'tickets sin asignar'}`, 'Tomar'],
     ['urgentes', 'rojo', (n) => `${n} ${n === 1 ? 'urgente' : 'urgentes'} sin resolver`, 'Ver'],
     ['esperando_largo', 'ambar', (n) => `${n} esperando hace más de 3 días`, 'Revisar'],
@@ -100,7 +104,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
 
   const alternar = (setter, actual, valor) => setter(actual === valor ? null : valor);
   const tarjetas = [
-    ...ORDEN_ESTADOS.map(k => ({
+    ...ORDEN_ESTADOS.filter(k => k !== 'esperando_correo' || cuenta(k)).map(k => ({
       key: k, icono: ICONO_ESTADO[k], etiqueta: k === 'resuelto' ? 'Resueltos (14 días)' : ESTADOS[k].label, valor: cuenta(k),
       tono: k === 'resuelto' ? 'ok' : cuenta(k) ? ESTADOS[k].tono : 'neutro',
       onClick: () => { alternar(setEstadoSel, estadoSel, k); if (k === 'resuelto') setVerResueltos(true); },
@@ -148,12 +152,13 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
 
       {ORDEN_ESTADOS.filter(k => !estadoSel || estadoSel === k).map(k => {
         const lista = visibles.filter(t => t.estado === k);
-        if (k === 'resuelto' && !lista.length && !estadoSel) return null;
+        if ((k === 'resuelto' || k === 'esperando_correo') && !lista.length && !estadoSel) return null;
         const Icono = ICONO_ESTADO[k];
         const recortar = k === 'resuelto' && !verResueltos && lista.length > RESUELTOS_VISIBLES;
         return (
           <Seccion key={k} id={`cola-${k}`} icono={Icono} titulo={ESTADOS[k].label} contador={lista.length}
-            ayuda={k === 'resuelto' ? 'Lo resuelto en los últimos 14 días, lo último primero.' : null}>
+            ayuda={k === 'resuelto' ? 'Lo resuelto en los últimos 14 días, lo último primero.'
+              : k === 'esperando_correo' ? 'Credenciales retenidas: se abren solas cuando el IT carga el correo del agente en Correos.' : null}>
             {lista.length === 0
               ? <p className="ct-vacio">{hayFiltro ? 'Nada con estos filtros.' : 'Nada aquí.'}</p>
               : (

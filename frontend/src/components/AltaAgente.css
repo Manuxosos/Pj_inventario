@@ -17,3 +17,5 @@
 .aa-check.activa { border-color: var(--neon-green); color: var(--neon-green); }
 .aa-nota { margin-top: 14px; }
 .aa-pie { margin-top: 12px; }
+.aa-correo { border: 0; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.aa-correo > legend { padding: 0; margin-bottom: 4px; }

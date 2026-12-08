@@ -1,11 +1,12 @@
 // Estados, prioridades y tiempos de la cola de tickets (ver tickets.js)
 export const ESTADOS = {
+  esperando_correo: { label: 'Esperando correo', tono: 'neutro' },
   abierto:   { label: 'Abierto',   tono: 'info' },
   en_curso:  { label: 'En curso',  tono: 'ambar' },
   esperando: { label: 'Esperando', tono: 'neutro' },
   resuelto:  { label: 'Resuelto',  tono: 'ok' },
 };
-export const ORDEN_ESTADOS = ['abierto', 'en_curso', 'esperando', 'resuelto'];
+export const ORDEN_ESTADOS = ['esperando_correo', 'abierto', 'en_curso', 'esperando', 'resuelto'];
 
 export const PRIORIDADES = {
   urgente: { label: 'Urgente', tono: 'rojo' },

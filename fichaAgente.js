@@ -17,6 +17,7 @@ const { emitir } = require('./eventos');
 const { cifrarBuffer, descifrarBuffer } = require('./cifrado');
 const catalogos = require('./catalogos');
 const activos = require('./activos');
+const seguimiento = require('./seguimiento');
 
 const CONTEXTO_DOC = 'agentes-documentos';
 const MAX_DOC = 5 * 1024 * 1024;
@@ -455,6 +456,23 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     const accesorios = ['cargador', 'mouse', 'audifonos'].filter(k => b.accesorios?.[k]);
     const usuario = usuarioDe(req);
 
+    // Correo corporativo: ya lo tiene (se escribe ahora) o queda pendiente en
+    // Correos. Sin correo, el ticket de credenciales espera (no avisa todavía).
+    const co = b.correo || {};
+    const modoCorreo = ['ahora', 'pendiente'].includes(co.modo) ? co.modo : null;
+    if (!modoCorreo) throw new ErrorFicha(400, 'Elige qué pasa con su correo corporativo');
+    const direccion = modoCorreo === 'ahora' ? txt(co.direccion, 200).toLowerCase() : null;
+    if (modoCorreo === 'ahora' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(direccion || '')) throw new ErrorFicha(400, 'Escribe el correo completo (nombre@dominio)');
+    let servicioId = Number.isInteger(Number(co.servicio_id)) && co.servicio_id !== '' && co.servicio_id != null ? Number(co.servicio_id) : null;
+    if (direccion) {
+      servicioId = (await pool.query('SELECT id FROM correo_servicios WHERE LOWER(dominio) = $1', [direccion.split('@')[1]])).rows[0]?.id ?? servicioId;
+      const { rows: [ya] } = await pool.query(
+        `SELECT c.persona_id, p.nombre FROM correo_cuentas c LEFT JOIN correo_personas p ON p.id = c.persona_id WHERE LOWER(c.direccion) = $1`, [direccion]);
+      if (ya?.persona_id) throw new ErrorFicha(409, `Ese correo ya es de ${ya.nombre}: revisa en Correos`);
+    } else if (servicioId != null && !(await pool.query('SELECT 1 FROM correo_servicios WHERE id = $1', [servicioId])).rowCount) {
+      throw new ErrorFicha(400, 'Ese dominio no existe en Correos');
+    }
+
     let out;
     try {
       out = await enTransaccion(async (db, avisar) => {
@@ -513,7 +531,33 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
           await db.query(`INSERT INTO persona_perfiles (persona_id, sistema, estado, pedido_en) VALUES ($1,$2,'pedido',CURRENT_DATE)`, [p.id, s]);
         }
 
-        // Ticket de credenciales: si hay un solo encargado posible, queda asignado a él
+        // Correo: se guarda en Correos (nuevo, o el buzón libre con esa dirección)
+        const histCorreo = (cuentaId, campo, nue) => db.query(
+          `INSERT INTO correo_historial (persona_id, cuenta_id, persona_nombre, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo)
+           VALUES ($1,$2,$3,$4,$5,$6,'',$7)`, [p.id, cuentaId, p.nombre, req.user.id, usuario.nombre, campo, nue]);
+        if (direccion) {
+          const { rows: [libre] } = await db.query('SELECT id, estado FROM correo_cuentas WHERE LOWER(direccion) = $1 AND persona_id IS NULL FOR UPDATE', [direccion]);
+          if (libre) {
+            await db.query(`UPDATE correo_cuentas SET persona_id = $1, estado = CASE WHEN estado IN ('Creado','Activo') THEN estado ELSE 'Creado' END, updated_at = NOW() WHERE id = $2`, [p.id, libre.id]);
+            await histCorreo(libre.id, 'asignacion', `${direccion} → ${p.nombre} (alta del agente)`);
+          } else {
+            const { rows: [c] } = await db.query(
+              `INSERT INTO correo_cuentas (persona_id, servicio_id, direccion, estado, notas) VALUES ($1,$2,$3,'Creado','Cargado en el alta del agente') RETURNING id`,
+              [p.id, servicioId, direccion]);
+            await histCorreo(c.id, 'cuenta_creada', direccion);
+          }
+          await registrarEvento(db, p.id, { tipo: 'nota', titulo: 'Correo corporativo', nuevo: direccion }, usuario);
+        } else {
+          const { rows: [c] } = await db.query(
+            `INSERT INTO correo_cuentas (persona_id, servicio_id, direccion, estado, notas) VALUES ($1,$2,NULL,'Pendiente','Pedido en el alta del agente') RETURNING id`,
+            [p.id, servicioId]);
+          await histCorreo(c.id, 'cuenta_creada', 'Correo pendiente (pedido en el alta)');
+          await registrarEvento(db, p.id, { tipo: 'nota', titulo: 'Correo corporativo pendiente', nuevo: 'Se pidió en Correos' }, usuario);
+          avisar('correo_pedido', { cuenta_id: c.id, persona_id: p.id, nombre: p.nombre, direccion: null, edificio_id: edificioId, usuario: usuario.nombre });
+        }
+
+        // Ticket de credenciales: si hay un solo encargado posible, queda asignado a él.
+        // Sin correo nace "esperando_correo": lo libera Correos (ver seguimiento.js)
         const { rows: [tipo] } = await db.query(`SELECT id, nombre FROM ticket_tipos WHERE accion = 'credenciales' ORDER BY id LIMIT 1`);
         const { rows: encargados } = await db.query(
           `SELECT id, nombre FROM usuarios WHERE activo AND rol = 'credenciales' AND (edificio_id IS NULL OR edificio_id = $1)`, [edificioId]);
@@ -521,25 +565,33 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         const descripcion = ['Asignar credenciales CRM, CROCO y Voiso', `${codigo} ${p.nombre}`, lugar].join(' · ');
         const { rows: [t] } = await db.query(
           `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id, equipo_id,
-                                resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, actualizado_en)
-           VALUES ('credenciales',$1,$2,$3,$4,$5,$6,$7,'seguimiento','[]','','abierto','alta',$8,'alta',NOW(),NOW()) RETURNING id`,
-          [descripcion, req.user.id, usuario.nombre, edificioId, tipo?.id ?? null, p.id, eq?.id ?? null, asignado?.id ?? null]);
+                                resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, actualizado_en, activado_en)
+           VALUES ('credenciales',$1,$2,$3,$4,$5,$6,$7,'seguimiento','[]','',$9,'alta',$8,'alta',NOW(),NOW(),$10) RETURNING id`,
+          [descripcion, req.user.id, usuario.nombre, edificioId, tipo?.id ?? null, p.id, eq?.id ?? null, asignado?.id ?? null,
+           direccion ? 'abierto' : 'esperando_correo', direccion ? new Date() : null]);
         await db.query(
-          `INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, texto, usuario_id, usuario_nombre) VALUES ($1,'creado','abierto',$2,$3,$4)`,
-          [t.id, 'Se abrió solo al crear el agente: falta cargar sus credenciales', req.user.id, usuario.nombre]);
+          `INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, texto, usuario_id, usuario_nombre) VALUES ($1,'creado',$2,$3,$4,$5)`,
+          [t.id, direccion ? 'abierto' : 'esperando_correo',
+           direccion ? `Se abrió solo al crear el agente (correo ${direccion}): falta cargar sus credenciales`
+                     : 'Se creó al dar de alta al agente. Espera su correo: se abre solo cuando el IT lo cargue en Correos.',
+           req.user.id, usuario.nombre]);
         if (asignado) {
           await db.query(`INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, usuario_id, usuario_nombre) VALUES ($1,'asignado',$2,$3,$4)`,
             [t.id, asignado.nombre, req.user.id, usuario.nombre]);
         }
 
-        avisar('agente_tomado', {
-          persona_id: p.id, nombre: p.nombre, codigo, edificio_id: edificioId, edificio: ed.nombre, piso, mesa,
-          team_leader: lider?.nombre || '', equipo: etiquetaEq, ticket_id: t.id, usuario: usuario.nombre,
-        });
-        return { id: p.id, codigo, ticket_id: t.id, equipo_id: eq?.id ?? null };
+        // Al encargado de credenciales se le avisa recién cuando hay correo
+        if (direccion) {
+          avisar('agente_tomado', {
+            persona_id: p.id, nombre: p.nombre, codigo, edificio_id: edificioId, edificio: ed.nombre, piso, mesa,
+            team_leader: lider?.nombre || '', equipo: etiquetaEq, ticket_id: t.id, correo: direccion, usuario: usuario.nombre,
+          });
+        }
+        return { id: p.id, codigo, ticket_id: t.id, equipo_id: eq?.id ?? null, correo: direccion, esperando_correo: !direccion };
       });
     } catch (err) {
       if (err.code === '23505' && /serie/.test(err.constraint || '')) throw new ErrorFicha(409, 'Ya existe un equipo con ese número de serie: búscalo en "Elegir uno disponible"');
+      if (err.code === '23505' && /direccion/.test(err.constraint || '')) throw new ErrorFicha(409, 'Ese correo ya existe en Correos');
       throw err;
     }
     res.status(201).json(out);
@@ -567,7 +619,8 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       pool.query('SELECT * FROM persona_perfiles WHERE persona_id = $1 ORDER BY sistema, id', [id]),
       pool.query(`SELECT c.id, c.direccion, c.estado, c.rol_servicio, c.ultimo_acceso, s.dominio, s.proveedor, c.updated_at
                     FROM correo_cuentas c LEFT JOIN correo_servicios s ON s.id = c.servicio_id WHERE c.persona_id = $1 ORDER BY c.id`, [id]),
-      pool.query(`SELECT q.id, q.id_activo, q.marca_modelo, q.numero_serie, q.estado, q.piso, q.tipo, q.responsable, q.edificio_id, e.nombre AS edificio
+      pool.query(`SELECT q.id, q.id_activo, q.marca_modelo, q.numero_serie, q.estado, q.piso, q.tipo, q.responsable, q.edificio_id, e.nombre AS edificio,
+                         q.cargador, q.mouse, q.audifonos
                     FROM equipos q LEFT JOIN edificios e ON e.id = q.edificio_id WHERE q.persona_id = $1 AND q.eliminado_en IS NULL ORDER BY q.id_activo`, [id]),
       pool.query(`SELECT t.id, t.categoria, t.descripcion, t.resultado, t.nota, t.usuario_nombre, t.created_at, tt.nombre AS tipo_nombre,
                          q.id_activo AS equipo_activo, ed.nombre AS edificio
@@ -582,7 +635,9 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     }).filter(Boolean);
     // Al estar de baja: lo que sigue activo y hay que revocar o recuperar
     const pendientesBaja = p.estado === 'baja' ? {
-      correos: correos.filter(c => c.estado !== 'Dado de baja'),
+      // Mismo criterio que el cierre automático (seguimiento.js): un correo
+      // suspendido ya no cuenta como pendiente
+      correos: correos.filter(c => ['Creado', 'Activo'].includes(c.estado)),
       perfiles: perfiles.filter(x => x.estado !== 'revocado'),
       equipos,
     } : null;
@@ -593,7 +648,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         codigo: personasReg.codigoAgente(p.id),
         doc_numero: obs ? mascarar(p.doc_numero) : p.doc_numero,
         doc_enmascarado: obs,
-        estado_nombre: cat.nombreDe(cat.ESTADOS_AGENTE, p.estado),
+        estado_nombre: p.estado === 'baja' && p.baja_iniciada_en ? (p.baja_cerrada_en ? 'Baja definitiva' : 'En baja (cerrando)') : cat.nombreDe(cat.ESTADOS_AGENTE, p.estado),
         estado_motivo_nombre: p.estado_motivo ? cat.nombreDe(motivos, p.estado_motivo) : '',
         oficina: u.oficina, edificio_id: u.edificio_id, edificio: u.edificio, piso: u.piso,
         team_leader: tl ? { ...tl, codigo: personasReg.codigoAgente(tl.id) } : null,
@@ -786,6 +841,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       if (accion === 'tomar' || accion === 'reingreso') {
         if (!p.doc_numero) throw new ErrorFicha(400, 'Antes de tomarlo, carga su número de documento');
         await fijar('tomado');
+        await db.query('UPDATE correo_personas SET baja_iniciada_en = NULL, baja_cerrada_en = NULL WHERE id = $1', [id]);
         await nuevoIngreso();
         await registrarEvento(db, id, { tipo: accion === 'tomar' ? 'tomado' : 'reingreso', titulo: accion === 'tomar' ? 'Tomado: empieza el ingreso' : 'Reingreso: empieza un nuevo ingreso',
           ant: estadoAnt, nuevo: 'Tomado', nota, fecha }, usuario);
@@ -804,10 +860,51 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
         if (!cat.ids(cat.MOTIVOS_BAJA).includes(b.motivo)) throw new ErrorFicha(400, 'Elige el motivo de la baja');
         if (b.motivo === 'otro' && !nota) throw new ErrorFicha(400, 'Con motivo "Otro", explica en la nota');
         await fijar('baja', b.motivo);
+        // La baja queda "en cierre" hasta que no le quede nada vivo (ver seguimiento.js)
+        await db.query('UPDATE correo_personas SET baja_iniciada_en = NOW(), baja_cerrada_en = NULL WHERE id = $1', [id]);
         const motivo = cat.nombreDe(cat.MOTIVOS_BAJA, b.motivo);
         await registrarEvento(db, id, { tipo: 'baja', titulo: 'Baja', ant: estadoAnt, nuevo: motivo, nota, fecha }, usuario);
         await db.query('UPDATE persona_pertenencias SET hasta = $2 WHERE persona_id = $1 AND hasta IS NULL', [id, fecha]);
-        avisar('agente_baja', { persona_id: id, nombre: p.nombre, codigo: base.codigo, edificio_id: base.edificio_id, motivo, usuario: usuario.nombre });
+        // Lo que estaba en marcha para su alta ya no sigue
+        const { rows: altas } = await db.query(
+          `UPDATE tickets SET estado = 'resuelto', resultado = 'resuelto', estado_desde = NOW(), cerrado_en = NOW(), actualizado_en = NOW()
+            WHERE persona_id = $1 AND categoria = 'credenciales' AND estado <> 'resuelto' RETURNING id, estado`, [id]);
+        for (const t of altas) {
+          await db.query(`INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, texto, usuario_id, usuario_nombre) VALUES ($1,'estado','resuelto',$2,$3,$4)`,
+            [t.id, 'Se cerró porque el agente se dio de baja', req.user.id, usuario.nombre]);
+        }
+        const { rows: pedidos } = await db.query(
+          `UPDATE correo_cuentas SET estado = 'Dado de baja', updated_at = NOW() WHERE persona_id = $1 AND estado IN ('Pendiente','Solicitado') RETURNING id`, [id]);
+        for (const c of pedidos) {
+          await db.query(
+            `INSERT INTO correo_historial (persona_id, cuenta_id, persona_nombre, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo)
+             VALUES ($1,$2,$3,$4,$5,'estado','Pendiente','Dado de baja (pedido cancelado por la baja)')`, [id, c.id, p.nombre, req.user.id, usuario.nombre]);
+        }
+        // Ticket urgente para revocar CRM, CROCO y Voiso (si tiene o se le pidieron)
+        const { rows: [{ vivos }] } = await db.query(
+          `SELECT COUNT(*)::int AS vivos FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'`, [id, SISTEMAS_CREDENCIALES]);
+        let ticketRev = null;
+        if (vivos) {
+          const { rows: [tipoRev] } = await db.query(`SELECT id FROM ticket_tipos WHERE accion = 'revocacion' ORDER BY id LIMIT 1`);
+          const { rows: encargados } = await db.query(
+            `SELECT id, nombre FROM usuarios WHERE activo AND rol = 'credenciales' AND (edificio_id IS NULL OR edificio_id = $1)`, [base.edificio_id ?? null]);
+          const asignado = encargados.length === 1 ? encargados[0] : null;
+          ({ rows: [ticketRev] } = await db.query(
+            `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id,
+                                  resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, actualizado_en, activado_en)
+             VALUES ('revocacion',$1,$2,$3,$4,$5,$6,'seguimiento','[]',$7,'abierto','urgente',$8,'baja',NOW(),NOW(),NOW()) RETURNING id`,
+            [['Revocar accesos CRM, CROCO y Voiso', `${base.codigo} ${p.nombre}`, motivo].join(' · '), req.user.id, usuario.nombre,
+             base.edificio_id ?? null, tipoRev?.id ?? null, id, nota, asignado?.id ?? null]));
+          await db.query(`INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, texto, usuario_id, usuario_nombre) VALUES ($1,'creado','abierto',$2,$3,$4)`,
+            [ticketRev.id, `Se abrió solo al dar de baja al agente (${motivo})`, req.user.id, usuario.nombre]);
+          if (asignado) {
+            await db.query(`INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, usuario_id, usuario_nombre) VALUES ($1,'asignado',$2,$3,$4)`,
+              [ticketRev.id, asignado.nombre, req.user.id, usuario.nombre]);
+          }
+        }
+        const pend = await seguimiento.pendientesDeBaja(db, id);
+        avisar('agente_baja', { persona_id: id, nombre: p.nombre, codigo: base.codigo, edificio_id: base.edificio_id, motivo, usuario: usuario.nombre,
+          ticket_id: ticketRev?.id ?? null, correos: pend.correos, equipos: pend.equipos });
       } else if (accion === 'repostular') {
         const antes = `${estadoAnt}${p.estado_motivo ? ` (${cat.nombreDe(p.estado === 'baja' ? cat.MOTIVOS_BAJA : cat.MOTIVOS_NO_TOMADO, p.estado_motivo)})` : ''}${p.estado_fecha ? ` el ${fechaLocal(p.estado_fecha)}` : ''}`;
         await fijar('candidato');
@@ -816,6 +913,8 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       }
       return { estado: (await db.query('SELECT estado FROM correo_personas WHERE id = $1', [id])).rows[0].estado };
     });
+    // Si no le quedaba nada vivo, la baja queda definitiva en el acto
+    if (accion === 'baja') await seguimiento.revisar(pool, id);
     res.json({ ok: true, ...out });
   }));
 

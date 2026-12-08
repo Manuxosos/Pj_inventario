@@ -76,6 +76,12 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     add('tickets', 'ambar', agentes.filter(a => a.tickets_abiertos > 0), '1 agente con tickets abiertos', 'agentes con tickets abiertos', 'Atender');
     add('candidatos', 'neutro', agentes.filter(a => a.estado === 'candidato'), '1 candidato por decidir', 'candidatos por decidir', 'Decidir');
     if (extra.equiposRevision) l.push({ key: 'revision', tono: 'ambar', n: extra.equiposRevision, titulo: `${extra.equiposRevision} ${extra.equiposRevision === 1 ? 'equipo en revisión' : 'equipos en revisión'}`, accion: 'Ver equipos', ids: [] });
+    // Bajas que siguen abiertas: al IT le toca suspender el correo y recuperar el equipo
+    if (extra.bajas?.length) {
+      const n = extra.bajas.length;
+      l.push({ key: 'bajas', tono: 'rojo', n, titulo: n === 1 ? `Baja por cerrar: ${extra.bajas[0].nombre}` : `${n} bajas por cerrar`,
+        accion: 'Suspender correo y recuperar equipo', agente_id: extra.bajas[0].id, ids: [] });
+    }
     if (extra.inventarioSinAgente) l.push({ key: 'inventario', tono: 'ambar', n: extra.inventarioSinAgente, titulo: `${extra.inventarioSinAgente} ${extra.inventarioSinAgente === 1 ? 'responsable del inventario sin ficha' : 'responsables del inventario sin ficha'}`, accion: 'Corregir', ids: [] });
     return l;
   }
@@ -86,8 +92,9 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     en_ingreso: agentes.filter(a => a.estado === 'tomado').length,
     con_equipo: agentes.filter(a => a.equipos > 0).length,
     con_correo: agentes.filter(a => a.correo === 'ok').length,
-    // Listos para trabajar: tomados o activos con equipo y correo
-    listos: agentes.filter(a => a.estado !== 'candidato' && a.equipos > 0 && a.correo === 'ok').length,
+    // Listos para trabajar: con equipo, correo y las credenciales de los tres
+    // sistemas (sin credenciales todavía no puede trabajar)
+    listos: agentes.filter(a => a.estado !== 'candidato' && a.equipos > 0 && a.correo === 'ok' && a.sistemas >= a.sistemas_total).length,
   });
 
   async function equiposDe(edificioId, piso) {
@@ -101,6 +108,15 @@ module.exports = function recorridoRouter({ pool, error500 }) {
               COUNT(*) FILTER (WHERE estado ILIKE 'En revisi%')::int AS en_revision
          FROM equipos WHERE eliminado_en IS NULL AND edificio_id = $1 ${cond}`, params);
     return e;
+  }
+
+  // Personas de baja en ese edificio con algo todavía vivo (ver seguimiento.js)
+  async function bajasPorCerrar(edificioId) {
+    const { rows } = await pool.query(
+      `SELECT p.id, p.nombre FROM correo_personas p JOIN correo_oficinas o ON o.id = p.oficina_id
+        WHERE o.edificio_id = $1 AND p.estado = 'baja' AND p.baja_iniciada_en IS NOT NULL AND p.baja_cerrada_en IS NULL
+        ORDER BY p.baja_iniciada_en`, [edificioId]).catch(() => ({ rows: [] }));
+    return rows;
   }
 
   async function inventarioSinAgente(edificioId) {
@@ -123,7 +139,7 @@ module.exports = function recorridoRouter({ pool, error500 }) {
         const ag = todos.filter(a => a.edificio_id === e.id);
         const eq = await equiposDe(e.id);
         out.push({ ...e, resumen: resumenDe(ag), equipos: eq, pisos: new Set(ag.map(a => a.piso)).size,
-          pendientes: pendientesDe(ag, { equiposRevision: eq.en_revision }).map(({ ids, ...p }) => p) });
+          pendientes: pendientesDe(ag, { equiposRevision: eq.en_revision, bajas: await bajasPorCerrar(e.id) }).map(({ ids, ...p }) => p) });
       }
       res.json(out);
     } catch (err) { error500(res, err); }
@@ -149,7 +165,7 @@ module.exports = function recorridoRouter({ pool, error500 }) {
           equipos: await equiposDe(id, piso), pendientes: pendientesDe(delPiso).map(({ ids, ...p }) => p) });
       }
       res.json({ edificio, resumen: resumenDe(ag), equipos: eq, pisos,
-        pendientes: pendientesDe(ag, { equiposRevision: eq.en_revision, inventarioSinAgente: await inventarioSinAgente(id) }),
+        pendientes: pendientesDe(ag, { equiposRevision: eq.en_revision, inventarioSinAgente: await inventarioSinAgente(id), bajas: await bajasPorCerrar(id) }),
         agentes: ag });
     } catch (err) { error500(res, err); }
   });

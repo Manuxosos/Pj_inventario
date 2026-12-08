@@ -31,12 +31,14 @@ const TIPOS = {
 };
 
 const EVENTOS = {
-  agente_tomado:          'Agente creado (pedido de credenciales y equipo)',
+  agente_tomado:          'Agente listo para credenciales (con su correo)',
   credenciales_listas:    'Credenciales cargadas (con el tiempo que tomó)',
   agente_paso_completado: 'Paso del ingreso completado',
   agente_listo:           'Agente listo',
   agente_no_tomado:       'Agente no tomado',
-  agente_baja:            'Baja de agente',
+  agente_baja:            'Baja de agente (revocar accesos)',
+  baja_cerrada:           'Baja completada (con el tiempo que tomó)',
+  seguimiento_vencido:    'Algo se demoró (correo, credenciales o revocación)',
   ticket_creado:          'Ticket creado',
   correo_pedido:          'Pedido de correo',
   alertas_registro:       'Resumen de alertas',
@@ -44,15 +46,15 @@ const EVENTOS = {
 
 // Eventos que se marcan solos al elegir el tipo (se pueden cambiar)
 const EVENTOS_POR_TIPO = {
-  credenciales: ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja'],
-  equipos_it:   ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja'],
-  it_edificio:  ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'ticket_creado', 'alertas_registro'],
+  credenciales: ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido'],
+  equipos_it:   ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido'],
+  it_edificio:  ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido', 'ticket_creado', 'alertas_registro'],
   correos:      ['correo_pedido'],
   general:      ['alertas_registro'],
 };
 
 // Eventos que siguen el hilo del pedido "agente_tomado" de la misma persona
-const DE_SEGUIMIENTO = new Set(['agente_paso_completado', 'agente_listo', 'credenciales_listas', 'agente_no_tomado', 'agente_baja']);
+const DE_SEGUIMIENTO = new Set(['agente_paso_completado', 'agente_listo', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido']);
 
 const HORA_RX = /^([01]\d|2[0-3]):[0-5]\d$/;
 const CHAT_RX = /^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/;
@@ -82,19 +84,23 @@ function textoAlertas(p) {
 function plantilla(evento, tipo, p) {
   switch (evento) {
     case 'agente_tomado': {
-      // Alta del agente: lleva el ticket de credenciales (si lo hay)
-      const ticket = p.ticket_id ? `Ticket <b>#${e(p.ticket_id)}</b> creado y <b>a la espera</b>.` : null;
+      // El agente ya tiene correo: el encargado de credenciales puede empezar.
+      // Si el correo llegó después del alta, se dice cuánto tardó.
+      const ticket = p.ticket_id ? `Ticket <b>#${e(p.ticket_id)}</b> abierto y <b>a la espera</b>.` : null;
+      const titulo = p.correo_tardio ? '<b>Correo listo: proceder con credenciales</b>' : '<b>Nuevo agente creado</b>';
+      const correo = linea('Correo', p.correo);
+      const tardo = p.correo_tardio && p.duracion_correo ? `El correo se creó en <b>${e(p.duracion_correo)}</b> desde el alta.` : null;
       if (tipo === 'credenciales') return unir(
-        '<b>Nuevo agente creado</b>',
-        `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader),
-        'Ya se creó el perfil del agente en el sistema. Proceder con la asignación de credenciales de los 3 sistemas: <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>.',
+        titulo,
+        `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), correo, tardo,
+        'Proceder con la asignación de credenciales de los 3 sistemas: <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>.',
         ticket, 'Cárguenlas en OfficeTech → Tickets; al terminar el ticket se cierra solo.', pie(p));
       if (esIT(tipo)) return unir(
-        '<b>Nuevo agente creado</b>',
-        `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader),
+        titulo,
+        `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), correo, tardo,
         p.equipo ? linea('Equipo asignado', p.equipo) : 'Equipo: <b>todavía no tiene</b>. Preparar su puesto.',
         ticket ? `Credenciales: ${ticket}` : null, pie(p));
-      return unir('<b>Nuevo agente creado</b>', `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), ticket, pie(p));
+      return unir(titulo, `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), correo, tardo, ticket, pie(p));
     }
 
     case 'credenciales_listas': {
@@ -114,12 +120,39 @@ function plantilla(evento, tipo, p) {
       return unir('<b>Ingreso completo</b>', `Agente: ${agente(p)} ya tiene todo lo necesario.`, pie(p));
 
     case 'agente_no_tomado':
+      return unir('<b>Agente no tomado</b>', `Agente: ${agente(p)}`, linea('Edificio', p.edificio), linea('Motivo', p.motivo),
+        tipo === 'credenciales' ? 'Revocar sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b> (si se llegaron a crear).'
+          : esIT(tipo) ? 'Recuperar los equipos y accesorios que tenga asignados.' : null, pie(p));
+
     case 'agente_baja': {
-      const titulo = evento === 'agente_baja' ? 'Baja de agente' : 'Agente no tomado';
-      const accion = tipo === 'credenciales'
-        ? 'Revocar sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b> (si se llegaron a crear).'
-        : esIT(tipo) ? 'Recuperar los equipos y accesorios que tenga asignados.' : null;
-      return unir(`<b>${titulo}</b>`, `Agente: ${agente(p)}`, linea('Edificio', p.edificio), linea('Motivo', p.motivo), accion, pie(p));
+      // Baja: credenciales revoca, el IT suspende el correo y recupera equipos
+      const correos = Array.isArray(p.correos) ? p.correos : [];
+      const equipos = Array.isArray(p.equipos) ? p.equipos : [];
+      const revocar = p.ticket_id
+        ? `🔴 <b>Revocar ya</b> sus accesos a <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>: ticket <b>#${e(p.ticket_id)}</b> (urgente).`
+        : 'No tenía accesos a CRM, CROCO ni Voiso.';
+      const it = [
+        correos.length ? `Suspender correo: <b>${e(correos.join(', '))}</b>` : null,
+        equipos.length ? `Recuperar equipo: <b>${e(equipos.join(', '))}</b>` : null,
+      ].filter(Boolean);
+      return unir('<b>BAJA de agente</b>', `Agente: ${agente(p)}`, linea('Edificio', p.edificio), linea('Motivo', p.motivo),
+        revocar, it.length ? it : null,
+        'La baja queda definitiva cuando todo esto esté cerrado.', pie(p));
+    }
+
+    case 'baja_cerrada':
+      return unir('<b>Baja completada</b> ✅', `Agente: ${agente(p)}`, linea('Edificio', p.edificio),
+        'Sin accesos, sin correo activo y sin equipos asignados.',
+        `Se cerró en <b>${e(p.duracion || '—')}</b> desde la baja.`, pie(p));
+
+    case 'seguimiento_vencido': {
+      const QUE = {
+        correo: ['⏰ <b>Correo pendiente</b>', `Lleva <b>${e(p.duracion)}</b> sin correo. Crearlo y cargarlo en OfficeTech → Correos para que se puedan pedir las credenciales.`],
+        credenciales: ['⏰ <b>Credenciales sin cargar</b>', `El ticket #${e(p.ticket_id)} lleva <b>${e(p.duracion)}</b> abierto sin que nadie lo tome.`],
+        revocacion: ['🔴 <b>Baja sin revocar</b>', `El ticket #${e(p.ticket_id)} lleva <b>${e(p.duracion)}</b>: revocar CRM, CROCO y Voiso.`],
+      }[p.que];
+      if (!QUE) return null;
+      return unir(QUE[0], `Agente: ${agente(p)}`, linea('Edificio', p.edificio), QUE[1], pie(p));
     }
 
     case 'ticket_creado':

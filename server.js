@@ -1829,6 +1829,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 
 initPromise.then(() => {
   telegramAvisos.iniciar(pool);
+  require('./seguimiento').iniciar(pool);
   app.listen(PORT, HOST, () => {
     console.log(`Servidor en http://${HOST}:${PORT}`);
   });

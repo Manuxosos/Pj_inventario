@@ -51,7 +51,9 @@ function fmtDate(iso) {
   });
 }
 
-export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGlobal, edificioSel }) {
+// El stock de accesorios aquí es solo para ver: se repone desde el alta del
+// agente o el inventario, nunca desde Reportes (lo cargado una vez se ve en todos lados)
+export default function Dashboard({ onNavigate, onOpenEquipo, refresh, esGlobal, edificioSel }) {
   const [todos,     setTodos]     = useState([]);
   const [loading,   setLoading]   = useState(true);
   const [actividad, setActividad] = useState([]);
@@ -134,11 +136,11 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGl
 
       <div className="accesorios-row">
         <AccesorioCard categoria="audifonos" titulo="Audífonos disponibles" Icono={Headphones}
-          atributoOptions={AUDIFONO_TIPOS} rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
+          atributoOptions={AUDIFONO_TIPOS} rol="observador" esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
         <AccesorioCard categoria="monitores" titulo="Monitores disponibles" Icono={Monitor}
-          rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
+          rol="observador" esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
         <AccesorioCard categoria="celulares" titulo="Celulares disponibles" Icono={Smartphone}
-          rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
+          rol="observador" esGlobal={esGlobal} edificioSel={edificioSel} refresh={refresh} />
       </div>
 
       {/* Fila 1: Piso + RAM */}

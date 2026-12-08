@@ -3,13 +3,14 @@
 // el agente y el equipo enlazados, la gestión (estado, IT, prioridad) y el
 // historial con comentarios.
 import { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { Ticket, User, Laptop, History, Settings2, Send, CircleDot, Hourglass, PauseCircle, CheckCircle2, RotateCcw } from 'lucide-react';
 import { getTicket, getOpcionesTicket, getUbicacionAgente, getUbicacionEquipo, cambiarTicket, comentarTicket } from '../../api';
 import { Migas, CabeceraFicha, SiguientePaso, Seccion, FilaFicha, Indicador, Pagina } from '../ui';
 import { migasDe, rutaAgente, rutaEquipo } from '../../recorrido';
 import { ESTADOS, PRIORIDADES, ORDEN_PRIORIDADES, duracion, transcurrido, fmtFechaHora, tituloTicket, equipoTicket, errorDe } from './comun';
 import CargarCredenciales from './CargarCredenciales';
+import RevocarAccesos from './RevocarAccesos';
 import './tickets.css';
 
 const ACCESORIOS = { cargador: 'Cargador', mouse: 'Mouse', audifonos: 'Audífonos', monitor: 'Monitor', estuche: 'Estuche', adaptador_tplink: 'Adaptador TP-Link' };
@@ -37,6 +38,7 @@ const tonoEvento = (e) => (e.tipo === 'estado' || e.tipo === 'creado' ? ESTADOS[
 export default function FichaTicket({ rol, miId, showToast }) {
   const toast = showToast || (() => {});
   const { id } = useParams();
+  const navigate = useNavigate();
   const [carga, setCarga] = useState({ id: null, t: null, error: '' });
   const [ubic, setUbic] = useState(null);
   const [it, setIt] = useState([]);
@@ -58,7 +60,8 @@ export default function FichaTicket({ rol, miId, showToast }) {
         setCarga({ id, t: d, error: '' });
         const u = d.persona_id ? getUbicacionAgente(d.persona_id) : d.equipo_id ? getUbicacionEquipo(d.equipo_id) : Promise.resolve(null);
         u.then(x => vivo && setUbic(x)).catch(() => vivo && setUbic(null));
-        getOpcionesTicket(d.edificio_id).then(o => vivo && setIt(d.categoria === 'credenciales' ? (o.encargados_credenciales || []) : o.it)).catch(() => {});
+        const deCred = d.categoria === 'credenciales' || d.categoria === 'revocacion';
+        getOpcionesTicket(d.edificio_id).then(o => vivo && setIt(deCred ? (o.encargados_credenciales || []) : o.it)).catch(() => {});
       })
       .catch(e => vivo && setCarga({ id, t: null, error: errorDe(e, 'No se pudo cargar el ticket') }));
     return () => { vivo = false; };
@@ -69,10 +72,13 @@ export default function FichaTicket({ rol, miId, showToast }) {
   if (!t) return <Pagina><div className="skeleton-bar" style={{ height: 140, borderRadius: 14 }} /></Pagina>;
 
   const deCredenciales = t.categoria === 'credenciales';
-  const puede = t.puede_editar && (rol === 'admin' || rol === 'it' || (rol === 'credenciales' && deCredenciales));
-  // Un ticket de credenciales se cierra cargando las credenciales, no a mano
-  const acciones = (ACCIONES[t.estado] || []).filter(([k]) => !(deCredenciales && k === 'resuelto'));
-  const irACredenciales = () => document.getElementById('sec-credenciales')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const deRevocacion = t.categoria === 'revocacion';
+  const puede = t.puede_editar && (rol === 'admin' || rol === 'it' || (rol === 'credenciales' && (deCredenciales || deRevocacion)));
+  // Los de ALTA y BAJA se cierran solos (cargando o revocando), no a mano;
+  // el que espera correo no se mueve a mano (lo abre Correos)
+  const acciones = (ACCIONES[t.estado] || []).filter(([k]) => !((deCredenciales || deRevocacion) && k === 'resuelto'));
+  const irA = (sec) => () => document.getElementById(sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const irACredenciales = irA('sec-credenciales');
   const ahora = new Date(t.ahora);
   const est = ESTADOS[t.estado] || ESTADOS.abierto;
   const pri = PRIORIDADES[t.prioridad] || PRIORIDADES.media;
@@ -114,9 +120,18 @@ export default function FichaTicket({ rol, miId, showToast }) {
   const desde = duracion(ahora - new Date(t.estado_desde || t.created_at));
   const esMio = t.asignado_id === miId;
   let siguiente;
-  if (deCredenciales && t.estado !== 'resuelto') {
+  if (t.estado === 'esperando_correo') {
+    siguiente = <SiguientePaso tono="ambar" texto="Falta el correo del agente"
+      detalle={`Agente creado hace ${transcurrido(t, ahora)}. Cuando el IT cargue su correo en Correos, este ticket se abre solo y se avisa al encargado por Telegram.`}
+      accion={rol !== 'credenciales' && t.persona_id ? { label: 'Cargar su correo', onClick: () => navigate(`${rutaAgente(t.persona_id)}#sec-correo`) } : null} />;
+  } else if (deRevocacion && t.estado !== 'resuelto') {
+    siguiente = <SiguientePaso tono="rojo" texto="BAJA: revocar CRM, CROCO y Voiso ya"
+      detalle={`Dado de baja hace ${transcurrido(t, ahora)}${t.asignado_nombre ? ` · lo atiende ${t.asignado_nombre}` : ' · sin asignar'}`}
+      accion={t.puede_cargar_credenciales ? { label: 'Revocar ahora', onClick: irA('sec-revocar') } : null} />;
+  } else if (deCredenciales && t.estado !== 'resuelto') {
+    const desdeCorreo = t.activado_en ? duracion(ahora - new Date(t.activado_en)) : transcurrido(t, ahora);
     siguiente = <SiguientePaso tono={t.estado === 'esperando' ? 'ambar' : 'rojo'} texto="Cargar las credenciales de CRM, CROCO y Voiso"
-      detalle={`Agente creado hace ${transcurrido(t, ahora)}${t.asignado_nombre ? ` · lo atiende ${t.asignado_nombre}` : ' · sin asignar'}`}
+      detalle={`Con correo hace ${desdeCorreo}${t.asignado_nombre ? ` · lo atiende ${t.asignado_nombre}` : ' · sin asignar'}`}
       accion={t.puede_cargar_credenciales ? { label: 'Cargar ahora', onClick: irACredenciales } : null} />;
   } else if (t.estado === 'resuelto') {
     siguiente = <SiguientePaso hecho texto="Resuelto" detalle={`Tardó ${transcurrido(t, ahora)} · cerrado el ${fmtFechaHora(t.cerrado_en || t.created_at)}${t.asignado_nombre ? ` · ${t.asignado_nombre}` : ''}`} />;
@@ -141,7 +156,7 @@ export default function FichaTicket({ rol, miId, showToast }) {
       <CabeceraFicha icono={Ticket} tono={est.tono} titulo={tituloTicket(t)} codigo={`#${t.id}`}
         chips={<><Indicador tono={est.tono}>{est.label}</Indicador>{t.estado !== 'resuelto' && <Indicador tono={pri.tono}>Prioridad {pri.label.toLowerCase()}</Indicador>}</>}
         subtitulo={<>
-          <span>{t.origen === 'alta' ? 'Abierto al crear el agente' : t.origen === 'pedido' ? 'Pedido' : 'Registrado'} por {t.usuario_nombre || '—'} el {fmtFechaHora(t.created_at)}{t.edificio_nombre ? ` · ${t.edificio_nombre}` : ''}</span>
+          <span>{t.origen === 'alta' ? 'Abierto al crear el agente' : t.origen === 'baja' ? 'Abierto al dar de baja al agente' : t.origen === 'pedido' ? 'Pedido' : 'Registrado'} por {t.usuario_nombre || '—'} el {fmtFechaHora(t.created_at)}{t.edificio_nombre ? ` · ${t.edificio_nombre}` : ''}</span>
           <span>{t.estado === 'resuelto' ? `Resuelto en ${transcurrido(t, ahora)}` : `Abierto hace ${transcurrido(t, ahora)}`} · {t.asignado_nombre ? `Lo atiende ${t.asignado_nombre}` : 'Sin asignar'}</span>
         </>}
         acciones={puede && (
@@ -169,8 +184,11 @@ export default function FichaTicket({ rol, miId, showToast }) {
 
       {siguiente}
 
-      {deCredenciales && t.credenciales && (
+      {deCredenciales && t.credenciales && t.estado !== 'esperando_correo' && (
         <CargarCredenciales key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeCargar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => setRecarga(n => n + 1)} />
+      )}
+      {deRevocacion && t.revocacion && (
+        <RevocarAccesos key={`${t.id}-${t.actualizado_en}`} ticket={t} puedeRevocar={t.puede_cargar_credenciales} showToast={toast} onHecho={() => setRecarga(n => n + 1)} />
       )}
 
       {rol !== 'credenciales' && <Seccion icono={User} titulo="Agente y equipo">

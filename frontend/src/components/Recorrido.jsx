@@ -20,8 +20,10 @@ const urgencia = (e) => (!e.resumen.agentes && !e.resumen.candidatos ? 0
   : e.pendientes.some(p => p.tono === 'rojo') ? 3 : e.pendientes.length ? 2 : 1);
 const LEYENDA = 'Íconos: equipo · correo · sistemas · tickets. Verde = listo · ámbar = a medias · rojo = falta.';
 // Color de una persona en los modelos 3D: listo / a medias / falta / candidato
+// (listo = equipo + correo + credenciales de los tres sistemas)
 const tonoAgente = (a) => (a.estado === 'candidato' ? 'neutro'
-  : a.equipos > 0 && a.correo === 'ok' ? 'ok' : a.equipos > 0 || a.correo === 'ok' ? 'ambar' : 'rojo');
+  : a.equipos > 0 && a.correo === 'ok' && a.sistemas >= a.sistemas_total ? 'ok'
+  : a.equipos > 0 || a.correo === 'ok' || a.sistemas > 0 ? 'ambar' : 'rojo');
 const tonoResumen = (r) => (!r.agentes ? 'neutro' : r.listos >= r.agentes ? 'ok' : r.listos >= r.agentes * 0.6 ? 'ambar' : 'rojo');
 const puestoDe = (a) => ({ key: a.id, tono: tonoAgente(a), sigla: iniciales(a.nombre),
   titulo: `${a.nombre} (${a.codigo}) · ${a.equipos ? 'con equipo' : 'sin equipo'} · ${a.correo === 'ok' ? 'con correo' : 'sin correo'}` });
@@ -61,6 +63,7 @@ function resumenTarjetas(r, eq, navigate, edificioId) {
 function AccionPendiente({ item, navigate, edificioId }) {
   if (item.key === 'revision') navigate('/inventario', { state: { filtros: { edificio: edificioId, estado: 'En revisión' } } });
   else if (item.key === 'inventario') navigate('/correos?revisor=sinEnlazar');
+  else if (item.key === 'bajas' && item.agente_id) navigate(`/agentes/${item.agente_id}#sec-baja`);
 }
 
 export default function Recorrido({ refresh, puedeCorreos, showToast }) {
@@ -150,7 +153,9 @@ export default function Recorrido({ refresh, puedeCorreos, showToast }) {
   const botonAlta = <button className="btn btn-secondary btn-sm" onClick={() => setAlta(true)}><UserPlus size={14} /> Nuevo agente</button>;
   const alCrear = (r) => {
     setAlta(false);
-    const msg = `Agente creado · ticket #${r.ticket_id} de credenciales abierto`;
+    const msg = r.esperando_correo
+      ? `Agente creado · falta su correo: cárgalo en Correos y el ticket #${r.ticket_id} de credenciales se abre solo`
+      : `Agente creado · ticket #${r.ticket_id} de credenciales abierto`;
     showToast?.(msg);
     setCreadoSel({ lugar, r: { ...r, msg } });
     setRecarga(n => n + 1);

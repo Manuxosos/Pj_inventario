@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   IdCard, UserCheck, UserX, UserMinus, RotateCcw, History, Building2, KeyRound, Mail, Laptop, Ticket,
-  CheckCircle2, Circle, MinusCircle, Plus, Pencil, Save, X, AlertTriangle, Upload, Eye, Trash2, Users,
+  CheckCircle2, Circle, MinusCircle, Plus, Pencil, Save, X, AlertTriangle, Upload, Eye, Trash2, Users, Headphones,
 } from 'lucide-react';
 import {
   getFicha, getFichaCatalogos, editarFicha, cambiarEstadoFicha, marcarPasoIngreso, crearEventoFicha, borrarEventoFicha,
@@ -53,6 +53,12 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
   useEffect(() => { cargar(); }, [cargar]);
   const vigente = carga.id === id;
   const { d, cat, ubic, error } = vigente ? carga : {};
+  // Llegar con #sec-… (ej. desde un ticket o un pendiente) lleva a esa sección
+  const listaFicha = !!(d && cat);
+  useEffect(() => {
+    const sec = window.location.hash.slice(1);
+    if (listaFicha && sec) document.getElementById(sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [listaFicha, id]);
 
   // Ejecuta una acción, avisa y recarga. Devuelve true si salió bien.
   const guardar = async (promesa, msg = 'Guardado') => {
@@ -76,17 +82,23 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
     baja: [['reingreso', 'Reingreso', UserCheck, 'btn-primary'], ['repostular', 'Volver a postular', RotateCcw, 'btn-secondary']],
   }[p.estado] || [];
 
-  // Estado de un vistazo: ícono + color + 2 palabras; se toca para ir a la sección
+  // Accesorios entregados con sus equipos (cargador, mouse, audífonos)
+  const accesorios = [['cargador', 'Cargador'], ['mouse', 'Mouse'], ['audifonos', 'Audífonos']]
+    .filter(([k]) => d.equipos.some(e => /^s[ií]/i.test(String(e[k] || '')))).map(([, l]) => l);
+  // Estado de un vistazo (en el orden del alta: equipo › accesorios › correo ›
+  // credenciales): ícono + color + 2 palabras; se toca para ir a la sección
   const estadoVisual = [
     { key: 'id', icono: IdCard, label: 'Identidad', onClick: () => irA('sec-identidad'),
       detalle: p.doc_numero ? 'Cédula registrada' : 'Falta la cédula', tono: p.doc_numero ? 'ok' : 'ambar' },
     { key: 'eq', icono: Laptop, label: 'Equipo', onClick: () => irA('sec-equipos'),
       detalle: d.equipos.length ? `${d.equipos.length} ${d.equipos.length === 1 ? 'asignado' : 'asignados'}` : 'Sin equipo',
       tono: d.equipos.length ? 'ok' : r.trabajando ? 'rojo' : 'neutro' },
+    { key: 'ac', icono: Headphones, label: 'Accesorios', onClick: () => irA('sec-equipos'),
+      detalle: accesorios.length ? accesorios.join(', ') : 'Ninguno', tono: accesorios.length ? 'ok' : d.equipos.length && r.trabajando ? 'ambar' : 'neutro' },
     { key: 'co', icono: Mail, label: 'Correo', onClick: () => irA('sec-correo'),
       detalle: { ok: 'Activo', pedido: 'Pedido', falta: 'Sin correo' }[r.correo],
       tono: { ok: 'ok', pedido: 'ambar', falta: r.trabajando ? 'rojo' : 'neutro' }[r.correo] },
-    { key: 'si', icono: KeyRound, label: 'Sistemas', onClick: () => irA('sec-sistemas'),
+    { key: 'si', icono: KeyRound, label: 'Credenciales', onClick: () => irA('sec-sistemas'),
       detalle: `${r.sistemas} de ${r.nSistemas} activos`, tono: r.sistemas >= r.nSistemas ? 'ok' : r.trabajando ? 'ambar' : 'neutro' },
     { key: 'ti', icono: Ticket, label: 'Tickets', onClick: () => irA('sec-tickets'),
       detalle: r.ticketsAbiertos ? `${r.ticketsAbiertos} abiertos` : 'Nada abierto', tono: r.ticketsAbiertos ? 'ambar' : 'ok' },
@@ -303,7 +315,7 @@ function PendientesBaja({ ctx }) {
       {correos.length > 0 && (
         <div><span className="fa-etq">Correos ({correos.length})</span>
           <ul>{correos.map(c => <li key={c.id}><Mail size={13} /> {c.direccion || 'Sin dirección'} · {c.estado}</li>)}</ul>
-          {puedeCorreos && <button className="btn btn-ghost btn-sm" onClick={() => navigate('/correos')}>Ir a Correos para darlos de baja</button>}
+          {puedeCorreos && <button className="btn btn-ghost btn-sm" onClick={() => navigate('/correos')}>Ir a Correos para suspenderlos</button>}
         </div>
       )}
       {perfiles.length > 0 && (
