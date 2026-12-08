@@ -4,12 +4,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Scale, Landmark, Workflow, AlertTriangle, FileCheck2, AlarmClock, UserX, Network, ShieldCheck, ListChecks, Users, Wallet, ClipboardList, Compass,
+  Scale, Landmark, Workflow, AlertTriangle, FileCheck2, AlarmClock, UserX, Network, ShieldCheck, ListChecks, Users, Wallet, ClipboardList, Compass, Layers,
 } from 'lucide-react';
 import { Pagina, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha } from '../ui';
 import { getGobernanzaResumen } from '../../api';
 import { Cargando } from './piezas';
 import { RUTAS_GOB } from './comun';
+import { Piramide } from '../SGSI';
 
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
@@ -35,6 +36,16 @@ export default function InicioGobernanza() {
     r.gastos.pendientes && { key: 'gas', tono: 'neutro', titulo: `${plural(r.gastos.pendientes, 'gasto pendiente', 'gastos pendientes')}`, accion: 'Ver gastos', ruta: RUTAS_GOB.gastos },
   ].filter(Boolean);
 
+  // Pirámide del SGSI (de abajo hacia arriba): quién lo hace → cómo → con qué
+  // controles → qué se exige. Cada capa lleva a su sección.
+  const docsProc = r.procesos.procesos + r.procesos.procedimientos;
+  const capas = [
+    { key: RUTAS_GOB.organizacion, nombre: 'Roles y jerarquías', n: plural(r.roles.total, 'rol', 'roles'), ok: `${r.roles.total - r.roles.sin_titular} con titular`, color: 'var(--neon-amber)' },
+    { key: RUTAS_GOB.procesos, nombre: 'Procesos y procedimientos', n: `${docsProc}`, ok: `${docsProc - r.procesos.por_aprobar} aprobados`, color: 'var(--neon-green)' },
+    { key: RUTAS_GOB.riesgos, nombre: 'Riesgos y controles', n: plural(r.controles.total, 'control', 'controles'), ok: `${r.controles.implementados} implementados`, color: 'var(--neon-cyan)' },
+    { key: RUTAS_GOB.politicas, nombre: 'Políticas', n: `${r.politicas.total}`, ok: `${r.politicas.aprobado} aprobadas`, color: 'var(--neon-purple)' },
+  ];
+
   const secciones = [
     { ruta: RUTAS_GOB.organizacion, Icono: Network, titulo: 'Organización', detalle: `${plural(r.roles.total, 'rol', 'roles')} en ${plural(r.roles.areas, 'área', 'áreas')} · ${r.roles.sin_titular} sin titular` },
     { ruta: RUTAS_GOB.politicas, Icono: Landmark, titulo: 'Políticas', detalle: `${r.politicas.aprobado} de ${r.politicas.total} aprobadas` },
@@ -59,9 +70,14 @@ export default function InicioGobernanza() {
         { key: 'rt', icono: UserX, etiqueta: 'Roles sin titular', valor: r.roles.sin_titular, tono: r.roles.sin_titular ? 'ambar' : 'ok', onClick: ir(`${RUTAS_GOB.organizacion}?filtro=sin_titular`) },
       ]} />
 
-      <Seccion icono={ClipboardList} titulo="Qué falta" contador={pendientes.length || null}>
-        <ListaPendientes items={pendientes} onElegir={p => navigate(p.ruta)} vacio="Gobernanza al día: nada pendiente." />
-      </Seccion>
+      <div className="gob-portada">
+        <Seccion icono={Layers} titulo="SGSI en 3D" ayuda="Toca una capa para entrar. Abajo quién lo hace (roles y jerarquías), arriba lo que se exige (políticas).">
+          <Piramide capas={capas} onElegir={ruta => navigate(ruta)} />
+        </Seccion>
+        <Seccion icono={ClipboardList} titulo="Qué falta" contador={pendientes.length || null}>
+          <ListaPendientes items={pendientes} onElegir={p => navigate(p.ruta)} vacio="Gobernanza al día: nada pendiente." />
+        </Seccion>
+      </div>
 
       <Seccion icono={Compass} titulo="Secciones">
         <div className="ui-lista">

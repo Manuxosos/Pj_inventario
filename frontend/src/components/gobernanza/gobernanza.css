@@ -46,3 +46,13 @@
 
 /* Las vistas de Seguridad reutilizadas van dentro de una Sección */
 .ui-seccion .seguridad-toolbar { margin-top: 0; }
+
+/* Portada de Gobernanza: pirámide SGSI a la izquierda, lo pendiente a la derecha */
+.gob-portada { display: grid; grid-template-columns: minmax(320px, 1.1fr) 1fr; gap: 16px; align-items: start; }
+.gob-portada .sg-pir { max-height: 340px; }
+@media (max-width: 900px) { .gob-portada { grid-template-columns: 1fr; } }
+
+/* Leyenda de colores del organigrama */
+.gob-leyenda { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 10px; font-size: 12.5px; color: var(--text-muted); }
+.gob-leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+.gob-leyenda i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }

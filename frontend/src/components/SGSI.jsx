@@ -109,7 +109,7 @@ const COS = 0.866, SIN = 0.5;
 const iso = (x, y, z) => [(x - y) * COS, (x + y) * SIN - z];
 const pts = (...ps) => ps.map(p => p.join(',')).join(' ');
 
-function Piramide({ capas, onElegir }) {
+export function Piramide({ capas, onElegir }) {
   // capas: de abajo hacia arriba [{ key, nombre, n, ok, color, Icono }]
   const ALTO = 26, SEP = 14, BASE = 230, PASO = 40;
   const total = capas.length * (ALTO + SEP);
@@ -136,6 +136,15 @@ function Piramide({ capas, onElegir }) {
         );
       })}
     </svg>
+  );
+}
+
+// Leyenda de colores del organigrama (sensibilidad de cada rol)
+export function LeyendaSensibilidad() {
+  return (
+    <div className="gob-leyenda" aria-label="Color: sensibilidad de la información que maneja el rol">
+      {Object.entries(SENSIBILIDAD).map(([k, v]) => <span key={k || 'nd'} style={{ '--c': v.color }} title={v.ayuda}><i /> {v.label}</span>)}
+    </div>
   );
 }
 
