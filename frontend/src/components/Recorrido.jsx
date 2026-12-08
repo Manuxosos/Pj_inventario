@@ -150,7 +150,12 @@ export default function Recorrido({ refresh, puedeCorreos, showToast }) {
   }
 
   const ed = datos.edificio;
-  const botonAlta = <button className="btn btn-secondary btn-sm" onClick={() => setAlta(true)}><UserPlus size={14} /> Nuevo agente</button>;
+  // La acción principal del IT: botón primario, sin achicar
+  const botonAlta = <button className="btn btn-primary" onClick={() => setAlta(true)}><UserPlus size={15} /> Nuevo agente</button>;
+  // "Qué falta aquí": si no falta nada basta un chip en la cabecera, no una caja entera
+  const sinPendientes = !datos.pendientes.length;
+  const chipEnOrden = sinPendientes && <Indicador tono="ok">Todo en orden</Indicador>;
+  const queFalta = !sinPendientes && <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>;
   const alCrear = (r) => {
     setAlta(false);
     const msg = r.esperando_correo
@@ -177,9 +182,9 @@ export default function Recorrido({ refresh, puedeCorreos, showToast }) {
         <Migas items={migasDe({ edificio_id: ed.id, edificio: ed.nombre })} />
         <CabeceraFicha icono={Building2} titulo={ed.nombre} codigo={ed.sigla}
           subtitulo={`${datos.pisos.length} ${datos.pisos.length === 1 ? 'piso' : 'pisos'} · ${datos.resumen.agentes} agentes · ${datos.equipos.total} equipos`}
-          acciones={botonAlta} />
+          chips={chipEnOrden} acciones={botonAlta} />
         {altaYAviso}
-        <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
+        {queFalta}
         {listaPendiente}
         <TarjetasResumen items={resumenTarjetas(datos.resumen, datos.equipos, navigate, ed.id)} />
         <Seccion icono={Layers} titulo="Pisos" contador={datos.pisos.length} ayuda="Toca un piso del edificio para entrar. El color dice cuántos agentes están listos.">
@@ -208,17 +213,16 @@ export default function Recorrido({ refresh, puedeCorreos, showToast }) {
         <Migas items={migasDe({ edificio_id: ed.id, edificio: ed.nombre, piso })} />
         <CabeceraFicha icono={Layers} titulo={`${ed.nombre} · ${piso}`}
           subtitulo={`${datos.mesas.length} ${datos.mesas.length === 1 ? 'mesa' : 'mesas'} · ${datos.resumen.agentes} agentes · ${datos.equipos.total} equipos`}
-          acciones={botonAlta} />
+          chips={chipEnOrden} acciones={botonAlta} />
         {altaYAviso}
-        <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
+        {queFalta}
         {listaPendiente}
         <TarjetasResumen items={resumenTarjetas(datos.resumen, datos.equipos, navigate, ed.id)} />
-        <Seccion icono={Armchair} titulo="Plano del piso" ayuda="Cada bloque es un puesto con su agente. Toca una mesa para entrar.">
+        <Seccion icono={Armchair} titulo="Mesas" contador={datos.mesas.length} ayuda="Cada bloque del plano es un puesto con su agente. Toca una mesa para entrar.">
+          <div className="v3d-con-lista">
           <PlantaIso onGrupo={(k) => navigate(rutaMesa(ed.id, piso, k))}
             grupos={datos.mesas.map(m => ({ key: m.mesa, nombre: m.mesa, tono: tonoResumen(m.resumen),
               puestos: datos.agentes.filter(a => (a.mesa || 'Sin mesa') === m.mesa).map(puestoDe) }))} />
-        </Seccion>
-        <Seccion icono={Armchair} titulo="Mesas" contador={datos.mesas.length}>
           <div className="ui-lista">
             {datos.mesas.map(m => (
               <FilaFicha key={m.mesa} to={rutaMesa(ed.id, piso, m.mesa)} icono={<Armchair size={16} />} titulo={m.mesa}
@@ -226,6 +230,7 @@ export default function Recorrido({ refresh, puedeCorreos, showToast }) {
                 <Progreso compacto valor={m.resumen.listos} total={m.resumen.agentes} />
               </FilaFicha>
             ))}
+          </div>
           </div>
         </Seccion>
       </Pagina>
@@ -238,9 +243,9 @@ export default function Recorrido({ refresh, puedeCorreos, showToast }) {
       <Migas items={migasDe({ edificio_id: ed.id, edificio: ed.nombre, piso, mesa })} />
       <CabeceraFicha icono={Armchair} titulo={mesa}
         subtitulo={`${ed.nombre} · ${piso} · ${datos.resumen.agentes} agentes${datos.resumen.candidatos ? ` · ${datos.resumen.candidatos} candidatos` : ''}`}
-        acciones={botonAlta} />
+        chips={chipEnOrden} acciones={botonAlta} />
       {altaYAviso}
-      <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
+      {queFalta}
       {listaPendiente}
       <Seccion icono={Armchair} titulo="La mesa" ayuda="Cada puesto es un agente. Tócalo para abrir su ficha.">
         <PlantaIso onPuesto={(id) => navigate(rutaAgente(id))}
