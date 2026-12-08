@@ -123,6 +123,12 @@ export const deleteBaja    = (id)         => api.delete(`/bajas/${id}`).then(r =
 export const exportarBajas = (params)     => api.get('/bajas/exportar', { params, responseType: 'blob' }).then(r => r.data);
 export const getBajasResumenMensual = ()  => api.get('/bajas/resumen-mensual').then(r => r.data);
 
+// Botón Mágico: estado en vivo (Action1) + wipe remoto. Reservado a admin y
+// a cuentas con puede_wipe=true.
+export const getBotonMagicoEstado    = ()     => api.get('/boton-magico/estado').then(r => r.data);
+export const getBotonMagicoHistorial = ()     => api.get('/boton-magico/historial').then(r => r.data);
+export const dispararWipe            = (data) => api.post('/boton-magico/wipe', data).then(r => r.data);
+
 // Tablero de agentes por piso/mesa
 // `edificio` (opcional) fija el edificio de la consulta; sin él se usa el activo.
 const conEdificio = (edificio) => (edificio != null ? { params: { edificio } } : undefined);

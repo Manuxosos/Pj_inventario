@@ -192,6 +192,11 @@ async function initSchema() {
     )
   `);
 
+  // Permiso puntual para "Botón Mágico" (wipe remoto vía Action1). No es un
+  // rol nuevo: admin lo tiene siempre, y además se puede marcar a una cuenta
+  // observadora puntual (ej. un gerente) sin dárselo a todos los observadores.
+  await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS puede_wipe BOOLEAN NOT NULL DEFAULT false`);
+
   await pool.query(`
     CREATE OR REPLACE FUNCTION fn_set_updated_at()
     RETURNS TRIGGER AS $$
@@ -1014,6 +1019,31 @@ async function initSchema() {
       console.log(`SGSI: documento "${d.titulo}" agregado.`);
     });
   }
+
+  // Botón Mágico: auditoría de wipes remotos disparados vía Action1. Cada
+  // fila es un equipo puntual que se mandó a formatear (aunque se haya
+  // disparado junto con otros del mismo edificio en un mismo lote, vía
+  // "lote_id"). Nunca se borra ni se edita, es el registro permanente de
+  // quién disparó qué y cuándo.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS wipes (
+      id                  SERIAL PRIMARY KEY,
+      edificio_id         INTEGER NOT NULL REFERENCES edificios(id),
+      equipo_id           INTEGER REFERENCES equipos(id),
+      numero_serie        TEXT NOT NULL DEFAULT '',
+      endpoint_id         TEXT NOT NULL DEFAULT '',
+      nombre_equipo       TEXT NOT NULL DEFAULT '',
+      lote_id             TEXT,
+      action1_instance_id TEXT,
+      estado              TEXT NOT NULL DEFAULT 'disparado',
+      detalle_error       TEXT,
+      usuario_id          INTEGER,
+      usuario_nombre      TEXT NOT NULL DEFAULT '',
+      created_at          TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE wipes DROP CONSTRAINT IF EXISTS wipes_estado_check`);
+  await pool.query(`ALTER TABLE wipes ADD CONSTRAINT wipes_estado_check CHECK (estado IN ('disparado','error'))`);
 
   // Crear admin por defecto si no hay usuarios
   const { rows } = await pool.query('SELECT COUNT(*) n FROM usuarios');
