@@ -144,7 +144,8 @@ export function Indicador({ tono = 'neutro', children, title }) {
 }
 
 // Flujo guiado: pasos numerados, uno por pantalla, con resumen final.
-// pasos: [{ titulo, render: () => JSX, valido: bool }]
+// pasos: [{ titulo, render: () => JSX, valido: bool, falta: ['qué falta', …] }]
+// Si el paso no es válido, el botón queda bloqueado y se dice por qué.
 export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal = 'Confirmar', resumen, tituloResumen = 'Confirmar' }) {
   const [i, setI] = useState(0);
   const [enviando, setEnviando] = useState(false);
@@ -201,6 +202,9 @@ export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal =
         {error && <p className="form-error ui-flujo-error" role="alert">{error}</p>}
         <div className="modal-footer">
           {i > 0 ? <button className="btn btn-ghost" onClick={() => { setError(''); setI(i - 1); }}><ChevronLeft size={14} /> Atrás</button> : <button className="btn btn-ghost" onClick={onCerrar}>Cancelar</button>}
+          {!enResumen && actual?.valido === false && actual?.falta?.length > 0 && (
+            <small className="ui-flujo-falta" role="status">Para seguir: {actual.falta.join(' · ')}</small>
+          )}
           <button className="btn btn-primary" disabled={enviando || (!enResumen && actual?.valido === false)} onClick={siguiente}>
             {enviando ? 'Guardando…' : ultimo ? textoFinal : 'Siguiente'}
           </button>

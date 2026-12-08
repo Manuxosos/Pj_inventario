@@ -716,3 +716,7 @@
 .salir-caja b { font-size: var(--fs-lg); }
 .salir-caja p { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
 .salir-acciones { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+
+/* Aviso de versión nueva (arriba, al centro) */
+.aviso-version { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 1050; display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px; border-radius: var(--r-lg); background: var(--surface2); border: 1px solid var(--neon-cyan); box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: var(--fs-sm); }

@@ -396,7 +396,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     const oficina = b.oficina_id ? Number(b.oficina_id) : null;
     const jerarquia = b.jerarquia || 'Agente';
     if (!nombreReal) throw new ErrorFicha(400, 'Falta el nombre real (como figura en el documento)');
-    if (/\d/.test(nombreReal)) throw new ErrorFicha(400, 'El nombre no lleva números');
+    if (/\d/.test(nombreReal) || /\d/.test(txt(b.nombre, 200))) throw new ErrorFicha(400, 'El nombre no lleva números');
     if (!cat.ids(cat.TIPOS_DOCUMENTO).includes(docTipo)) throw new ErrorFicha(400, 'Elige el tipo de documento');
     if (docNumero.length < 4) throw new ErrorFicha(400, 'Falta el número de documento');
     if (!cat.ids(cat.JERARQUIAS).includes(jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');
@@ -455,7 +455,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
     const mesa = txt(b.mesa, 100);
     const nota = txt(b.nota);
     if (!nombreReal) throw new ErrorFicha(400, 'Falta el nombre real (como figura en el documento)');
-    if (/\d/.test(nombreReal)) throw new ErrorFicha(400, 'El nombre no lleva números');
+    if (/\d/.test(nombreReal) || /\d/.test(txt(b.nombre, 200))) throw new ErrorFicha(400, 'El nombre no lleva números');
     if (!cat.ids(cat.TIPOS_DOCUMENTO).includes(docTipo)) throw new ErrorFicha(400, 'Elige el tipo de documento');
     if (docNumero.length < 4) throw new ErrorFicha(400, 'Falta el número de documento');
     if (!cat.ids(cat.JERARQUIAS).includes(jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');

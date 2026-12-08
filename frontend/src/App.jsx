@@ -114,6 +114,21 @@ export default function App() {
   const [refresh] = useState(0);
   const [toast, setToast] = useState(null); // { message, type }
   const [buscadorAbierto, setBuscadorAbierto] = useState(false);
+  // Versión nueva subida mientras la pestaña estaba abierta: se avisa para
+  // recargar (la pestaña vieja sigue con el código anterior hasta recargar)
+  const [nuevaVersion, setNuevaVersion] = useState(false);
+  useEffect(() => {
+    const actual = document.querySelector('script[type="module"][src*="/assets/index-"]')?.getAttribute('src');
+    if (!actual) return; // modo desarrollo
+    const revisar = () => fetch('/', { cache: 'no-store' }).then(r => r.text()).then(html => {
+      const m = /\/assets\/index-[^"']+\.js/.exec(html);
+      if (m && !actual.endsWith(m[0])) setNuevaVersion(true);
+    }).catch(() => {});
+    const cada = setInterval(revisar, 5 * 60 * 1000);
+    const alVolver = () => { if (document.visibilityState === 'visible') revisar(); };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => { clearInterval(cada); document.removeEventListener('visibilitychange', alVolver); };
+  }, []);
   // Ventana a la que se le hizo clic afuera: se pregunta antes de cerrarla
   const [salirDe, setSalirDe] = useState(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -542,6 +557,13 @@ export default function App() {
         {/* Lo desconocido vuelve al inicio de cada rol */}
         <Route path="*" element={<Navigate to={inicio} replace />} />
       </Routes>}
+
+      {nuevaVersion && (
+        <div className="aviso-version" role="status">
+          <span>Hay una versión nueva del sistema. Guarda lo que estés haciendo y actualiza.</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.location.reload()}>Actualizar</button>
+        </div>
+      )}
 
       {salirDe && (
         <div className="salir-overlay" role="alertdialog" aria-label="¿Salir de esta ventana?">

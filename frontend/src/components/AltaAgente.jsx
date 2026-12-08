@@ -100,6 +100,17 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
   const [correo, setCorreo] = useState({ modo: null, direccion: '' }); // modo: 'ahora' | 'pendiente'
   const correoValido = correo.modo === 'pendiente' || (correo.modo === 'ahora' && correoBienEscrito(correo.direccion));
   const docOk = documentoValido(f.doc_tipo, f.doc_numero);
+  // Qué le falta al paso "Persona" (no deja seguir hasta que esté bien)
+  const SOLO_LETRAS = /^[\p{L}\s'’-]*$/u;
+  const faltaPersona = [
+    !cat && 'esperando las opciones',
+    !nombrePropio(f.nombre_real).includes(' ') && 'nombre y apellido',
+    !SOLO_LETRAS.test(f.nombre_real) && 'el nombre real solo lleva letras',
+    !SOLO_LETRAS.test(f.nombre) && 'el nombre de uso solo lleva letras',
+    !docOk && (SOLO_NUMEROS.has(f.doc_tipo) ? 'cédula: solo números (mínimo 5)' : 'documento: letras y números (mínimo 4)'),
+    !correo.modo && 'elige qué pasa con el correo',
+    correo.modo === 'ahora' && !correoValido && 'el correo debe ser nombre@dominio.com',
+  ].filter(Boolean);
   const [antecedente, setAntecedente] = useState(null);
   const [error, setError] = useState('');
 
@@ -161,7 +172,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
     : null;
 
   const pasos = [
-    { titulo: 'Persona', valido: !!(cat && nombrePropio(f.nombre_real).includes(' ') && f.doc_tipo && docOk && correoValido), render: () => cargando || (
+    { titulo: 'Persona', valido: faltaPersona.length === 0, falta: faltaPersona, render: () => cargando || (
       <div className="fa-form">
         <Campo label="Nombre real (como en el documento)" ancho>
           <input className="form-input" autoFocus value={f.nombre_real} placeholder="Nombre y apellido" autoComplete="off"
@@ -217,7 +228,7 @@ export default function AltaAgente({ edificio, piso: pisoInicial = '', mesa: mes
         </fieldset>
       </div>
     ) },
-    { titulo: 'Lugar', valido: !!(cat && f.piso), render: () => cargando || (
+    { titulo: 'Lugar', valido: !!(cat && f.piso), falta: f.piso ? [] : ['elige el piso'], render: () => cargando || (
       <div className="fa-form">
         <Campo label="Edificio" ancho><input className="form-input" value={edificio.nombre} disabled /></Campo>
         <Campo label="Piso">

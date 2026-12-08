@@ -184,3 +184,4 @@ button.ui-check:hover { background: color-mix(in srgb, var(--t) 8%, transparent)
 
 /* Aviso corto bajo un campo mal llenado */
 .form-error-txt { display: block; margin-top: 4px; font-size: var(--fs-xs); color: var(--neon-pink); }
+.ui-flujo-falta { margin-right: auto; align-self: center; font-size: var(--fs-xs); color: var(--neon-amber); max-width: 60%; }
