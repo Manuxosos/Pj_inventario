@@ -114,6 +114,8 @@ export default function App() {
   const [refresh] = useState(0);
   const [toast, setToast] = useState(null); // { message, type }
   const [buscadorAbierto, setBuscadorAbierto] = useState(false);
+  // Ventana a la que se le hizo clic afuera: se pregunta antes de cerrarla
+  const [salirDe, setSalirDe] = useState(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
   // Menú lateral: ancho o solo íconos (se recuerda). En pantallas angostas
   // siempre está en íconos y el botón lo despliega encima del contenido.
@@ -165,6 +167,41 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
   }, []);
+
+  // Cualquier ventana emergente (.modal-overlay): un clic afuera ya no la
+  // cierra de golpe, primero pregunta si quiere salir (se perdería lo escrito).
+  // Se intercepta antes que React y, si confirma, se repite el clic.
+  // - Si el clic empezó dentro (seleccionar texto y soltar afuera), no pasa nada.
+  // - Los registros por pasos (FlujoGuiado) ya tienen su propia pregunta.
+  // - El buscador (.sin-confirmar) se cierra directo: no hay nada que perder.
+  useEffect(() => {
+    let abajo = null;
+    const alBajar = (e) => { abajo = e.target; };
+    const alClic = (e) => {
+      const ov = e.target;
+      if (!(ov instanceof Element) || !ov.classList.contains('modal-overlay')) return;
+      if (window.__salirConfirmado) { window.__salirConfirmado = false; return; }
+      if (ov.classList.contains('sin-confirmar') || ov.querySelector('.ui-flujo')) return;
+      e.stopPropagation(); e.preventDefault();
+      if (abajo !== ov) return;
+      setSalirDe(ov);
+    };
+    document.addEventListener('mousedown', alBajar, true);
+    document.addEventListener('click', alClic, true);
+    return () => { document.removeEventListener('mousedown', alBajar, true); document.removeEventListener('click', alClic, true); };
+  }, []);
+  // Escape también pregunta, en vez de cerrar
+  useEffect(() => {
+    if (!salirDe) return;
+    const alTeclear = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setSalirDe(null); } };
+    window.addEventListener('keydown', alTeclear, true);
+    return () => window.removeEventListener('keydown', alTeclear, true);
+  }, [salirDe]);
+  const confirmarSalida = () => {
+    const ov = salirDe;
+    setSalirDe(null);
+    if (ov?.isConnected) { window.__salirConfirmado = true; ov.click(); }
+  };
 
   useEffect(() => {
     if (!autenticado) return;
@@ -505,6 +542,19 @@ export default function App() {
         {/* Lo desconocido vuelve al inicio de cada rol */}
         <Route path="*" element={<Navigate to={inicio} replace />} />
       </Routes>}
+
+      {salirDe && (
+        <div className="salir-overlay" role="alertdialog" aria-label="¿Salir de esta ventana?">
+          <div className="salir-caja">
+            <b>¿Salir de esta ventana?</b>
+            <p>Lo que escribiste y no guardaste se pierde.</p>
+            <div className="salir-acciones">
+              <button type="button" className="btn btn-primary btn-sm" autoFocus onClick={() => setSalirDe(null)}>Seguir aquí</button>
+              <button type="button" className="btn btn-danger btn-sm" onClick={confirmarSalida}>Salir sin guardar</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />

@@ -708,3 +708,11 @@
 .solo-lectura .app-main .btn-danger,
 .solo-lectura .app-main [data-escritura] { display: none !important; }
 .topbar-seccion { flex-shrink: 0; }
+
+/* Confirmación al hacer clic fuera de una ventana emergente (encima de todo) */
+.salir-overlay { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; background: rgba(2, 6, 14, .55); }
+.salir-caja { display: flex; flex-direction: column; gap: 8px; max-width: 360px; padding: 18px 20px; border-radius: var(--r-lg);
+  background: var(--surface2); border: 1px solid color-mix(in srgb, var(--neon-amber) 45%, transparent); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.salir-caja b { font-size: var(--fs-lg); }
+.salir-caja p { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.salir-acciones { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }

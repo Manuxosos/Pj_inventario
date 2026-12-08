@@ -51,7 +51,7 @@ export default function GlobalSearch({ onClose, onOpenEquipo, onGoToTab }) {
   const sinResultados = q && resultados.length === 0 && tareasRes.length === 0;
 
   return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay sin-confirmar" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal-box global-search-box">
         <div className="global-search-input-wrap">
           <Search size={16} className="global-search-icon" />
