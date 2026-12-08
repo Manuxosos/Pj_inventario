@@ -23,6 +23,8 @@ const express = require('express');
 const { initPromise } = require('./database');
 const { emitir } = require('./eventos');
 const { codigoAgente } = require('./personas');
+const { registrarEvento, SISTEMAS_CREDENCIALES } = require('./fichaAgente');
+const catAgente = require('./catalogosAgente');
 
 const ESTADOS = { abierto: 'Abierto', en_curso: 'En curso', esperando: 'Esperando', resuelto: 'Resuelto' };
 const PRIORIDADES = { baja: 'Baja', media: 'Media', alta: 'Alta', urgente: 'Urgente' };
@@ -72,6 +74,19 @@ async function init(pool) {
     )
   `);
   await q(`CREATE INDEX IF NOT EXISTS idx_ticket_eventos_ticket ON ticket_eventos (ticket_id)`);
+  // Tipo que se abre solo al crear un agente (no se elige a mano)
+  await q(`INSERT INTO ticket_tipos (categoria, nombre, accion, orden)
+           VALUES ('credenciales', 'Asignar credenciales (CRM, CROCO y Voiso)', 'credenciales', 0)
+           ON CONFLICT (nombre) DO UPDATE SET categoria = 'credenciales', accion = 'credenciales', activo = TRUE`);
+}
+
+// "2 h 15 min", "3 días 4 h", "12 min"
+function duracion(ms) {
+  const min = Math.max(1, Math.round(ms / 60000));
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+  if (d) return `${d} día${d === 1 ? '' : 's'}${h ? ` ${h} h` : ''}`;
+  if (h) return `${h} h${m ? ` ${m} min` : ''}`;
+  return `${m} min`;
 }
 
 // `resultado` (columna vieja) sincronizado con el estado
@@ -102,8 +117,13 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
   r.use((req, res, next) => listo.then(() => next(), err => error500(res, err)));
 
   const editor = requireRol('admin', 'it');
+  // Gestionar un ticket que ya existe: también el encargado de credenciales
+  // (que solo ve los suyos, ver soloCredenciales)
+  const gestor = requireRol('admin', 'it', 'credenciales');
   const quien = (req) => req.user.nombre || req.user.usuario;
-  const puedeEditar = (req) => ['admin', 'it'].includes(req.user.rol);
+  const puedeEditar = (req) => ['admin', 'it', 'credenciales'].includes(req.user.rol);
+  const soloCredenciales = (req) => req.user.rol === 'credenciales';
+  const puedeCargarCredenciales = (req) => ['admin', 'credenciales'].includes(req.user.rol);
 
   async function evento(db, ticketId, req, tipo, ant, nuevo, texto = '') {
     await db.query(
@@ -114,10 +134,11 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
 
   // IT que puede atender un ticket de un edificio: it/admin activos, del
   // edificio o sin edificio fijo
-  async function itValido(db, usuarioId, edificioId) {
+  async function itValido(db, usuarioId, edificioId, categoria = null) {
+    const roles = categoria === 'credenciales' ? ['credenciales', 'admin'] : ['it', 'admin'];
     const { rows: [u] } = await db.query(
-      `SELECT id, nombre FROM usuarios WHERE id = $1 AND activo AND rol IN ('it','admin')
-          AND (edificio_id IS NULL OR $2::int IS NULL OR edificio_id = $2)`, [usuarioId, edificioId ?? null]);
+      `SELECT id, nombre FROM usuarios WHERE id = $1 AND activo AND rol = ANY($3)
+          AND (edificio_id IS NULL OR $2::int IS NULL OR edificio_id = $2)`, [usuarioId, edificioId ?? null, roles]);
     return u || null;
   }
 
@@ -141,6 +162,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
     const params = [id];
     let cond = 'WHERE t.id = $1';
     if (req.user.edificio_id != null) { params.push(req.user.edificio_id); cond += ' AND t.edificio_id = $2'; }
+    if (soloCredenciales(req)) cond += ` AND t.categoria = 'credenciales'`;
     const { rows: [t] } = await db.query(`${SELECT} ${cond}`, params);
     return conCodigo(t);
   }
@@ -155,14 +177,16 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         pool.query(`SELECT tt.id, tt.categoria, tt.nombre, tt.accesorio, tt.accion, tt.pide_equipo, tt.pide_nota, tt.procedimiento_id,
                            sp.titulo AS proc_titulo, sp.codigo AS proc_codigo, sp.contenido AS proc_contenido
                       FROM ticket_tipos tt LEFT JOIN seguridad_procedimientos sp ON sp.id = tt.procedimiento_id
-                     WHERE tt.activo ORDER BY tt.orden, tt.id`),
+                     WHERE tt.activo AND tt.accion <> 'credenciales' ORDER BY tt.orden, tt.id`),
         pool.query(`SELECT u.id, u.nombre, u.rol, u.edificio_id, e.nombre AS edificio
                       FROM usuarios u LEFT JOIN edificios e ON e.id = u.edificio_id
-                     WHERE u.activo AND u.rol IN ('it','admin')
+                     WHERE u.activo AND u.rol IN ('it','admin','credenciales')
                        AND (u.edificio_id IS NULL OR $1::int IS NULL OR u.edificio_id = $1)
                      ORDER BY (u.rol = 'it') DESC, u.nombre`, [ed]),
       ]);
-      res.json({ estados: ESTADOS, prioridades: PRIORIDADES, tipos, it, puede_editar: puedeEditar(req) });
+      res.json({ estados: ESTADOS, prioridades: PRIORIDADES, tipos,
+        it: it.filter(u => u.rol !== 'credenciales'), encargados_credenciales: it.filter(u => u.rol !== 'it'),
+        puede_editar: puedeEditar(req), rol: req.user.rol });
     } catch (err) { error500(res, err); }
   });
 
@@ -176,6 +200,8 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       const w = [];
       const scope = scopeEdificio(req);
       if (scope != null) w.push(`t.edificio_id = ${add(scope)}`);
+      if (soloCredenciales(req)) w.push(`t.categoria = 'credenciales'`);
+      else if (req.query.categoria === 'credenciales') w.push(`t.categoria = 'credenciales'`);
       const estados = String(req.query.estado || '').split(',').filter(e => ESTADOS[e]);
       if (estados.length) w.push(`t.estado = ANY(${add(estados)})`);
       if (PRIORIDADES[req.query.prioridad]) w.push(`t.prioridad = ${add(req.query.prioridad)}`);
@@ -196,7 +222,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
                    CASE WHEN t.estado = 'resuelto' THEN NULL ELSE t.created_at END ASC,
                    COALESCE(t.cerrado_en, t.created_at) DESC
           LIMIT 1000`, params);
-      res.json({ tickets: rows.map(conCodigo), puede_editar: puedeEditar(req), ahora: new Date().toISOString() });
+      res.json({ tickets: rows.map(conCodigo), puede_editar: puedeEditar(req), rol: req.user.rol, ahora: new Date().toISOString() });
     } catch (err) { error500(res, err); }
   });
 
@@ -214,7 +240,9 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
         eventos.unshift({ id: 0, tipo: 'creado', valor_ant: null, valor_nuevo: t.estado === 'resuelto' && t.origen === 'registro' ? 'resuelto' : 'abierto',
           texto: t.nota || '', usuario_id: t.usuario_id, usuario_nombre: t.usuario_nombre, created_at: t.created_at });
       }
-      res.json({ ...t, eventos, puede_editar: puedeEditar(req), ahora: new Date().toISOString() });
+      const credenciales = t.categoria === 'credenciales' && t.persona_id ? await datosCredenciales(pool, t.persona_id) : null;
+      res.json({ ...t, eventos, credenciales, puede_cargar_credenciales: puedeCargarCredenciales(req),
+        puede_editar: puedeEditar(req), ahora: new Date().toISOString() });
     } catch (err) { error500(res, err); }
   });
 
@@ -298,7 +326,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
 
   // PATCH /:id — { estado?, asignado_id? (null = sin asignar), prioridad?, nota? }
   // La nota acompaña el cambio (ej. qué se hizo al resolver, qué se espera).
-  r.patch('/:id', editor, async (req, res) => {
+  r.patch('/:id', gestor, async (req, res) => {
     const b = req.body || {};
     const client = await pool.connect();
     try {
@@ -315,7 +343,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       if ('asignado_id' in b && (b.asignado_id ?? null) !== t.asignado_id) {
         if (b.asignado_id == null || b.asignado_id === '') asignado = null;
         else {
-          asignado = await itValido(client, parseInt(b.asignado_id), t.edificio_id);
+          asignado = await itValido(client, parseInt(b.asignado_id), t.edificio_id, t.categoria);
           if (!asignado) return res.status(400).json({ error: 'Esa persona no puede atender tickets de este edificio' });
         }
         if ((asignado?.id ?? null) !== t.asignado_id) {
@@ -365,7 +393,7 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
   });
 
   // POST /:id/comentarios — { texto }
-  r.post('/:id/comentarios', editor, async (req, res) => {
+  r.post('/:id/comentarios', gestor, async (req, res) => {
     try {
       const id = parseInt(req.params.id);
       const texto = String(req.body?.texto || '').trim().slice(0, 1000);
@@ -376,6 +404,119 @@ module.exports = function ticketsRouter({ pool, error500, scopeEdificio, require
       await pool.query('UPDATE tickets SET actualizado_en = NOW() WHERE id = $1', [id]);
       res.status(201).json({ ok: true });
     } catch (err) { error500(res, err); }
+  });
+
+  // ── Credenciales de un agente nuevo ─────────────────────────────────────
+  // Lo que el encargado necesita para cargar los accesos: quién es, dónde
+  // trabaja y cómo están sus perfiles de CRM, CROCO y Voiso.
+  async function datosCredenciales(db, personaId) {
+    const { rows: [p] } = await db.query(
+      `SELECT p.id, p.nombre, p.nombre_real, p.jerarquia, p.area, NULLIF(TRIM(p.equipo), '') AS mesa, NULLIF(TRIM(p.piso), '') AS piso,
+              e.nombre AS edificio, tl.nombre AS team_leader
+         FROM correo_personas p LEFT JOIN correo_oficinas o ON o.id = p.oficina_id LEFT JOIN edificios e ON e.id = o.edificio_id
+         LEFT JOIN correo_personas tl ON tl.id = p.team_leader_id WHERE p.id = $1`, [personaId]);
+    const { rows: perfiles } = await db.query(
+      `SELECT DISTINCT ON (sistema) id, sistema, usuario, extension, marca, rol, estado, activo_en
+         FROM persona_perfiles WHERE persona_id = $1 AND sistema = ANY($2) AND estado <> 'revocado'
+        ORDER BY sistema, (estado = 'activo') DESC, id DESC`, [personaId, SISTEMAS_CREDENCIALES]);
+    return {
+      agente: p ? { ...p, codigo: codigoAgente(p.id) } : null,
+      sistemas: SISTEMAS_CREDENCIALES.map(id => {
+        const def = catAgente.SISTEMAS.find(x => x.id === id);
+        return { id, nombre: def?.nombre || id, campos: def?.campos || ['usuario'], perfil: perfiles.find(x => x.sistema === id) || null };
+      }),
+      roles_crm: catAgente.ROLES_CRM, marcas_crm: catAgente.MARCAS_CRM,
+    };
+  }
+
+  // POST /:id/credenciales — { crm: { usuario, marca, rol }, croco: { usuario }, voiso: { usuario, extension }, nota }
+  // Guarda lo que venga (solo nombres de usuario, nunca contraseñas). Cuando
+  // los tres sistemas quedan activos el ticket se cierra solo y se avisa por
+  // Telegram cuánto se tardó desde que se creó el agente.
+  r.post('/:id/credenciales', async (req, res) => {
+    if (!puedeCargarCredenciales(req)) return res.status(403).json({ error: 'Las credenciales las carga el encargado de credenciales' });
+    const b = req.body || {};
+    const client = await pool.connect();
+    let aviso = null;
+    try {
+      const id = parseInt(req.params.id);
+      const t = Number.isInteger(id) ? await cargarTicket(client, id, req) : null;
+      if (!t || t.categoria !== 'credenciales') return res.status(404).json({ error: 'Ese ticket de credenciales no existe' });
+      if (t.estado === 'resuelto') return res.status(400).json({ error: 'Este ticket ya está cerrado' });
+      if (!t.persona_id) return res.status(400).json({ error: 'El ticket no tiene agente' });
+      const limpio = (v, max) => String(v ?? '').trim().slice(0, max);
+      const entradas = [];
+      for (const s of SISTEMAS_CREDENCIALES) {
+        const x = b[s];
+        if (!x || !limpio(x.usuario, 120)) continue;
+        if (/contrase|password|clave/i.test(limpio(x.usuario, 120))) return res.status(400).json({ error: 'Escribe solo el nombre de usuario, nunca la contraseña' });
+        const rol = limpio(x.rol, 40);
+        if (s === 'crm' && rol && !catAgente.ids(catAgente.ROLES_CRM).includes(rol)) return res.status(400).json({ error: 'Rol de CRM inválido' });
+        entradas.push({ sistema: s, usuario: limpio(x.usuario, 120), extension: s === 'voiso' ? limpio(x.extension, 30) : '',
+          marca: s === 'crm' ? limpio(x.marca, 120) : '', rol: s === 'crm' ? rol : '' });
+      }
+      if (!entradas.length) return res.status(400).json({ error: 'Escribe al menos un usuario' });
+      const nota = limpio(b.nota, 500);
+      const usuario = { id: req.user.id, nombre: quien(req) };
+
+      await client.query('BEGIN');
+      for (const d of entradas) {
+        const nombreSis = catAgente.nombreDe(catAgente.SISTEMAS, d.sistema);
+        const { rows: [ant] } = await client.query(
+          `SELECT * FROM persona_perfiles WHERE persona_id = $1 AND sistema = $2 AND estado <> 'revocado'
+            ORDER BY (estado = 'activo') DESC, id DESC LIMIT 1 FOR UPDATE`, [t.persona_id, d.sistema]);
+        if (ant) {
+          await client.query(
+            `UPDATE persona_perfiles SET usuario = $1, extension = $2, marca = $3, rol = $4, estado = 'activo',
+                    activo_en = COALESCE(activo_en, CURRENT_DATE), updated_at = NOW() WHERE id = $5`,
+            [d.usuario, d.extension, d.marca, d.rol, ant.id]);
+        } else {
+          await client.query(
+            `INSERT INTO persona_perfiles (persona_id, sistema, usuario, extension, marca, rol, estado, pedido_en, activo_en)
+             VALUES ($1,$2,$3,$4,$5,$6,'activo',CURRENT_DATE,CURRENT_DATE)`,
+            [t.persona_id, d.sistema, d.usuario, d.extension, d.marca, d.rol]);
+        }
+        const desc = [d.usuario, d.extension && `ext. ${d.extension}`, d.marca, d.rol && catAgente.nombreDe(catAgente.ROLES_CRM, d.rol)].filter(Boolean).join(' · ');
+        await registrarEvento(client, t.persona_id, { tipo: 'perfil', titulo: `Credenciales de ${nombreSis}`, ant: ant ? ant.usuario : '', nuevo: `Activo · ${desc}` }, usuario);
+      }
+      const datos = await datosCredenciales(client, t.persona_id);
+      const listos = datos.sistemas.filter(x => x.perfil?.estado === 'activo');
+      const completo = listos.length === SISTEMAS_CREDENCIALES.length;
+      const resumen = listos.map(x => `${x.nombre}: ${x.perfil.usuario}${x.perfil.extension ? ` (ext. ${x.perfil.extension})` : ''}`).join(' · ');
+      if (completo) {
+        await client.query(
+          `UPDATE tickets SET estado = 'resuelto', resultado = 'resuelto', estado_desde = NOW(), cerrado_en = NOW(), actualizado_en = NOW(),
+                  asignado_id = COALESCE(asignado_id, $2) WHERE id = $1`, [id, req.user.id]);
+        await evento(client, id, req, 'estado', t.estado, 'resuelto', [`Credenciales cargadas: ${resumen}`, nota].filter(Boolean).join('\n'));
+      } else {
+        if (t.estado === 'abierto') {
+          await client.query(`UPDATE tickets SET estado = 'en_curso', resultado = 'seguimiento', estado_desde = NOW(), actualizado_en = NOW(),
+                                     asignado_id = COALESCE(asignado_id, $2) WHERE id = $1`, [id, req.user.id]);
+          await evento(client, id, req, 'estado', 'abierto', 'en_curso', '');
+        } else {
+          await client.query('UPDATE tickets SET actualizado_en = NOW(), asignado_id = COALESCE(asignado_id, $2) WHERE id = $1', [id, req.user.id]);
+        }
+        const faltan = datos.sistemas.filter(x => x.perfil?.estado !== 'activo').map(x => x.nombre).join(', ');
+        await evento(client, id, req, 'comentario', null, null, [`Cargado: ${resumen}. Falta: ${faltan}.`, nota].filter(Boolean).join('\n'));
+      }
+      if (!t.asignado_id) await evento(client, id, req, 'asignado', null, quien(req));
+      await client.query('COMMIT');
+      if (completo) {
+        const ms = Date.now() - new Date(t.created_at).getTime();
+        aviso = {
+          persona_id: t.persona_id, nombre: datos.agente?.nombre, codigo: datos.agente?.codigo, edificio_id: t.edificio_id,
+          edificio: datos.agente?.edificio, ticket_id: id, duracion: duracion(ms), minutos: Math.round(ms / 60000),
+          sistemas: listos.map(x => ({ nombre: x.nombre, usuario: x.perfil.usuario, extension: x.perfil.extension })), usuario: quien(req),
+        };
+      }
+      res.json({ ...(await cargarTicket(pool, id, req)), credenciales: await datosCredenciales(pool, t.persona_id), completo, duracion: aviso?.duracion ?? null });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      error500(res, err);
+    } finally {
+      client.release();
+    }
+    if (aviso) emitir('credenciales_listas', aviso);
   });
 
   return r;

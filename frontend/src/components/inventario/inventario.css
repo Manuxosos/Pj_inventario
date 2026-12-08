@@ -63,3 +63,14 @@
 .inv-fila-quieta { cursor: default; }
 .inv-fila-quieta:hover { border-color: var(--border); background: var(--glass-bg); }
 .inv-stock { display: flex; flex-direction: column; gap: 14px; }
+
+/* Tablero (solo lectura): por piso, por tipo y últimos asignados */
+.inv-tablero { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.inv-barras { display: flex; flex-direction: column; gap: 8px; }
+.inv-barra { display: flex; flex-direction: column; gap: 3px; }
+.inv-barra-etq { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+.inv-barra-etq svg { color: var(--text-muted); }
+.inv-barra .ui-progreso { width: 100%; min-width: 0; }
+.inv-ultimo { display: flex; flex-direction: column; gap: 3px; }
+.inv-ultimo-agente { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin-left: 14px; font-size: 12.5px; font-weight: 600; color: var(--text); text-decoration: none; }
+.inv-ultimo-agente:hover { color: var(--neon-cyan); }

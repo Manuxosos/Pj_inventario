@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, lazy as reactLazy, Suspense } fro
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText, ListTodo, Settings } from 'lucide-react';
 import Login from './components/Login';
-import { getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo } from './api';
+import { getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo, getColaTickets } from './api';
 import Toast from './components/Toast';
 import { pestanaDe } from './adminPestanas';
 import { colorAgente } from './agenteColor';
@@ -32,7 +32,6 @@ function lazy(importar) {
 // junta en el bundle inicial.
 const Inventario   = lazy(() => import('./components/inventario/Inventario'));
 const FichaEquipo  = lazy(() => import('./components/inventario/FichaEquipo'));
-const EquipoModal  = lazy(() => import('./components/EquipoModal'));
 const Pendientes   = lazy(() => import('./components/Pendientes'));
 const Administracion = lazy(() => import('./components/Administracion'));
 const Recorrido    = lazy(() => import('./components/Recorrido'));
@@ -88,8 +87,7 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const [autenticado, setAutenticado] = useState(!!localStorage.getItem('token'));
-  const [modal, setModal] = useState(null);
-  const [refresh, setRefresh] = useState(0);
+  const [refresh] = useState(0);
   const [toast, setToast] = useState(null); // { message, type }
   const [buscadorAbierto, setBuscadorAbierto] = useState(false);
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -103,7 +101,8 @@ export default function App() {
 
   const userInfo = autenticado ? getUserInfo() : null;
   const rol      = userInfo?.rol || 'observador';
-  const puedeEditar  = rol === 'admin' || rol === 'it';
+  // Encargado de credenciales: solo ve sus tickets (CRM, CROCO y Voiso)
+  const esCredenciales = rol === 'credenciales';
   const esAdmin      = rol === 'admin';
   // Nivel en Correos (del token, solo para mostrar u ocultar menús; el
   // servidor lo vuelve a leer de la BD en cada petición): 'gerente' (todo),
@@ -144,21 +143,30 @@ export default function App() {
   useEffect(() => {
     if (!autenticado) return;
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (!esCredenciales && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setBuscadorAbierto(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [autenticado]);
+  }, [autenticado, esCredenciales]);
 
   // Contador de tareas abiertas junto a "Tareas" en el menú
   const [tareasAbiertas, setTareasAbiertas] = useState(0);
   useEffect(() => {
-    if (!autenticado) return;
+    if (!autenticado || esCredenciales) return;
     getTareas()
       .then(ts => setTareasAbiertas(ts.filter(t => t.estado === 'Pendiente' || t.estado === 'En curso').length))
+      .catch(() => {});
+  }, [autenticado, esCredenciales, location.pathname, refresh, edificioSel]);
+
+  // Tickets sin cerrar, junto a "Tickets" en el menú
+  const [ticketsAbiertos, setTicketsAbiertos] = useState(0);
+  useEffect(() => {
+    if (!autenticado) return;
+    getColaTickets({ estado: 'abierto,en_curso,esperando' })
+      .then(d => setTicketsAbiertos((d.tickets || []).length))
       .catch(() => {});
   }, [autenticado, location.pathname, refresh, edificioSel]);
 
@@ -222,12 +230,6 @@ export default function App() {
 
   const showToast = (message, type = 'success') => setToast({ message, type });
 
-  const handleSaved = (msg = 'Guardado correctamente') => {
-    setModal(null);
-    setRefresh(r => r + 1);
-    showToast(msg);
-  };
-
   const navClass = ({ isActive }) => `nav-tab ${isActive ? 'active' : ''}`;
   // Cambio de página en 3D: primero se desarman los bloques de la página
   // actual y después navega; la nueva se arma sola (CSS .tab-fade).
@@ -263,7 +265,8 @@ export default function App() {
   const enAdmin = !!pestanaDe(location.pathname);
   const MENU = [
     { to: '/edificios', icono: Building2, label: 'Edificios' },
-    { to: '/pendientes', icono: ListTodo, label: 'Pendientes', badge: tareasAbiertas, activo: ['/pendientes', '/tareas', '/tickets'].some(r => location.pathname === r || location.pathname.startsWith(`${r}/`)) },
+    { to: '/pendientes', icono: ListTodo, label: 'Pendientes', badge: tareasAbiertas, activo: ['/pendientes', '/tareas'].some(r => location.pathname === r || location.pathname.startsWith(`${r}/`)) },
+    { to: '/tickets', icono: Ticket, label: 'Tickets', badge: ticketsAbiertos, activo: location.pathname === '/tickets' || location.pathname.startsWith('/tickets/') },
     { to: '/inventario', icono: ClipboardList, label: 'Inventario', activo: location.pathname === '/inventario' || location.pathname.startsWith('/equipos/') },
     { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
     { to: esAdmin ? '/gobernanza' : '/gastos', icono: Settings, label: 'Administración', activo: enAdmin, badge: esAdmin ? pedidosCatalogo : 0 },
@@ -284,7 +287,7 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav">
-          {MENU.filter(it => it.ver !== false).map(({ to, icono: Icono, label, badge, activo }) => (
+          {MENU.filter(it => it.ver !== false && (!esCredenciales || it.to === '/tickets')).map(({ to, icono: Icono, label, badge, activo }) => (
             <NavLink key={label} to={to} className={({ isActive }) => navClass({ isActive: activo ?? isActive })} title={label} onClick={navegar3D}
               state={to === '/inventario' ? { filtros: null } : undefined}>
               <Icono size={16} /> <span className="nav-txt">{label}</span>
@@ -298,7 +301,7 @@ export default function App() {
   );
 
   const SECCIONES = {
-    '/pendientes': [ListTodo, 'Pendientes'], '/edificios': [Building2, 'Edificios'], '/ingresos': [UserPlus, 'Candidatos, ingresos y bajas'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
+    '/pendientes': [ListTodo, 'Pendientes'], '/edificios': [Building2, 'Edificios'], '/ingresos': [UserPlus, 'Ingresos y bajas'], '/tareas': [CheckSquare, 'Tareas'], '/tickets': [Ticket, 'Tickets'],
     '/inventario': [ClipboardList, 'Inventario'], '/correos': [Mail, 'Correos'],
     '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'],
     '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Accesos'], '/integraciones': [Send, 'Integraciones'], '/gobernanza': [Scale, 'Gobernanza'], '/gobernanza/organizacion': [Network, 'Organización'], '/gobernanza/politicas': [Landmark, 'Políticas'], '/gobernanza/procesos': [Workflow, 'Procesos'], '/gobernanza/riesgos': [ShieldCheck, 'Riesgos y controles'], '/gobernanza/plan': [ListChecks, 'Plan de acción'], '/sistema': [Cpu, 'Sistema'], '/sistema/estandarizacion': [Hash, 'Estandarización e importación'], '/sistema/registro': [ScrollText, 'Registro técnico'],
@@ -318,11 +321,11 @@ export default function App() {
         <span className="topbar-seccion"><IconoSeccion size={16} /> {nombreSeccion}</span>
       </div>
 
-      <button className="topbar-buscar" onClick={() => setBuscadorAbierto(true)} aria-label="Buscar (Ctrl+K)">
+      {!esCredenciales && <button className="topbar-buscar" onClick={() => setBuscadorAbierto(true)} aria-label="Buscar (Ctrl+K)">
         <Search size={15} />
         <span>Buscar cédula, agente, equipo o correo…</span>
         <kbd>Ctrl K</kbd>
-      </button>
+      </button>}
 
       <div className="app-topbar-right">
         {esGlobal && (
@@ -360,12 +363,21 @@ export default function App() {
   // Pestañas de Administración: mismo marco, con su barra de pestañas
   const adm = (contenido) => seccion(<Administracion esAdmin={esAdmin}>{contenido}</Administracion>);
 
+  // El encargado de credenciales trabaja solo en Tickets
+  const rutas = esCredenciales ? (
+    <Routes>
+      <Route path="/tickets" element={seccion(<ColaTickets rol={rol} miId={userInfo?.id} refresh={refresh} showToast={showToast} />)} />
+      <Route path="/tickets/:id" element={seccion(<FichaTicket rol={rol} miId={userInfo?.id} showToast={showToast} />)} />
+      <Route path="*" element={<Navigate to="/tickets" replace />} />
+    </Routes>
+  ) : null;
+
   return (
     <div className="app">
-      <Routes>
+      {rutas || <Routes>
         {/* Recorrido: Edificios › Edificio › Piso › Mesa (la ficha del agente es /agentes/:id) */}
         {['/edificios', '/edificios/:edificioId', '/edificios/:edificioId/pisos/:piso', '/edificios/:edificioId/pisos/:piso/mesas/:mesa'].map(path => (
-          <Route key={path} path={path} element={seccion(<Recorrido refresh={refresh} puedeCorreos={puedeCorreos} />)} />
+          <Route key={path} path={path} element={seccion(<Recorrido refresh={refresh} puedeCorreos={puedeCorreos} showToast={showToast} />)} />
         ))}
         <Route path="/ingresos" element={seccion(<IngresoAgentes rol={rol} refresh={refresh} showToast={showToast} />)} />
         <Route path="/entrada" element={<Navigate to="/edificios" replace />} />
@@ -386,8 +398,7 @@ export default function App() {
         )} />
         <Route path="/inventario" element={seccion(
           <Inventario refresh={refresh} rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} showToast={showToast}
-            externalFilters={location.state?.filtros ?? null}
-            onCreate={puedeEditar ? () => setModal({ mode: 'create' }) : undefined} />
+            externalFilters={location.state?.filtros ?? null} />
         )} />
         <Route path="/equipos/:id" element={seccion(<FichaEquipo showToast={showToast} rol={rol} refresh={refresh} />)} />
         <Route path="/tareas" element={seccion(<Tareas rol={rol} miId={userInfo?.id} refresh={refresh} />)} />
@@ -427,19 +438,7 @@ export default function App() {
         <Route path="/procesos" element={<Navigate to="/gobernanza/procesos" replace state={location.state} />} />
         {/* Se entra siempre por el recorrido de edificios */}
         <Route path="*" element={<Navigate to="/edificios" replace />} />
-      </Routes>
-
-      {modal && (
-        <Suspense fallback={null}>
-          <EquipoModal
-            mode={modal.mode}
-            equipo={modal.equipo}
-            rol={rol}
-            onClose={() => setModal(null)}
-            onSaved={handleSaved}
-          />
-        </Suspense>
-      )}
+      </Routes>}
 
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />

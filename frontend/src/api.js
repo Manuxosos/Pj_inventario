@@ -259,6 +259,8 @@ export const getTicket           = (id)           => api.get(`/cola/${id}`).then
 export const crearTicketCola     = (data)         => api.post('/cola', data).then(r => r.data);
 export const cambiarTicket       = (id, data)     => api.patch(`/cola/${id}`, data).then(r => r.data);
 export const comentarTicket      = (id, texto)    => api.post(`/cola/${id}/comentarios`, { texto }).then(r => r.data);
+// El encargado de credenciales carga los usuarios de CRM, CROCO y Voiso; con los tres el ticket se cierra solo
+export const cargarCredenciales  = (id, data)     => api.post(`/cola/${id}/credenciales`, data).then(r => r.data);
 // Agentes y equipos elegibles para un ticket (sin limitar al edificio activo)
 export const getElegiblesTicket  = ()             => api.get('/tickets/catalogo', { params: { edificio: undefined } }).then(r => r.data);
 // ── Gobernanza (rediseño) ──
@@ -283,3 +285,7 @@ export const getKitAgente          = (personaId)      => api.get(`/inventario/ag
 export const entregarAccesorio     = (personaId, data) => api.post(`/inventario/agente/${personaId}/accesorios`, data).then(r => r.data);
 export const devolverAccesorio     = (id, data)       => api.post(`/inventario/accesorios/${id}/devolver`, data).then(r => r.data);
 export const getAccesoriosEntregados = (edificio)     => api.get('/inventario/accesorios-entregados', conEdificio(edificio)).then(r => r.data);
+// ── Alta directa de un agente (recorrido Edificio › Piso › Mesa) ──
+// Crea al agente ya activo con su dispositivo; el servidor abre el ticket de
+// credenciales (CRM, CROCO, Voiso) y avisa por Telegram.
+export const crearAgente           = (datos)          => api.post('/fichas/alta', datos).then(r => r.data);

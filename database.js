@@ -164,6 +164,11 @@ async function initSchema() {
     )
   `);
 
+  // Rol "credenciales": persona que solo carga los accesos de CRM, CROCO y
+  // Voiso de los agentes nuevos (ver tickets.js, POST /:id/credenciales)
+  await pool.query(`ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_rol_check`);
+  await pool.query(`ALTER TABLE usuarios ADD CONSTRAINT usuarios_rol_check CHECK (rol IN ('admin', 'it', 'observador', 'credenciales'))`);
+
   // Bloqueo por cuenta tras varios intentos fallidos de login seguidos
   // (independiente del rate limiting por IP, que no frena un ataque
   // distribuido contra una sola cuenta).
@@ -370,7 +375,7 @@ async function initSchema() {
     )
   `);
   await pool.query(`ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_categoria_check`);
-  await pool.query(`ALTER TABLE tickets ADD CONSTRAINT tickets_categoria_check CHECK (categoria IN ('accesorio','instalacion','reparacion','soporte','otro'))`);
+  await pool.query(`ALTER TABLE tickets ADD CONSTRAINT tickets_categoria_check CHECK (categoria IN ('accesorio','instalacion','reparacion','soporte','credenciales','otro'))`);
 
   // Gastos mensuales de IT (compras, suscripciones). Reemplaza el control en
   // Excel de una hoja por mes: acá es una sola lista filtrable por mes, con
@@ -1138,6 +1143,15 @@ async function initSchema() {
   await pool.query(`CREATE INDEX IF NOT EXISTS telegram_mensajes_persona_idx ON telegram_mensajes (persona_id, destino_id) WHERE persona_id IS NOT NULL`);
   // Ajustes sueltos (hora del resumen diario, última fecha enviada…)
   await pool.query(`CREATE TABLE IF NOT EXISTS telegram_config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)`);
+  // Una sola vez: los destinos que ya recibían el alta del agente reciben
+  // también el aviso de credenciales listas (respuesta en el mismo hilo)
+  const { rowCount: migCred } = await pool.query(
+    `INSERT INTO telegram_config (clave, valor) VALUES ('mig_credenciales_listas', '1') ON CONFLICT (clave) DO NOTHING`);
+  if (migCred) {
+    await pool.query(
+      `UPDATE telegram_destinos SET eventos = array_append(eventos, 'credenciales_listas')
+        WHERE 'agente_tomado' = ANY(eventos) AND NOT ('credenciales_listas' = ANY(eventos))`);
+  }
   // ── Catálogos de opciones (ver catalogos.js) ───────────────────────────
   // Toda entrada que sea una opción se elige de una lista. Único por tipo +
   // padre + valor sin distinguir mayúsculas ni espacios (la misma clave que

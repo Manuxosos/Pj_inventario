@@ -8,7 +8,8 @@ import { Building2, Layers, Users, Laptop, Mail, UserPlus, Wrench, Package, Armc
 import { Link } from 'react-router-dom';
 import EdificioIso from './EdificioIso';
 import { getRecorridoEdificios, getRecorridoEdificio, getRecorridoPiso, getRecorridoMesa } from '../api';
-import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha, Indicador, Pagina, Progreso, Checks } from './ui';
+import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha, Indicador, Pagina, Progreso, Checks, SiguientePaso } from './ui';
+import AltaAgente from './AltaAgente';
 import AlertasRegistro from './AlertasRegistro';
 import { TorrePisos, PlantaIso } from './ui/Vista3D';
 import { migasDe, rutaEdificio, rutaPiso, rutaMesa, rutaAgente } from '../recorrido';
@@ -62,13 +63,15 @@ function AccionPendiente({ item, navigate, edificioId }) {
   else if (item.key === 'inventario') navigate('/correos?revisor=sinEnlazar');
 }
 
-export default function Recorrido({ refresh, puedeCorreos }) {
+export default function Recorrido({ refresh, puedeCorreos, showToast }) {
   const { edificioId, piso, mesa } = useParams();
   const nivel = mesa != null ? 'mesa' : piso != null ? 'piso' : edificioId != null ? 'edificio' : 'edificios';
   const navigate = useNavigate();
   // Cada nivel se identifica por su clave; al cambiar de nivel lo anterior
   // deja de valer sin tener que limpiarlo a mano.
-  const clave = [nivel, edificioId, piso, mesa, refresh].join('|');
+  const lugar = [nivel, edificioId, piso, mesa].join('|');
+  const [recarga, setRecarga] = useState(0);
+  const clave = [lugar, refresh, recarga].join('|');
   const [carga, setCarga] = useState({ clave: null, datos: null, error: '' });
   const vigente = carga.clave === clave;
   const datos = vigente ? carga.datos : null;
@@ -76,6 +79,10 @@ export default function Recorrido({ refresh, puedeCorreos }) {
   const [pendienteSel, setPendienteSel] = useState(null); // { clave, item }
   const pendiente = pendienteSel?.clave === clave ? pendienteSel.item : null;
   const setPendiente = (item) => setPendienteSel(item ? { clave, item } : null);
+  // Alta de agente: el modal abierto y el aviso del último creado (por lugar)
+  const [alta, setAlta] = useState(false);
+  const [creadoSel, setCreadoSel] = useState(null); // { lugar, r }
+  const creado = creadoSel?.lugar === lugar ? creadoSel.r : null;
   const agentesPendiente = pendiente && datos?.agentes ? datos.agentes.filter(a => pendiente.ids.includes(a.id)) : null;
 
   useEffect(() => {
@@ -114,7 +121,7 @@ export default function Recorrido({ refresh, puedeCorreos }) {
         <Migas items={[{ label: 'Edificios', icono: <Building2 size={13} /> }]} />
         <AlertasRegistro esSuperAdmin={puedeCorreos} refresh={refresh} />
         <Seccion icono={Building2} titulo="Elige un edificio"
-          acciones={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/ingresos')}><UserPlus size={14} /> Candidatos, ingresos y bajas</button>}
+          acciones={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/ingresos')}><UserPlus size={14} /> Ingresos y bajas</button>}
           ayuda="Todo se recorre igual: edificio, piso, mesa y agente. En cada nivel ves primero lo que falta resolver.">
           <div className="ui-grid-tarjetas">
             {[...datos].sort((a, b) => urgencia(b) - urgencia(a)).map(e => {
@@ -140,6 +147,24 @@ export default function Recorrido({ refresh, puedeCorreos }) {
   }
 
   const ed = datos.edificio;
+  const botonAlta = <button className="btn btn-secondary btn-sm" onClick={() => setAlta(true)}><UserPlus size={14} /> Nuevo agente</button>;
+  const alCrear = (r) => {
+    setAlta(false);
+    const msg = `Agente creado · ticket #${r.ticket_id} de credenciales abierto`;
+    showToast?.(msg);
+    setCreadoSel({ lugar, r: { ...r, msg } });
+    setRecarga(n => n + 1);
+  };
+  // Modal "Nuevo agente" y aviso del recién creado, con el piso/mesa del nivel
+  const altaYAviso = (
+    <>
+      {creado && (
+        <SiguientePaso tono="ok" etiqueta="Listo" texto={creado.msg} detalle={`${creado.codigo || ''} ${creado.nombre || ''}`.trim()}
+          accion={{ label: 'Abrir su ficha', onClick: () => navigate(rutaAgente(creado.id)) }} />
+      )}
+      {alta && <AltaAgente edificio={{ id: ed.id, nombre: ed.nombre }} piso={piso && piso !== 'SIN PISO' ? piso : ''} mesa={mesa && mesa !== 'Sin mesa' ? mesa : ''} onCerrar={() => setAlta(false)} onCreado={alCrear} />}
+    </>
+  );
   // ── Edificio: pisos ──
   if (nivel === 'edificio') {
     return (
@@ -147,7 +172,8 @@ export default function Recorrido({ refresh, puedeCorreos }) {
         <Migas items={migasDe({ edificio_id: ed.id, edificio: ed.nombre })} />
         <CabeceraFicha icono={Building2} titulo={ed.nombre} codigo={ed.sigla}
           subtitulo={`${datos.pisos.length} ${datos.pisos.length === 1 ? 'piso' : 'pisos'} · ${datos.resumen.agentes} agentes · ${datos.equipos.total} equipos`}
-          acciones={<button className="btn btn-secondary btn-sm" onClick={() => navigate('/ingresos', { state: { nuevo: true } })}><UserPlus size={14} /> Nuevo candidato</button>} />
+          acciones={botonAlta} />
+        {altaYAviso}
         <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
         {listaPendiente}
         <TarjetasResumen items={resumenTarjetas(datos.resumen, datos.equipos, navigate, ed.id)} />
@@ -176,7 +202,9 @@ export default function Recorrido({ refresh, puedeCorreos }) {
       <Pagina>
         <Migas items={migasDe({ edificio_id: ed.id, edificio: ed.nombre, piso })} />
         <CabeceraFicha icono={Layers} titulo={`${ed.nombre} · ${piso}`}
-          subtitulo={`${datos.mesas.length} ${datos.mesas.length === 1 ? 'mesa' : 'mesas'} · ${datos.resumen.agentes} agentes · ${datos.equipos.total} equipos`} />
+          subtitulo={`${datos.mesas.length} ${datos.mesas.length === 1 ? 'mesa' : 'mesas'} · ${datos.resumen.agentes} agentes · ${datos.equipos.total} equipos`}
+          acciones={botonAlta} />
+        {altaYAviso}
         <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
         {listaPendiente}
         <TarjetasResumen items={resumenTarjetas(datos.resumen, datos.equipos, navigate, ed.id)} />
@@ -204,7 +232,9 @@ export default function Recorrido({ refresh, puedeCorreos }) {
     <Pagina>
       <Migas items={migasDe({ edificio_id: ed.id, edificio: ed.nombre, piso, mesa })} />
       <CabeceraFicha icono={Armchair} titulo={mesa}
-        subtitulo={`${ed.nombre} · ${piso} · ${datos.resumen.agentes} agentes${datos.resumen.candidatos ? ` · ${datos.resumen.candidatos} candidatos` : ''}`} />
+        subtitulo={`${ed.nombre} · ${piso} · ${datos.resumen.agentes} agentes${datos.resumen.candidatos ? ` · ${datos.resumen.candidatos} candidatos` : ''}`}
+        acciones={botonAlta} />
+      {altaYAviso}
       <Seccion titulo="Qué falta aquí"><ListaPendientes items={datos.pendientes} activo={pendiente?.key} onElegir={elegirPendiente} /></Seccion>
       {listaPendiente}
       <Seccion icono={Armchair} titulo="La mesa" ayuda="Cada puesto es un agente. Tócalo para abrir su ficha.">

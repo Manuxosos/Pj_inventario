@@ -137,7 +137,7 @@ export function Indicador({ tono = 'neutro', children, title }) {
 
 // Flujo guiado: pasos numerados, uno por pantalla, con resumen final.
 // pasos: [{ titulo, render: () => JSX, valido: bool }]
-export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal = 'Confirmar', resumen }) {
+export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal = 'Confirmar', resumen, tituloResumen = 'Confirmar' }) {
   const [i, setI] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const total = pasos.length + (resumen ? 1 : 0);
@@ -157,7 +157,7 @@ export function FlujoGuiado({ titulo, pasos, onCerrar, onFinalizar, textoFinal =
           <button className="modal-close" onClick={onCerrar} aria-label="Cerrar"><X size={16} /></button>
         </div>
         <ol className="ui-flujo-pasos">
-          {[...pasos.map(p => p.titulo), ...(resumen ? ['Confirmar'] : [])].map((t, k) => (
+          {[...pasos.map(p => p.titulo), ...(resumen ? [tituloResumen] : [])].map((t, k) => (
             <li key={t} className={k === i ? 'actual' : k < i ? 'hecho' : ''}><span>{k + 1}</span>{t}</li>
           ))}
         </ol>

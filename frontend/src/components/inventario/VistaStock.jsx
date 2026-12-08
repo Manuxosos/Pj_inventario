@@ -1,5 +1,6 @@
 // "Stock": accesorios en bodega del edificio (audífonos, monitores,
 // celulares) y los que ya están entregados a agentes como parte de su kit.
+// Solo lectura: aquí no se agrega ni se edita stock (rol fijo de observador).
 import { useState, useEffect } from 'react';
 import { Headphones, Monitor, Smartphone, UserCheck } from 'lucide-react';
 import { Seccion, FilaFicha } from '../ui';
@@ -16,7 +17,7 @@ const CATEGORIAS = [
 ];
 const ICONO = { audifonos: Headphones, monitores: Monitor, celulares: Smartphone };
 
-export default function VistaStock({ rol, esGlobal, edificio, refresh }) {
+export default function VistaStock({ esGlobal, edificio, refresh }) {
   const clave = [edificio, refresh].join('|');
   const [carga, setCarga] = useState({ clave: null, lista: null });
   const entregados = carga.clave === clave ? carga.lista : null;
@@ -30,7 +31,7 @@ export default function VistaStock({ rol, esGlobal, edificio, refresh }) {
   return (
     <div className="inv-stock">
       {CATEGORIAS.map(c => (
-        <AccesorioCard key={c.categoria} {...c} rol={rol} esGlobal={esGlobal} edificioSel={edificio ?? null} refresh={refresh} />
+        <AccesorioCard key={c.categoria} {...c} rol="observador" esGlobal={esGlobal} edificioSel={edificio ?? null} refresh={refresh} />
       ))}
       <Seccion icono={UserCheck} titulo="Entregados a agentes" contador={entregados?.length}
         ayuda="Se entregan y se devuelven desde la ficha del agente (Equipos y accesorios): así el stock baja y sube solo.">

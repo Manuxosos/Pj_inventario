@@ -18,6 +18,7 @@ const RESUELTOS_VISIBLES = 15;
 
 // Filtros rápidos (pendientes y tarjetas): cada uno es un predicado
 const FILTROS = {
+  credenciales: { titulo: 'Credenciales por cargar', f: (t) => abierto(t) && t.categoria === 'credenciales' },
   sin_asignar: { titulo: 'Sin asignar', f: (t) => abierto(t) && !t.asignado_id },
   urgentes: { titulo: 'Urgentes', f: (t) => abierto(t) && t.prioridad === 'urgente' },
   esperando_largo: { titulo: 'Esperando hace más de 3 días', f: (t, ahora) => t.estado === 'esperando' && ahora - new Date(t.estado_desde || t.created_at) > ESPERA_LARGA_MS },
@@ -56,13 +57,15 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
     return () => { vivo = false; };
   }, [refresh, recarga]);
   useEffect(() => {
-    getOpcionesTicket().then(o => setIt(o.it)).catch(() => {});
-  }, []);
+    getOpcionesTicket().then(o => setIt(rol === 'credenciales' ? (o.encargados_credenciales || []) : o.it)).catch(() => {});
+  }, [rol]);
 
   const cabecera = (
     <>
       <Migas items={[{ label: 'Tickets', icono: <Ticket size={13} /> }]} />
-      <CabeceraFicha icono={Ticket} titulo="Tickets" subtitulo="Cola de trabajo de IT: lo pedido, quién lo atiende y cuánto lleva. Cada ticket es de un agente o de un equipo."
+      <CabeceraFicha icono={Ticket} titulo="Tickets" subtitulo={rol === 'credenciales'
+        ? 'Agentes nuevos esperando sus credenciales de CRM, CROCO y Voiso. Abre uno, carga los usuarios y se cierra solo.'
+        : 'Cola de trabajo: lo pedido, quién lo atiende y cuánto lleva. Cada ticket es de un agente o de un equipo.'}
         acciones={puedeEditar && (
           <>
             <button className="btn btn-secondary btn-sm" onClick={() => setFlujo('registro')}><ClipboardCheck size={14} /> Registrar lo que ya hice</button>
@@ -86,6 +89,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
   const misAbiertos = abiertos.filter(t => t.asignado_id === miId).length;
 
   const pendientes = [
+    ['credenciales', 'ambar', (n) => `${n} ${n === 1 ? 'agente nuevo espera' : 'agentes nuevos esperan'} sus credenciales`, 'Ver'],
     ['sin_asignar', 'rojo', (n) => `${n} ${n === 1 ? 'ticket sin asignar' : 'tickets sin asignar'}`, 'Tomar'],
     ['urgentes', 'rojo', (n) => `${n} ${n === 1 ? 'urgente' : 'urgentes'} sin resolver`, 'Ver'],
     ['esperando_largo', 'ambar', (n) => `${n} esperando hace más de 3 días`, 'Revisar'],
@@ -135,7 +139,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
           {ORDEN_PRIORIDADES.map(k => <option key={k} value={k}>{PRIORIDADES[k].label}</option>)}
         </select>
         <select className="form-input" value={asignado} onChange={e => setAsignado(e.target.value)} aria-label="Asignado">
-          <option value="">Cualquier IT</option>
+          <option value="">{rol === 'credenciales' ? 'Cualquiera' : 'Cualquier IT'}</option>
           <option value="ninguno">Sin asignar</option>
           {it.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
         </select>

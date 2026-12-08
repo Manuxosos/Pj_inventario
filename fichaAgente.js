@@ -15,12 +15,16 @@ const personasReg = require('./personas');
 const cat = require('./catalogosAgente');
 const { emitir } = require('./eventos');
 const { cifrarBuffer, descifrarBuffer } = require('./cifrado');
+const catalogos = require('./catalogos');
+const activos = require('./activos');
 
 const CONTEXTO_DOC = 'agentes-documentos';
 const MAX_DOC = 5 * 1024 * 1024;
 const JER_LIDER = ['Team Leader', 'Responsable de área', 'Head'];
 // Estados en los que la persona no debe recibir correo, perfiles ni equipos
 const SIN_RECURSOS = ['candidato', 'no_tomado'];
+// Sistemas cuyas credenciales carga el encargado de credenciales
+const SISTEMAS_CREDENCIALES = ['crm', 'croco', 'voiso'];
 
 const quien = (req) => req.user.nombre || req.user.usuario;
 const usuarioDe = (req) => ({ id: req.user.id, nombre: quien(req) });
@@ -375,6 +379,170 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       return p;
     });
     res.status(201).json({ id: p.id, codigo: personasReg.codigoAgente(p.id) });
+  }));
+
+  // ── Alta de agente (IT, desde su piso) ───────────────────────────────────
+  // El IT crea al agente ya activo, ubicado en edificio › piso › mesa, y le
+  // asigna su equipo (uno disponible del edificio o uno nuevo que se registra
+  // acá). Quedan pedidos sus perfiles de CRM, CROCO y Voiso, se abre el ticket
+  // de credenciales y se avisa por Telegram. Las credenciales las carga otra
+  // persona (rol "credenciales") desde ese ticket: ver tickets.js.
+  // body: { edificio_id, piso, mesa, nombre_real, nombre, doc_tipo, doc_numero,
+  //   jerarquia, area, team_leader_id, nota,
+  //   equipo: null | { id } | { nuevo: { tipo, marca_modelo, numero_serie, procesador, ram, disco_duro, so } },
+  //   accesorios: { cargador, mouse, audifonos } }
+  r.post('/alta', manejar(async (req, res) => {
+    if (!puedeGestionar(req)) throw new ErrorFicha(403, 'No tienes permisos para esta acción');
+    const b = req.body || {};
+    const fijo = req.user.edificio_id;
+    const pedido = Number(b.edificio_id);
+    if (fijo != null && Number.isInteger(pedido) && pedido !== fijo) throw new ErrorFicha(403, 'Solo puedes crear agentes en tu edificio');
+    const edificioId = fijo ?? pedido;
+    if (!Number.isInteger(edificioId)) throw new ErrorFicha(400, 'Elige el edificio');
+    const nombreReal = tituloNombre(txt(b.nombre_real, 200));
+    const nombre = tituloNombre(txt(b.nombre, 200)) || nombreReal;
+    const docTipo = txt(b.doc_tipo, 40);
+    const docNumero = normDoc(b.doc_numero);
+    const jerarquia = b.jerarquia || 'Agente';
+    const piso = txt(b.piso, 40).toUpperCase();
+    const mesa = txt(b.mesa, 100);
+    const nota = txt(b.nota);
+    if (!nombreReal) throw new ErrorFicha(400, 'Falta el nombre real (como figura en el documento)');
+    if (!cat.ids(cat.TIPOS_DOCUMENTO).includes(docTipo)) throw new ErrorFicha(400, 'Elige el tipo de documento');
+    if (docNumero.length < 4) throw new ErrorFicha(400, 'Falta el número de documento');
+    if (!cat.ids(cat.JERARQUIAS).includes(jerarquia)) throw new ErrorFicha(400, 'Jerarquía inválida');
+    if (!piso) throw new ErrorFicha(400, 'Elige el piso');
+
+    const { rows: [ed] } = await pool.query('SELECT id, nombre FROM edificios WHERE id = $1', [edificioId]);
+    if (!ed) throw new ErrorFicha(400, 'Ese edificio no existe');
+    // La oficina del edificio (la que se llama igual, si hay varias)
+    const { rows: [of] } = await pool.query(
+      `SELECT id FROM correo_oficinas WHERE edificio_id = $1 ORDER BY (UPPER(TRIM(nombre)) = UPPER(TRIM($2))) DESC, id LIMIT 1`, [edificioId, ed.nombre]);
+    if (!of) throw new ErrorFicha(400, `${ed.nombre} todavía no tiene oficina en Correos: pide a un administrador que la cree`);
+    let lider = null;
+    if (b.team_leader_id) {
+      ({ rows: [lider] } = await pool.query('SELECT id, nombre FROM correo_personas WHERE id = $1 AND jerarquia = ANY($2)', [Number(b.team_leader_id), JER_LIDER]));
+      if (!lider) throw new ErrorFicha(400, 'Ese Team Leader no existe');
+    }
+    const previo = await antecedente(pool, docNumero);
+    if (previo) {
+      const msg = ['no_tomado', 'baja'].includes(previo.estado)
+        ? `Esta persona ya pasó por la empresa: ${previo.estado_nombre.toLowerCase()}${previo.motivo_nombre ? ` (${previo.motivo_nombre})` : ''}. Abre su ficha para ver su historia.`
+        : `Ese documento ya está registrado (${previo.codigo} ${previo.nombre}, ${previo.estado_nombre.toLowerCase()}).`;
+      throw new ErrorFicha(409, msg, { antecedente: previo });
+    }
+
+    // Equipo: uno existente del edificio o uno nuevo (validado contra los catálogos)
+    const eqPedido = b.equipo || null;
+    let nuevo = null;
+    if (eqPedido?.nuevo) {
+      const n = eqPedido.nuevo;
+      nuevo = {
+        marca_modelo: txt(n.marca_modelo, 200), numero_serie: txt(n.numero_serie, 120) || null,
+        procesador: txt(n.procesador, 120), ram: txt(n.ram, 60), disco_duro: txt(n.disco_duro, 60), so: txt(n.so, 80),
+      };
+      if (!nuevo.marca_modelo && !nuevo.numero_serie) throw new ErrorFicha(400, 'Escribe al menos la marca y modelo o el número de serie del equipo');
+      try {
+        await catalogos.validarCampos(pool, nuevo, catalogos.camposEquipo(edificioId).filter(([c]) => c !== 'piso' && c !== 'team'));
+      } catch (err) {
+        if (err.status === 400) throw new ErrorFicha(400, err.message);
+        throw err;
+      }
+      nuevo.tipo = activos.TIPOS_EQUIPO[n.tipo] ? n.tipo : activos.inferirTipo(nuevo.marca_modelo);
+    } else if (eqPedido && !Number.isInteger(Number(eqPedido.id))) {
+      throw new ErrorFicha(400, 'Elige el equipo');
+    }
+    const accesorios = ['cargador', 'mouse', 'audifonos'].filter(k => b.accesorios?.[k]);
+    const usuario = usuarioDe(req);
+
+    let out;
+    try {
+      out = await enTransaccion(async (db, avisar) => {
+        const { rows: [p] } = await db.query(
+          `INSERT INTO correo_personas (orden, nombre, nombre_real, doc_tipo, doc_numero, area, equipo, jerarquia, nota, oficina_id, piso,
+                                        team_leader_id, estado, estado_fecha, estado_usuario)
+           VALUES ((SELECT COALESCE(MAX(orden),0)+1 FROM correo_personas),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'activo',CURRENT_DATE,$12) RETURNING *`,
+          [nombre, nombreReal, docTipo, docNumero, txt(b.area, 100), mesa, jerarquia, nota, of.id, piso, lider?.id ?? null, usuario.nombre]);
+        const codigo = personasReg.codigoAgente(p.id);
+        const lugar = [ed.nombre, piso, mesa].filter(Boolean).join(' · ');
+        await registrarHistorial(db, p, 'creacion', '', `Agente ${codigo} creado en ${lugar}`, usuario);
+        await registrarEvento(db, p.id, { tipo: 'ingreso', titulo: 'Alta del agente', nuevo: `Activo en ${lugar}`, nota }, usuario);
+        await moverPertenencia(db, { ...p, oficina_id: null }, of.id, usuario);
+        const responsable = personasReg.etiquetaInventario(p);
+
+        // Piso del equipo: el del catálogo del edificio si existe con esa escritura
+        const { rows: [pc] } = await db.query(
+          `SELECT valor FROM catalogos WHERE tipo = 'piso' AND padre = $1 AND UPPER(TRIM(valor)) = $2 LIMIT 1`, [String(edificioId), piso]);
+        const pisoEq = pc?.valor || piso;
+        const hist = (eq, campo, ant, nue) => db.query(
+          `INSERT INTO historial_equipos (equipo_id, equipo_label, usuario_id, usuario_nombre, campo, valor_ant, valor_nuevo, nota, edificio_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [eq.id, eq.id_activo || eq.numero_serie || `Equipo #${eq.id}`, req.user.id, usuario.nombre, campo, String(ant ?? ''), String(nue ?? ''), `Alta del agente ${codigo}`, edificioId]);
+
+        let eq = null;
+        if (nuevo) {
+          const { rows: [x] } = await db.query(
+            `INSERT INTO equipos (marca_modelo, numero_serie, procesador, ram, disco_duro, so, tipo, estado, piso, responsable, persona_id, edificio_id,
+                                  cargador, mouse, audifonos)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,'En uso',$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+            [nuevo.marca_modelo, nuevo.numero_serie, nuevo.procesador, nuevo.ram, nuevo.disco_duro, nuevo.so, nuevo.tipo, pisoEq, responsable, p.id, edificioId,
+             accesorios.includes('cargador') ? 'Si' : '', accesorios.includes('mouse') ? 'Si' : '', accesorios.includes('audifonos') ? 'Si' : '']);
+          await activos.asignarIdActivo(db, x.id, req.user, 'ID asignado al registrar el equipo en el alta del agente');
+          ({ rows: [eq] } = await db.query('SELECT * FROM equipos WHERE id = $1', [x.id]));
+          await hist(eq, 'creacion', '', `Equipo registrado y asignado a ${p.nombre}`);
+        } else if (eqPedido) {
+          ({ rows: [eq] } = await db.query('SELECT * FROM equipos WHERE id = $1 AND eliminado_en IS NULL FOR UPDATE', [Number(eqPedido.id)]));
+          if (!eq || eq.edificio_id !== edificioId) throw new ErrorFicha(400, 'Ese equipo no está en este edificio');
+          if (eq.persona_id) throw new ErrorFicha(400, 'Ese equipo ya tiene agente: elige otro o registra uno nuevo');
+          if (eq.estado === 'En revisión') throw new ErrorFicha(400, 'Ese equipo está en reparación: elige otro');
+          const cambios = { persona_id: p.id, responsable, estado: 'En uso', piso: pisoEq };
+          for (const k of accesorios) cambios[k] = 'Si';
+          const claves = Object.keys(cambios).filter(k => String(eq[k] ?? '') !== String(cambios[k] ?? ''));
+          await db.query(`UPDATE equipos SET ${claves.map((k, i) => `${k} = $${i + 1}`).join(', ')}, updated_at = NOW() WHERE id = $${claves.length + 1}`,
+            [...claves.map(k => cambios[k]), eq.id]);
+          for (const k of claves) if (k !== 'persona_id') await hist(eq, k, eq[k], cambios[k]);
+        }
+        const etiquetaEq = eq ? (eq.id_activo || eq.numero_serie || `Equipo #${eq.id}`) : null;
+        if (eq) {
+          await registrarEvento(db, p.id, { tipo: 'nota', titulo: `Se le asignó el equipo ${etiquetaEq}`,
+            nuevo: [eq.marca_modelo, accesorios.length ? `con ${accesorios.join(', ')}` : ''].filter(Boolean).join(' · ') }, usuario);
+        }
+
+        // Perfiles pedidos en los tres sistemas
+        for (const s of SISTEMAS_CREDENCIALES) {
+          await db.query(`INSERT INTO persona_perfiles (persona_id, sistema, estado, pedido_en) VALUES ($1,$2,'pedido',CURRENT_DATE)`, [p.id, s]);
+        }
+
+        // Ticket de credenciales: si hay un solo encargado posible, queda asignado a él
+        const { rows: [tipo] } = await db.query(`SELECT id, nombre FROM ticket_tipos WHERE accion = 'credenciales' ORDER BY id LIMIT 1`);
+        const { rows: encargados } = await db.query(
+          `SELECT id, nombre FROM usuarios WHERE activo AND rol = 'credenciales' AND (edificio_id IS NULL OR edificio_id = $1)`, [edificioId]);
+        const asignado = encargados.length === 1 ? encargados[0] : null;
+        const descripcion = ['Asignar credenciales CRM, CROCO y Voiso', `${codigo} ${p.nombre}`, lugar].join(' · ');
+        const { rows: [t] } = await db.query(
+          `INSERT INTO tickets (categoria, descripcion, usuario_id, usuario_nombre, edificio_id, tipo_id, persona_id, equipo_id,
+                                resultado, pasos, nota, estado, prioridad, asignado_id, origen, estado_desde, actualizado_en)
+           VALUES ('credenciales',$1,$2,$3,$4,$5,$6,$7,'seguimiento','[]','','abierto','alta',$8,'alta',NOW(),NOW()) RETURNING id`,
+          [descripcion, req.user.id, usuario.nombre, edificioId, tipo?.id ?? null, p.id, eq?.id ?? null, asignado?.id ?? null]);
+        await db.query(
+          `INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, texto, usuario_id, usuario_nombre) VALUES ($1,'creado','abierto',$2,$3,$4)`,
+          [t.id, 'Se abrió solo al crear el agente: falta cargar sus credenciales', req.user.id, usuario.nombre]);
+        if (asignado) {
+          await db.query(`INSERT INTO ticket_eventos (ticket_id, tipo, valor_nuevo, usuario_id, usuario_nombre) VALUES ($1,'asignado',$2,$3,$4)`,
+            [t.id, asignado.nombre, req.user.id, usuario.nombre]);
+        }
+
+        avisar('agente_tomado', {
+          persona_id: p.id, nombre: p.nombre, codigo, edificio_id: edificioId, edificio: ed.nombre, piso, mesa,
+          team_leader: lider?.nombre || '', equipo: etiquetaEq, ticket_id: t.id, usuario: usuario.nombre,
+        });
+        return { id: p.id, codigo, ticket_id: t.id, equipo_id: eq?.id ?? null };
+      });
+    } catch (err) {
+      if (err.code === '23505' && /serie/.test(err.constraint || '')) throw new ErrorFicha(409, 'Ya existe un equipo con ese número de serie: búscalo en "Elegir uno disponible"');
+      throw err;
+    }
+    res.status(201).json(out);
   }));
 
   // ── Ficha completa ───────────────────────────────────────────────────────
@@ -872,3 +1040,4 @@ module.exports.registrarEvento = registrarEvento;
 module.exports.moverPertenencia = moverPertenencia;
 module.exports.unirFichas = unirFichas;
 module.exports.SIN_RECURSOS = SIN_RECURSOS;
+module.exports.SISTEMAS_CREDENCIALES = SISTEMAS_CREDENCIALES;

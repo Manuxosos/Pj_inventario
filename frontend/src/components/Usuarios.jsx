@@ -5,8 +5,8 @@ import ConfirmModal from './ConfirmModal';
 import { GrupoChip } from './Etiquetas';
 import './Usuarios.css';
 
-const ROL_LABEL = { admin: 'Admin', it: 'IT', observador: 'Observador' };
-const ROL_CLASS = { admin: 'rol-admin', it: 'rol-it', observador: 'rol-obs' };
+const ROL_LABEL = { admin: 'Admin', it: 'IT', observador: 'Observador', credenciales: 'Credenciales' };
+const ROL_CLASS = { admin: 'rol-admin', it: 'rol-it', observador: 'rol-obs', credenciales: 'rol-cred' };
 
 const emptyForm = { nombre: '', usuario: '', password: '', rol: 'it', activo: true, edificio_id: '', permisos: [] };
 // Permisos de área que ya no corresponden al rol elegido se quitan solos
@@ -127,6 +127,7 @@ export default function Usuarios({ miId, refresh }) {
                       {u.rol === 'admin' && <ShieldCheck size={11} />}
                       {u.rol === 'it'    && <Wrench size={11} />}
                       {u.rol === 'observador' && <Eye size={11} />}
+                      {u.rol === 'credenciales' && <KeyRound size={11} />}
                       {ROL_LABEL[u.rol]}
                     </span>
                   </td>
@@ -298,7 +299,8 @@ function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
                 <label className="form-label">Rol</label>
                 <select className="form-input" value={form.rol} onChange={e => cambiarRol(e.target.value)}>
                   <option value="admin">Admin — acceso total + gestión de usuarios</option>
-                  <option value="it">IT — agregar, editar y eliminar equipos</option>
+                  <option value="it">IT — crea agentes en su edificio y atiende tickets</option>
+                  <option value="credenciales">Credenciales — solo carga usuarios de CRM, CROCO y Voiso</option>
                   <option value="observador">Observador — solo lectura</option>
                 </select>
               </div>
@@ -306,10 +308,10 @@ function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
               {form.rol !== 'admin' && (
                 <div className="form-group">
                   <label className="form-label">
-                    Edificio{form.rol === 'it' ? '' : ' (dejar en "Todos" para observador global)'}
+                    Edificio{form.rol === 'it' ? '' : ' (dejar en "Todos" para ver todos los edificios)'}
                   </label>
                   <select className="form-input" value={form.edificio_id ?? ''} onChange={e => set('edificio_id', e.target.value)}>
-                    {form.rol === 'observador' && <option value="">Todos los edificios (global)</option>}
+                    {(form.rol === 'observador' || form.rol === 'credenciales') && <option value="">Todos los edificios (global)</option>}
                     {form.rol === 'it' && <option value="" disabled>Selecciona un edificio</option>}
                     {edificios.map(ed => (
                       <option key={ed.id} value={ed.id}>{ed.nombre}</option>

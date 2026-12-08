@@ -103,6 +103,16 @@ app.post('/api/login', loginLimiter, async (req, res) => {
 // ── Rutas protegidas (requieren token) ────────────────────────────────────────
 app.use('/api', verificarToken);
 
+// El encargado de credenciales (rol "credenciales") solo trabaja sus
+// tickets: cargar los accesos de CRM, CROCO y Voiso de los agentes nuevos.
+// Todo lo demás de la API le queda cerrado (el router de tickets además
+// le filtra solo los tickets de credenciales).
+app.use('/api', (req, res, next) => {
+  if (req.user?.rol !== 'credenciales') return next();
+  if (req.path === '/cola' || req.path.startsWith('/cola/')) return next();
+  res.status(403).json({ error: 'Tu usuario solo gestiona credenciales de agentes' });
+});
+
 // Construye el WHERE + params de equipos a partir de los filtros de la
 // query string. Se comparte entre GET /api/equipos y GET /api/exportar
 // para que "exportar" respete exactamente los mismos filtros aplicados.

@@ -1,12 +1,13 @@
 // "De baja": lo que antes era el módulo Bajas. Equipos dados de baja (cada
 // uno abre su ficha) y accesorios u otras cosas dañadas que nunca estuvieron
 // en el inventario. Con exportación a Excel y, para admin, deshacer una baja.
+// Aquí no se registran bajas nuevas: un equipo se da de baja desde su ficha.
 import { useState, useEffect } from 'react';
-import { Ban, Download, History, PlusCircle, Trash2, Package } from 'lucide-react';
+import { Ban, Download, History, Trash2, Package } from 'lucide-react';
 import { Seccion, FilaFicha, Indicador } from '../ui';
-import BajaModal, { BAJA_CATEGORIA_LABEL } from '../BajaModal';
+import { BAJA_CATEGORIA_LABEL } from '../BajaModal';
 import ConfirmModal from '../ConfirmModal';
-import { getBajas, deleteBaja, exportarBajas, getEdificios } from '../../api';
+import { getBajas, deleteBaja, exportarBajas } from '../../api';
 import { rutaEquipo } from '../../recorrido';
 import { fmtFecha, errorDe } from './equipo';
 
@@ -16,15 +17,12 @@ function mesActual() {
 }
 
 export default function VistaBajas({ rol, esGlobal, edificio, refresh, showToast, onCambio }) {
-  const puedeEditar = rol === 'admin' || rol === 'it';
   const puedeExportar = rol === 'admin' || rol === 'observador';
   const [mes, setMes] = useState(mesActual);
   const [todo, setTodo] = useState(false);
   const [recarga, setRecarga] = useState(0);
   const clave = [mes, todo, edificio, refresh, recarga].join('|');
   const [carga, setCarga] = useState({ clave: null, bajas: null });
-  const [modal, setModal] = useState(false);
-  const [edificios, setEdificios] = useState([]);
   const [deshacer, setDeshacer] = useState(null);
   const [exportando, setExportando] = useState(false);
   const bajas = carga.clave === clave ? carga.bajas : null;
@@ -38,13 +36,6 @@ export default function VistaBajas({ rol, esGlobal, edificio, refresh, showToast
       .catch(() => vivo && setCarga({ clave, bajas: [] }));
     return () => { vivo = false; };
   }, [clave, mes, todo, edificio]);
-
-  useEffect(() => {
-    if (!esGlobal) return;
-    let vivo = true;
-    getEdificios().then(l => vivo && setEdificios(l)).catch(() => {});
-    return () => { vivo = false; };
-  }, [esGlobal]);
 
   const exportar = async () => {
     setExportando(true);
@@ -76,12 +67,11 @@ export default function VistaBajas({ rol, esGlobal, edificio, refresh, showToast
 
   return (
     <Seccion icono={Ban} titulo={todo ? 'De baja (todo el historial)' : 'De baja este mes'} contador={bajas ? total : null}
-      ayuda="Un equipo se da de baja desde su ficha (Dar de baja). Aquí también se registra un accesorio u otra cosa dañada que nunca estuvo en el inventario."
+      ayuda="Un equipo se da de baja desde su ficha (Dar de baja). Aquí se ven los equipos y accesorios dados de baja."
       acciones={<>
         <input type="month" className="form-input" value={mes} onChange={e => setMes(e.target.value)} disabled={todo} aria-label="Mes" />
         <button className={`btn btn-ghost btn-sm ${todo ? 'active' : ''}`} onClick={() => setTodo(t => !t)}><History size={14} /> {todo ? 'Ver solo el mes' : 'Todo el historial'}</button>
         {puedeExportar && <button className="btn btn-secondary btn-sm" onClick={exportar} disabled={exportando}><Download size={14} /> {exportando ? 'Exportando…' : 'Exportar Excel'}</button>}
-        {puedeEditar && <button className="btn btn-secondary btn-sm" onClick={() => setModal(true)}><PlusCircle size={14} /> Registrar accesorio dañado</button>}
       </>}>
       {!bajas ? <div className="skeleton-bar" style={{ height: 120, borderRadius: 12 }} />
         : !bajas.length ? <p className="ui-ayuda">{todo ? 'No hay bajas registradas.' : 'No hay bajas registradas este mes.'}</p>
@@ -112,10 +102,6 @@ export default function VistaBajas({ rol, esGlobal, edificio, refresh, showToast
           </div>
         )}
 
-      {modal && (
-        <BajaModal esGlobal={esGlobal} edificioSel={edificio} edificios={edificios} onClose={() => setModal(false)}
-          onSaved={() => { setModal(false); setRecarga(x => x + 1); onCambio?.(); showToast?.('Baja registrada'); }} />
-      )}
       {deshacer && (
         <ConfirmModal title="Deshacer la baja"
           message={`¿Eliminar este registro de baja? ${deshacer.equipo_id ? 'El equipo vuelve al inventario activo.' : ''}`}

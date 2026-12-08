@@ -3,10 +3,12 @@
 // Asignados (piso › mesa › agente), En reparación, De baja y Stock de
 // accesorios. Arriba "qué falta aquí" y tarjetas cuyos números filtran.
 // Cada fila abre la ficha del equipo, donde están las acciones (flujos).
+// Solo para ver: los equipos se registran y asignan al crear un agente en
+// su piso (Edificios › piso › Nuevo agente); aquí no se agregan ni importan.
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, PackageCheck, UserCheck, Wrench, Ban, Boxes, Laptop, PlusCircle, Download, Trash, Hash, Search, X, Layers, Armchair } from 'lucide-react';
-import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, Pagina, Indicador } from '../ui';
+import { Package, PackageCheck, UserCheck, Wrench, Ban, Boxes, Laptop, Download, Trash, Hash, Search, X, Layers, Armchair } from 'lucide-react';
+import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, Pagina, Indicador, SiguientePaso } from '../ui';
 import { getInventario, getBajas, exportarExcel } from '../../api';
 import { grupoRam } from '../../semantica';
 import { migasDe, rutaAgente } from '../../recorrido';
@@ -15,6 +17,7 @@ import EstandarizarIds from '../EstandarizarIds';
 import FilaEquipo from './FilaEquipo';
 import VistaBajas from './VistaBajas';
 import VistaStock from './VistaStock';
+import TableroInventario from './TableroInventario';
 import { TIPOS_EQUIPO, cicloDe, tonoDias, textoDias } from './equipo';
 import './inventario.css';
 
@@ -88,7 +91,7 @@ function agrupar(lista) {
       .map(([mesa, ags]) => ({ mesa, agentes: [...ags.values()].sort((x, y) => ordenTexto(x.nombre, y.nombre)) })) }));
 }
 
-export default function Inventario({ refresh, rol, esGlobal, edificioSel, showToast, externalFilters, onCreate }) {
+export default function Inventario({ refresh, rol, esGlobal, edificioSel, showToast, externalFilters }) {
   const esAdmin = rol === 'admin';
   const puedeExportar = rol === 'admin' || rol === 'observador';
 
@@ -165,7 +168,7 @@ export default function Inventario({ refresh, rol, esGlobal, edificioSel, showTo
   const tarjetas = [
     { key: 'todos', icono: Laptop, etiqueta: 'Todos los equipos', valor: lista ? (hayFiltros ? `${filtrados.length} de ${total}` : total) : '…', tono: vista === 'todos' ? 'info' : 'neutro', onClick: () => setVista('todos') },
     { key: 'disponibles', icono: PackageCheck, etiqueta: 'Disponibles (bodega)', valor: cuenta(porCiclo.bodega.length), tono: vista === 'disponibles' ? 'info' : porCiclo.bodega.length ? 'ok' : 'ambar', onClick: () => setVista('disponibles') },
-    { key: 'asignados', icono: UserCheck, etiqueta: 'Asignados', valor: cuenta(porCiclo.asignado.length), tono: vista === 'asignados' ? 'info' : 'neutro', onClick: () => setVista('asignados') },
+    { key: 'asignados', icono: UserCheck, etiqueta: 'Asignados (en uso)', valor: cuenta(porCiclo.asignado.length), tono: vista === 'asignados' ? 'info' : 'neutro', onClick: () => setVista('asignados') },
     { key: 'reparacion', icono: Wrench, etiqueta: 'En reparación', valor: cuenta(porCiclo.reparacion.length), tono: vista === 'reparacion' ? 'info' : porCiclo.reparacion.length ? 'ambar' : 'neutro', onClick: () => setVista('reparacion') },
     { key: 'baja', icono: Ban, etiqueta: 'De baja este mes', valor: carga.bajasMes ?? '…', tono: vista === 'baja' ? 'info' : 'neutro', onClick: () => setVista('baja') },
     { key: 'stock', icono: Boxes, etiqueta: 'Stock de accesorios', valor: 'Ver', tono: vista === 'stock' ? 'info' : 'neutro', onClick: () => setVista('stock') },
@@ -193,7 +196,7 @@ export default function Inventario({ refresh, rol, esGlobal, edificioSel, showTo
 
   let contenido;
   if (vista === 'baja') contenido = <VistaBajas rol={rol} esGlobal={esGlobal} edificio={edificio} refresh={refresh} showToast={showToast} onCambio={recargar} />;
-  else if (vista === 'stock') contenido = <VistaStock rol={rol} esGlobal={esGlobal} edificio={edificio} refresh={refresh} />;
+  else if (vista === 'stock') contenido = <VistaStock esGlobal={esGlobal} edificio={edificio} refresh={refresh} />;
   else if (vista === 'asignados') {
     const grupos = agrupar(porCiclo.asignado);
     contenido = (
@@ -253,11 +256,12 @@ export default function Inventario({ refresh, rol, esGlobal, edificioSel, showTo
       <CabeceraFicha icono={Package} titulo="Inventario" codigo={nombreEdificio || (esGlobal ? 'Todos los edificios' : null)}
         subtitulo={lista ? `${total} equipos activos · ${porCiclo.bodega.length} disponibles · ${porCiclo.asignado.length} asignados · ${porCiclo.reparacion.length} en reparación` : 'Cargando…'}
         acciones={<>
-          {onCreate && <button className="btn btn-primary btn-sm" onClick={onCreate}><PlusCircle size={14} /> Registrar equipo</button>}
           {puedeExportar && conFiltros && <button className="btn btn-secondary btn-sm" onClick={exportar} disabled={exportando}><Download size={14} /> {exportando ? 'Exportando…' : 'Exportar Excel'}</button>}
           {esAdmin && <button className="btn btn-ghost btn-sm" onClick={() => setPapelera(true)} title="Equipos eliminados por error"><Trash size={14} /> Papelera</button>}
           {esAdmin && <button className="btn btn-ghost btn-sm" onClick={() => setEstandar(true)} title="IDs de activo: SIGLA-TIPO-NNNN"><Hash size={14} /> IDs estándar</button>}
         </>} />
+
+      <SiguientePaso tono="info" etiqueta="¿Falta un equipo?" texto="Los equipos se registran al crear un agente en su piso (Edificios › piso › Nuevo agente)" />
 
       <Seccion titulo="Qué falta aquí">
         {lista ? <ListaPendientes items={pendientesDe(lista)} activo={filtros.pendiente} onElegir={elegirPendiente} vacio="Inventario en orden: nada pendiente." />
@@ -265,6 +269,8 @@ export default function Inventario({ refresh, rol, esGlobal, edificioSel, showTo
       </Seccion>
 
       <TarjetasResumen items={tarjetas} />
+
+      {conFiltros && <TableroInventario lista={lista} mostrarEdificio={esGlobal && edificio == null} />}
 
       {conFiltros && (
         <div className="card ui-seccion">

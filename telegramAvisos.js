@@ -31,7 +31,8 @@ const TIPOS = {
 };
 
 const EVENTOS = {
-  agente_tomado:          'Agente tomado (pedidos)',
+  agente_tomado:          'Agente creado (pedido de credenciales y equipo)',
+  credenciales_listas:    'Credenciales cargadas (con el tiempo que tomó)',
   agente_paso_completado: 'Paso del ingreso completado',
   agente_listo:           'Agente listo',
   agente_no_tomado:       'Agente no tomado',
@@ -43,15 +44,15 @@ const EVENTOS = {
 
 // Eventos que se marcan solos al elegir el tipo (se pueden cambiar)
 const EVENTOS_POR_TIPO = {
-  credenciales: ['agente_tomado', 'agente_paso_completado', 'agente_listo', 'agente_no_tomado', 'agente_baja'],
-  equipos_it:   ['agente_tomado', 'agente_listo', 'agente_no_tomado', 'agente_baja'],
-  it_edificio:  ['agente_tomado', 'agente_no_tomado', 'agente_baja', 'ticket_creado', 'alertas_registro'],
+  credenciales: ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja'],
+  equipos_it:   ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja'],
+  it_edificio:  ['agente_tomado', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'ticket_creado', 'alertas_registro'],
   correos:      ['correo_pedido'],
   general:      ['alertas_registro'],
 };
 
 // Eventos que siguen el hilo del pedido "agente_tomado" de la misma persona
-const DE_SEGUIMIENTO = new Set(['agente_paso_completado', 'agente_listo', 'agente_no_tomado', 'agente_baja']);
+const DE_SEGUIMIENTO = new Set(['agente_paso_completado', 'agente_listo', 'credenciales_listas', 'agente_no_tomado', 'agente_baja']);
 
 const HORA_RX = /^([01]\d|2[0-3]):[0-5]\d$/;
 const CHAT_RX = /^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/;
@@ -61,7 +62,7 @@ const ZONA = process.env.TELEGRAM_ZONA_HORARIA || Intl.DateTimeFormat().resolved
 const linea = (etiqueta, valor) => (valor == null || valor === '' ? null : `${etiqueta}: <b>${e(valor)}</b>`);
 const unir  = (...ls) => ls.flat().filter(Boolean).join('\n');
 const agente = (p) => `<b>${e(p.nombre || 'Sin nombre')}</b>${p.codigo ? ` (${e(p.codigo)})` : ''}`;
-const ubicacion = (p) => [p.edificio, p.piso != null && p.piso !== '' ? `Piso ${p.piso}` : null].filter(Boolean).join(' · ');
+const ubicacion = (p) => [p.edificio, p.piso != null && p.piso !== '' ? (/^piso/i.test(String(p.piso)) ? p.piso : `Piso ${p.piso}`) : null, p.mesa ? `Mesa ${p.mesa}` : null].filter(Boolean).join(' · ');
 const pie = (p) => (p.usuario ? `<i>Desde OfficeTech, por ${e(p.usuario)}</i>` : '<i>Desde OfficeTech</i>');
 const esIT = (tipo) => tipo === 'equipos_it' || tipo === 'it_edificio';
 
@@ -80,17 +81,31 @@ function textoAlertas(p) {
 // tiene nada que decir de ese evento.
 function plantilla(evento, tipo, p) {
   switch (evento) {
-    case 'agente_tomado':
+    case 'agente_tomado': {
+      // Alta del agente: lleva el ticket de credenciales (si lo hay)
+      const ticket = p.ticket_id ? `Ticket <b>#${e(p.ticket_id)}</b> creado y <b>a la espera</b>.` : null;
       if (tipo === 'credenciales') return unir(
-        '<b>Pedido de credenciales</b>',
+        '<b>Nuevo agente creado</b>',
         `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader),
-        'Crear accesos a: <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>.',
-        'Respondan a este mensaje cuando estén listos.', pie(p));
+        'Ya se creó el perfil del agente en el sistema. Proceder con la asignación de credenciales de los 3 sistemas: <b>CRM</b>, <b>CROCO</b> y <b>Voiso</b>.',
+        ticket, 'Cárguenlas en OfficeTech → Tickets; al terminar el ticket se cierra solo.', pie(p));
       if (esIT(tipo)) return unir(
-        '<b>Pedido de equipos</b>',
+        '<b>Nuevo agente creado</b>',
         `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader),
-        'Preparar su puesto: laptop y accesorios (audífonos, mouse, cargador).', pie(p));
-      return unir('<b>Nuevo agente tomado</b>', `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), pie(p));
+        p.equipo ? linea('Equipo asignado', p.equipo) : 'Equipo: <b>todavía no tiene</b>. Preparar su puesto.',
+        ticket ? `Credenciales: ${ticket}` : null, pie(p));
+      return unir('<b>Nuevo agente creado</b>', `Agente: ${agente(p)}`, linea('Ubicación', ubicacion(p)), linea('Team Leader', p.team_leader), ticket, pie(p));
+    }
+
+    case 'credenciales_listas': {
+      const sistemas = Array.isArray(p.sistemas) ? p.sistemas : [];
+      return unir(
+        '<b>Credenciales listas</b> ✅',
+        `Agente: ${agente(p)}`, linea('Edificio', p.edificio),
+        sistemas.map(x => `• ${e(x.nombre)}: <b>${e(x.usuario)}</b>${x.extension ? ` (ext. ${e(x.extension)})` : ''}`),
+        `Se demoró <b>${e(p.duracion || '—')}</b> en subir las credenciales.`,
+        p.ticket_id ? `Ticket #${e(p.ticket_id)} cerrado.` : null, pie(p));
+    }
 
     case 'agente_paso_completado':
       return unir(`<b>Paso completado</b>: ${e(p.paso || '—')}`, `Agente: ${agente(p)}`, pie(p));
