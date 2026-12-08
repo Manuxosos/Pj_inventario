@@ -16,7 +16,7 @@ import {
   unirPersonasCorreo, crearZohoCuenta, editarZohoCuenta, borrarZohoCuenta, dominiosZohoCuenta, agruparDominiosSueltos, conectarZoho, probarZoho, sincronizarZoho, getSeguridadProcedimientos,
   enlazarResponsable, crearDesdeResponsable, ignorarResponsable, desenlazarResponsable, ubicarPersonasLote,
 } from '../api';
-import { Pagina, Migas, CabeceraFicha, TarjetasResumen } from './ui';
+import { Pagina, Migas, CabeceraFicha, TarjetasResumen, Pestanas } from './ui';
 import EdificioIso from './EdificioIso';
 import Edificio3D from './Edificio3D';
 import './Agentes.css';
@@ -82,6 +82,8 @@ export default function Correos({ showToast }) {
   const [error, setError] = useState('');
   const revisorPedido = new URLSearchParams(window.location.search).get('revisor');
   const [vista, setVista] = useState(revisorPedido ? 'revisor' : 'mapa'); // 'mapa' | 'revisor' | 'clasificacion' | 'tabla' | 'jerarquia' | 'ajustes'
+  // Tema de trabajo (pestañas de arriba): null | 'pedidos' | 'bajas' | 'activas'
+  const [tema, setTema] = useState(null);
   const [atencion, setAtencion] = useState(''); // '' | 'sin' | 'falta' | 'revisar'
   const [masFiltros, setMasFiltros] = useState(false);
   const [revAbierta, setRevAbierta] = useState(revisorPedido || null);
@@ -139,6 +141,7 @@ export default function Correos({ showToast }) {
     if (f.pendientes && !(p.cuentas.length === 0 || !p.oficina_id || p.cuentas.some(c => !c.direccion || !c.servicio_id))) return false;
     if (f.fueraDeRegla && !p.cuentas.some(c => fueraDeRegla(p, c))) return false;
     if ((atencion === 'sin' || atencion === 'falta') && estadoPersona(p, { fueraDeRegla }) !== atencion) return false;
+    if (tema && !temaDe(p, tema)) return false;
     return true;
   });
 
@@ -227,6 +230,7 @@ export default function Correos({ showToast }) {
   const revision = calcularRevision(datos, distintas);
   const seccionesRevisor = SECCIONES_REVISOR.filter(s => esGerente || !s.soloGerente);
   const totalRevision = seccionesRevisor.reduce((n, sec) => n + revision[sec.key].length, 0);
+  const pestanaCorreos = vista === 'revisor' ? 'incongruencias' : vista === 'ajustes' ? 'dominios' : tema || 'todo';
   const tarjetas = [
     { key: 'sinEnlazar', n: revision.sinEnlazar.length, label: 'Inventario sin persona', detalle: 'Responsables sin enlazar', tono: 'rojo', revisor: true },
     { key: 'sinClave', n: revision.sinClave.length, label: 'Sin contraseña', detalle: 'Buzones sin clave guardada', tono: 'ambar', revisor: true },
@@ -281,6 +285,24 @@ export default function Correos({ showToast }) {
           <button className="btn btn-primary btn-sm" onClick={() => setPanel('persona')}><Plus size={14} /> Nuevo pedido</button>
         </>}
       />
+
+      {/* Lo que se hace en Correos, en pestañas: crear lo pedido en las altas,
+          suspender lo de las bajas, revisar lo activo, corregir y los dominios */}
+      <Pestanas etiqueta="Trabajo en Correos" valor={pestanaCorreos}
+        onCambio={(k) => {
+          if (k === 'incongruencias') { setTema(null); setVista('revisor'); }
+          else if (k === 'dominios') { setTema(null); setVista('ajustes'); }
+          else if (k === 'todo') { setTema(null); setVista('mapa'); }
+          else { setTema(k); setVista('tabla'); }
+        }}
+        items={[
+          ['todo', 'Todo (mapa)'],
+          ['pedidos', 'Pedidos (altas)', personas.filter(p => temaDe(p, 'pedidos')).length],
+          ['bajas', 'Por suspender (bajas)', personas.filter(p => temaDe(p, 'bajas')).length],
+          ['activas', 'Cuentas activas', 0],
+          ['incongruencias', 'Incongruencias', totalRevision],
+          ...(!limitado && (esGerente || modo === 'observador') ? [['dominios', 'Dominios', 0]] : []),
+        ]} />
 
       <div className="correos-barra">
         <div className="correos-vistas" role="tablist" aria-label="Vista">
@@ -447,6 +469,17 @@ export default function Correos({ showToast }) {
       {panel?.historial !== undefined && <PanelHistorial persona={panel.historial} onClose={() => setPanel(null)} />}
     </Pagina>
   );
+}
+
+// Tema de trabajo de una persona: pedidos de alta sin crear, correos de una
+// baja que falta suspender, cuentas activas de quien sigue trabajando
+const PEDIDO = ['Pendiente', 'Solicitado'];
+const VIVO = ['Creado', 'Activo'];
+function temaDe(p, tema) {
+  if (tema === 'pedidos') return p.estado !== 'baja' && p.cuentas.some(c => PEDIDO.includes(c.estado));
+  if (tema === 'bajas') return p.estado === 'baja' && p.cuentas.some(c => VIVO.includes(c.estado));
+  if (tema === 'activas') return p.estado !== 'baja' && p.cuentas.some(c => VIVO.includes(c.estado));
+  return true;
 }
 
 // ── Vista tabla ──────────────────────────────────────────────────────────

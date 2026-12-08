@@ -55,3 +55,12 @@ export function ordenarTickets(lista) {
 }
 
 export const errorDe = (e, txt) => e?.response?.data?.error || txt;
+
+// SLA de un ticket de alta o baja ya cerrado: minutos desde que se pudo
+// atender (activado_en) hasta que se cerró. 60 min, como el seguimiento del servidor.
+const SLA_MIN = 60;
+export function slaDe(t) {
+  if (t.estado !== 'resuelto' || !t.cerrado_en || !['credenciales', 'revocacion'].includes(t.categoria)) return null;
+  const min = Math.round((new Date(t.cerrado_en) - new Date(t.activado_en || t.created_at)) / 60000);
+  return { min, ok: min <= SLA_MIN };
+}

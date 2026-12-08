@@ -4,7 +4,7 @@
 // "qué falta aquí" y secciones apiladas. Los flujos de más de un paso usan
 // FlujoGuiado.
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { ChevronRight, ArrowRight, AlertTriangle, CheckCircle2, X, ChevronLeft } from 'lucide-react';
 import './ui.css';
 
@@ -225,4 +225,29 @@ export function Checks({ items, grande }) {
 // Página de Operación con su ancho y separación estándar
 export function Pagina({ children }) {
   return <div className="ui-pagina">{children}</div>;
+}
+
+// Pestañas de un módulo (vistas hermanas): [[ruta, etiqueta, contador?]].
+// Con `valor` + `onCambio` son pestañas de la misma pantalla: [[clave, etiqueta, contador?]].
+export function Pestanas({ items, etiqueta, valor, onCambio }) {
+  if (onCambio) {
+    return (
+      <nav className="ui-pestanas" role="tablist" aria-label={etiqueta}>
+        {items.map(([k, label, n]) => (
+          <button key={k} type="button" role="tab" aria-selected={valor === k} className={`ui-pestana ${valor === k ? 'activa' : ''}`} onClick={() => onCambio(k)}>
+            {label}{n > 0 && <span className="ui-contador">{n}</span>}
+          </button>
+        ))}
+      </nav>
+    );
+  }
+  return (
+    <nav className="ui-pestanas" aria-label={etiqueta}>
+      {items.map(([to, label, n]) => (
+        <NavLink key={to} to={to} end className={({ isActive }) => `ui-pestana ${isActive ? 'activa' : ''}`}>
+          {label}{n > 0 && <span className="ui-contador">{n}</span>}
+        </NavLink>
+      ))}
+    </nav>
+  );
 }

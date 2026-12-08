@@ -6,11 +6,11 @@ import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Ticket, PlusCircle, ClipboardCheck, Search, CircleDot, Hourglass, PauseCircle, CheckCircle2, UserCheck, X, MailQuestion } from 'lucide-react';
 import { getColaTickets, getOpcionesTicket } from '../../api';
-import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, Pagina } from '../ui';
+import { Migas, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, Pagina, Pestanas } from '../ui';
 import { slug } from '../procedimiento';
 import FilaTicket from './FilaTicket';
 import FlujoTicket from './FlujoTicket';
-import { ESTADOS, ORDEN_ESTADOS, PRIORIDADES, ORDEN_PRIORIDADES, ESPERA_LARGA_MS, abierto, tituloTicket, equipoTicket, agenteTicket, errorDe } from './comun';
+import { ESTADOS, ORDEN_ESTADOS, PRIORIDADES, ORDEN_PRIORIDADES, ESPERA_LARGA_MS, abierto, tituloTicket, equipoTicket, agenteTicket, errorDe, slaDe } from './comun';
 import './tickets.css';
 
 const ICONO_ESTADO = { esperando_correo: MailQuestion, abierto: CircleDot, en_curso: Hourglass, esperando: PauseCircle, resuelto: CheckCircle2 };
@@ -41,6 +41,8 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
   const [asignado, setAsignado] = useState('');
   const [q, setQ] = useState('');
   const [verResueltos, setVerResueltos] = useState(false);
+  // Pestañas: por atender (BAJA primero, después ALTA con correo listo) · esperando correo · cerrados
+  const [pestana, setPestana] = useState('atender');
   const [flujo, setFlujo] = useState(() => location.state?.nuevo || null); // 'registro' | 'pedido'
 
   const puedeEditar = rol === 'admin' || rol === 'it';
@@ -107,7 +109,12 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
     ...ORDEN_ESTADOS.filter(k => k !== 'esperando_correo' || cuenta(k)).map(k => ({
       key: k, icono: ICONO_ESTADO[k], etiqueta: k === 'resuelto' ? 'Resueltos (14 días)' : ESTADOS[k].label, valor: cuenta(k),
       tono: k === 'resuelto' ? 'ok' : cuenta(k) ? ESTADOS[k].tono : 'neutro',
-      onClick: () => { alternar(setEstadoSel, estadoSel, k); if (k === 'resuelto') setVerResueltos(true); },
+      // Cada tarjeta lleva a su pestaña (y en "Por atender" filtra por ese estado)
+      onClick: () => {
+        if (k === 'resuelto') { setPestana('cerrados'); setEstadoSel(null); return; }
+        if (k === 'esperando_correo') { setPestana('esperando_correo'); setEstadoSel(null); return; }
+        setPestana('atender'); alternar(setEstadoSel, estadoSel, k);
+      },
     })),
     { key: 'mios', icono: UserCheck, etiqueta: 'Mis tickets abiertos', valor: misAbiertos, tono: misAbiertos ? 'info' : 'neutro', onClick: () => setMios(!mios) },
   ];
@@ -120,6 +127,23 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
     && (!asignado || (asignado === 'ninguno' ? !t.asignado_id : String(t.asignado_id) === asignado))
     && (!s || slug(`#${t.id} ${tituloTicket(t)} ${agenteTicket(t) || ''} ${equipoTicket(t) || ''} ${t.nota || ''} ${t.asignado_nombre || ''}`).includes(s)));
   const hayFiltro = rapido || estadoSel || mios || prioridad || asignado || s;
+  // Orden de "Por atender": bajas, altas, el resto; dentro, urgentes y lo más viejo primero
+  const pesoCat = (t) => (t.categoria === 'revocacion' ? 0 : t.categoria === 'credenciales' ? 1 : 2);
+  const pesoPri = (t) => ORDEN_PRIORIDADES.indexOf(t.prioridad);
+  const porAtender = visibles.filter(t => abierto(t) && t.estado !== 'esperando_correo')
+    .sort((a, b) => pesoCat(a) - pesoCat(b) || pesoPri(a) - pesoPri(b) || new Date(a.created_at) - new Date(b.created_at));
+  const esperandoCorreo = visibles.filter(t => t.estado === 'esperando_correo');
+  const cerrados = visibles.filter(t => t.estado === 'resuelto');
+  const conSla = cerrados.map(slaDe).filter(Boolean);
+  const slaOk = conSla.filter(x => x.ok).length;
+  const PESTANAS = [
+    ['atender', 'Por atender', porAtender.length],
+    ...(rol === 'credenciales' ? [] : [['esperando_correo', 'Esperando correo', esperandoCorreo.length]]),
+    ['cerrados', 'Cerrados y SLA', 0],
+  ];
+  const listaDe = (lista) => (lista.length === 0
+    ? <p className="ct-vacio">{hayFiltro ? 'Nada con estos filtros.' : 'Nada aquí.'}</p>
+    : <div className="ui-lista">{lista.map(t => <FilaTicket key={t.id} t={t} ahora={ahora} />)}</div>);
   const limpiar = () => { setRapido(null); setEstadoSel(null); setMios(false); setPrioridad(''); setAsignado(''); setQ(''); };
 
   return (
@@ -127,7 +151,7 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
       {cabecera}
       <Seccion titulo="Qué falta aquí">
         <ListaPendientes items={pendientes} activo={rapido} vacio="Nada urgente ni sin asignar en la cola."
-          onElegir={(p) => alternar(setRapido, rapido, p.key)} />
+          onElegir={(p) => { alternar(setRapido, rapido, p.key); setPestana(p.key === 'sin_correo' ? 'esperando_correo' : 'atender'); }} />
       </Seccion>
       <TarjetasResumen items={tarjetas} />
 
@@ -150,26 +174,30 @@ export default function ColaTickets({ rol, miId, refresh, showToast }) {
         {hayFiltro && <button className="btn btn-ghost btn-sm" onClick={limpiar}><X size={13} /> Quitar filtros</button>}
       </div>
 
-      {ORDEN_ESTADOS.filter(k => !estadoSel || estadoSel === k).map(k => {
-        const lista = visibles.filter(t => t.estado === k);
-        if ((k === 'resuelto' || k === 'esperando_correo') && !lista.length && !estadoSel) return null;
-        const Icono = ICONO_ESTADO[k];
-        const recortar = k === 'resuelto' && !verResueltos && lista.length > RESUELTOS_VISIBLES;
-        return (
-          <Seccion key={k} id={`cola-${k}`} icono={Icono} titulo={ESTADOS[k].label} contador={lista.length}
-            ayuda={k === 'resuelto' ? 'Lo resuelto en los últimos 14 días, lo último primero.'
-              : k === 'esperando_correo' ? 'Credenciales retenidas: se abren solas cuando el IT carga el correo del agente en Correos.' : null}>
-            {lista.length === 0
-              ? <p className="ct-vacio">{hayFiltro ? 'Nada con estos filtros.' : 'Nada aquí.'}</p>
-              : (
-                <div className="ui-lista">
-                  {(recortar ? lista.slice(0, RESUELTOS_VISIBLES) : lista).map(t => <FilaTicket key={t.id} t={t} ahora={ahora} sinEstado />)}
-                  {recortar && <button className="btn btn-ghost btn-sm" onClick={() => setVerResueltos(true)}>Ver los {lista.length} resueltos</button>}
-                </div>
-              )}
-          </Seccion>
-        );
-      })}
+      <Pestanas etiqueta="Cola de tickets" items={PESTANAS} valor={pestana} onCambio={setPestana} />
+      {pestana === 'atender' && (
+        <Seccion icono={CircleDot} titulo="Por atender" contador={porAtender.length}
+          ayuda="Primero las BAJAS (quitar accesos ya), después las ALTAS con el correo listo y al final el resto.">
+          {listaDe(estadoSel ? porAtender.filter(t => t.estado === estadoSel) : porAtender)}
+        </Seccion>
+      )}
+      {pestana === 'esperando_correo' && rol !== 'credenciales' && (
+        <Seccion icono={MailQuestion} titulo="Esperando correo" contador={esperandoCorreo.length}
+          ayuda="Credenciales retenidas: se abren solas cuando el IT carga el correo del agente en Correos.">
+          {listaDe(esperandoCorreo)}
+        </Seccion>
+      )}
+      {pestana === 'cerrados' && (
+        <Seccion icono={CheckCircle2} titulo="Cerrados (14 días)" contador={cerrados.length}
+          ayuda={conSla.length ? `Altas y bajas dentro de los 60 min: ${slaOk} de ${conSla.length}. Lo último primero.` : 'Lo resuelto en los últimos 14 días, lo último primero.'}>
+          {cerrados.length === 0 ? listaDe(cerrados) : (
+            <div className="ui-lista">
+              {(verResueltos ? cerrados : cerrados.slice(0, RESUELTOS_VISIBLES)).map(t => <FilaTicket key={t.id} t={t} ahora={ahora} sinEstado />)}
+              {!verResueltos && cerrados.length > RESUELTOS_VISIBLES && <button className="btn btn-ghost btn-sm" onClick={() => setVerResueltos(true)}>Ver los {cerrados.length} cerrados</button>}
+            </div>
+          )}
+        </Seccion>
+      )}
       {modal}
     </Pagina>
   );

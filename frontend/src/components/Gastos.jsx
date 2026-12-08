@@ -186,7 +186,7 @@ export default function Gastos({ rol, esGlobal, edificioSel, edificios, refresh,
 
   const migas = (
     <Migas items={[
-      { label: rol === 'admin' ? 'Administración' : 'Gastos y reportes', icono: <Settings size={13} />, to: rol === 'admin' ? '/gobernanza' : '/gastos' },
+      { label: 'Activos y números', icono: <Settings size={13} /> },
       { label: 'Gastos' },
     ]} />
   );

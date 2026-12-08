@@ -143,3 +143,12 @@ button.ui-check:hover { background: color-mix(in srgb, var(--t) 8%, transparent)
 .ui-listo-cab { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .ui-listo-cab h3 { margin: 0; font-size: var(--fs-lg); }
 .ui-listo-cab .ui-progreso { flex: 1; max-width: 420px; }
+
+/* Pestañas de un módulo */
+.ui-hub { display: flex; flex-direction: column; gap: 12px; }
+.ui-pestanas { display: flex; gap: 6px; flex-wrap: wrap; max-width: 1200px; width: 100%; margin: 0 auto; }
+.ui-pestana { font: inherit; background: transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: var(--r-pill); font-size: var(--fs-sm);
+  color: var(--text-muted); text-decoration: none; border: 1px solid var(--border); }
+.ui-pestana:hover { color: var(--text); border-color: rgba(0,245,255,.3); }
+.ui-pestana.activa { color: var(--bg); background: var(--neon-cyan); border-color: var(--neon-cyan); font-weight: 600; }
+.ui-pestana.activa .ui-contador { background: rgba(0,0,0,.18); color: var(--bg); }

@@ -66,7 +66,7 @@ function AccionPendiente({ item, navigate, edificioId }) {
   else if (item.key === 'bajas' && item.agente_id) navigate(`/agentes/${item.agente_id}#sec-baja`);
 }
 
-export default function Recorrido({ refresh, puedeCorreos, showToast }) {
+export default function Recorrido({ refresh, puedeCorreos, soloLectura, showToast }) {
   const { edificioId, piso, mesa } = useParams();
   const nivel = mesa != null ? 'mesa' : piso != null ? 'piso' : edificioId != null ? 'edificio' : 'edificios';
   const navigate = useNavigate();
@@ -151,7 +151,7 @@ export default function Recorrido({ refresh, puedeCorreos, showToast }) {
 
   const ed = datos.edificio;
   // La acción principal del IT: botón primario, sin achicar
-  const botonAlta = <button className="btn btn-primary" onClick={() => setAlta(true)}><UserPlus size={15} /> Nuevo agente</button>;
+  const botonAlta = !soloLectura && <button className="btn btn-primary" onClick={() => setAlta(true)}><UserPlus size={15} /> Nuevo agente</button>;
   // "Qué falta aquí": si no falta nada basta un chip en la cabecera, no una caja entera
   const sinPendientes = !datos.pendientes.length;
   const chipEnOrden = sinPendientes && <Indicador tono="ok">Todo en orden</Indicador>;

@@ -75,7 +75,7 @@ export default function Usuarios({ miId, refresh }) {
   return (
     <Pagina>
       <Migas items={[
-        { label: 'Administración', to: '/gobernanza', icono: <Settings size={13} /> },
+        { label: 'Usuarios y sistema', icono: <Settings size={13} /> },
         { label: 'Usuarios' },
       ]} />
 

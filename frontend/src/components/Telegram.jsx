@@ -84,8 +84,7 @@ export default function Telegram({ showToast }) {
 
   const migas = (
     <Migas items={[
-      { label: 'Administración', to: '/gobernanza', icono: <Settings size={13} /> },
-      { label: 'Configuración', to: '/sistema' },
+      { label: 'Usuarios y sistema', to: '/usuarios', icono: <Settings size={13} /> },
       { label: 'Telegram' },
     ]} />
   );

@@ -1,10 +1,10 @@
 import { useState, useEffect, lazy as reactLazy, Suspense } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText, ListTodo, Settings } from 'lucide-react';
+import { Sun, LayoutDashboard, ClipboardList, Users, CheckSquare, Ticket, Wallet, Monitor, LogOut, Armchair, Mail, Search, Building2, ShieldCheck, PanelLeftClose, PanelLeftOpen, Send, ListChecks, UserPlus, Scale, Network, Landmark, Workflow, Cpu, Hash, ScrollText, ListTodo, Eye } from 'lucide-react';
 import Login from './components/Login';
 import { getEdificios, getTareas, setEdificioActivo, getSolicitudesCatalogo, getColaTickets } from './api';
 import Toast from './components/Toast';
-import { pestanaDe } from './adminPestanas';
+import { hubDe } from './adminPestanas';
 import { colorAgente } from './agenteColor';
 import './App.css';
 
@@ -75,6 +75,31 @@ function getUserInfo() {
   }
 }
 
+// Dónde entra cada rol: credenciales a su cola, el IT a su edificio, el
+// observador global a Reportes y el admin al mapa de edificios.
+function inicioDe(u) {
+  if (!u) return '/edificios';
+  if (u.rol === 'credenciales') return '/tickets';
+  if (u.rol === 'it' && u.edificio_id != null) return `/edificios/${u.edificio_id}`;
+  if (u.rol === 'observador' && u.edificio_id == null) return '/dashboard';
+  return '/edificios';
+}
+
+// "¿Qué haces aquí?": una línea por módulo para quien entra por primera vez
+const GUIAS = [
+  [/^\/(edificios|agentes)/, 'Recorre edificio › piso › mesa › agente. El color dice qué falta y el panel de la derecha, qué hacer.'],
+  [/^\/(pendientes|tareas)/, 'Lo que te toca hoy, en orden. Termina lo de arriba primero.'],
+  [/^\/ingresos/, 'Cada persona según su etapa: en proceso, activos, no tomados y bajas.'],
+  [/^\/correos/, 'Crea los correos pedidos en las altas y suspende los de las bajas.'],
+  [/^\/tickets/, 'Cola entre IT y Credenciales: el ticket de alta se activa solo cuando el correo ya fue creado.'],
+  [/^\/(inventario|equipos)/, 'Solo consulta: los equipos se cargan al dar de alta un agente en Edificios 3D.'],
+  [/^\/dashboard/, 'Números para mirar: toca una barra o tarjeta para ver esos equipos.'],
+  [/^\/gastos/, 'Compras y suscripciones de IT, mes a mes.'],
+  [/^\/gobernanza/, 'El SGSI en capas: qué protegemos, cómo y qué falta para cumplir.'],
+  [/^\/(usuarios|integraciones|catalogos|sistema)/, 'Quién entra al sistema, los avisos por Telegram y las listas de opciones.'],
+];
+const guiaDe = (path) => GUIAS.find(([rx]) => rx.test(path))?.[1] || '';
+
 function leerEdificioGuardado() {
   const v = sessionStorage.getItem(EDIFICIO_KEY);
   const id = v ? parseInt(v) : null;
@@ -99,17 +124,23 @@ export default function App() {
   };
 
   const userInfo = autenticado ? getUserInfo() : null;
+  const inicio = inicioDe(userInfo);
   const rol      = userInfo?.rol || 'observador';
   // Encargado de credenciales: solo ve sus tickets (CRM, CROCO y Voiso)
   const esCredenciales = rol === 'credenciales';
   const esAdmin      = rol === 'admin';
+  const esObservador = rol === 'observador';
+  const esIT         = rol === 'it';
+  // Observador: ve lo mismo que el admin (en su edificio si tiene uno fijo) sin cambiar nada
+  const soloLectura  = esObservador;
+  const puedeVerGobierno = esAdmin || esObservador;
   // Nivel en Correos (del token, solo para mostrar u ocultar menús; el
   // servidor lo vuelve a leer de la BD en cada petición): 'gerente' (todo),
   // 'gestor' (todos los edificios, sin dominios ni cuentas admin) o 'it' (el
   // IT de un edificio, limitado a su edificio). Tokens viejos: super_admin.
   const nivelCorreos = userInfo?.correos
     ?? (esAdmin && userInfo?.super_admin ? 'gerente' : rol === 'it' && userInfo?.edificio_id != null ? 'it' : null);
-  const puedeCorreos = !!nivelCorreos;
+  const puedeCorreos = !!nivelCorreos || esObservador;
   // Alcance global (Fase 2): cuentas sin edificio_id fijo ven todos los
   // edificios y pueden elegir cuál mirar. Admin siempre es global; un
   // observador puede ser global (Santiago) o limitado a un solo edificio.
@@ -227,9 +258,9 @@ export default function App() {
     };
   }, [autenticado]);
 
-  // Al iniciar sesión siempre se entra por la página de Inicio.
+  // Al iniciar sesión cada rol entra donde trabaja
   if (!autenticado) {
-    return <Login onLogin={() => { setAutenticado(true); navigate('/edificios', { replace: true }); }} />;
+    return <Login onLogin={() => { setAutenticado(true); navigate(inicioDe(getUserInfo()), { replace: true }); }} />;
   }
 
   const handleLogout = () => {
@@ -260,23 +291,38 @@ export default function App() {
     </div>
   );
 
-  // Menú de cinco entradas: todo lo demás vive dentro de ellas (las fichas
-  // del edificio, del agente y del equipo; las pestañas de Administración).
-  const enAdmin = !!pestanaDe(location.pathname);
-  const MENU = [
-    { to: '/edificios', icono: Building2, label: 'Edificios' },
-    { to: '/pendientes', icono: ListTodo, label: 'Pendientes', badge: tareasAbiertas, activo: ['/pendientes', '/tareas'].some(r => location.pathname === r || location.pathname.startsWith(`${r}/`)) },
-    { to: '/tickets', icono: Ticket, label: 'Tickets', badge: ticketsAbiertos, activo: location.pathname === '/tickets' || location.pathname.startsWith('/tickets/') },
-    { to: '/inventario', icono: ClipboardList, label: 'Inventario', activo: location.pathname === '/inventario' || location.pathname.startsWith('/equipos/') },
-    { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
-    { to: esAdmin ? '/gobernanza' : '/gastos', icono: esAdmin ? Settings : Wallet, label: esAdmin ? 'Administración' : 'Gastos y reportes', activo: enAdmin, badge: esAdmin ? pedidosCatalogo : 0 },
+  // Menú en tres bloques con nombres de todos los días. Nada importante queda
+  // escondido: cada módulo que se usa a diario tiene su entrada visible.
+  const en = (...rutas) => rutas.some(r => location.pathname === r || location.pathname.startsWith(`${r}/`));
+  const miEdificio = esIT && userInfo?.edificio_id != null ? `/edificios/${userInfo.edificio_id}` : '/edificios';
+  const GRUPOS = [
+    { titulo: 'Operación', items: [
+      { to: miEdificio, icono: Building2, label: esIT ? 'Mi edificio 3D' : 'Edificios 3D', activo: en('/edificios', '/agentes') },
+      { to: '/pendientes', icono: ListTodo, label: 'Pendientes', badge: tareasAbiertas, activo: en('/pendientes', '/tareas') },
+      { to: '/ingresos', icono: UserPlus, label: 'Ingresos y bajas' },
+      { to: '/correos', icono: Mail, label: 'Correos', ver: puedeCorreos },
+      { to: '/tickets', icono: Ticket, label: 'Tickets', badge: ticketsAbiertos, activo: en('/tickets') },
+    ] },
+    { titulo: 'Activos y números', items: [
+      { to: '/inventario', icono: ClipboardList, label: 'Inventario', activo: en('/inventario', '/equipos') },
+      { to: '/dashboard', icono: LayoutDashboard, label: 'Reportes', ver: esAdmin || esObservador },
+      { to: '/gastos', icono: Wallet, label: 'Gastos' },
+    ] },
+    { titulo: 'Gobierno y sistema', ver: puedeVerGobierno, items: [
+      { to: '/gobernanza', icono: Scale, label: 'Gobernanza 3D', activo: hubDe(location.pathname) === 'gobierno' },
+      { to: '/usuarios', icono: Users, label: 'Usuarios y sistema', activo: hubDe(location.pathname) === 'sistema', badge: esAdmin ? pedidosCatalogo : 0 },
+    ] },
   ];
+  // El encargado de credenciales solo trabaja en Tickets
+  const grupos = esCredenciales
+    ? [{ items: [{ to: '/tickets', icono: Ticket, label: 'Tickets', badge: ticketsAbiertos, activo: en('/tickets') }] }]
+    : GRUPOS.filter(g => g.ver !== false).map(g => ({ ...g, items: g.items.filter(it => it.ver !== false) }));
 
   const sidebar = (
     <>
       <aside className={`app-sidebar ${colapsado ? 'colapsada' : ''} ${menuAbierto ? 'app-sidebar-abierta' : ''}`}>
         <div className="sidebar-cabeza">
-          <Link to="/edificios" className="sidebar-brand" onClick={cerrarMenu} title="OfficeTech">
+          <Link to={inicioDe(userInfo)} className="sidebar-brand" onClick={cerrarMenu} title="OfficeTech">
             <Monitor size={24} color="var(--neon-cyan)" />
             <h1>OfficeTech</h1>
           </Link>
@@ -287,12 +333,17 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav">
-          {MENU.filter(it => it.ver !== false && (!esCredenciales || it.to === '/tickets')).map(({ to, icono: Icono, label, badge, activo }) => (
-            <NavLink key={label} to={to} className={({ isActive }) => navClass({ isActive: activo ?? isActive })} title={label} onClick={cerrarMenu}
-              state={to === '/inventario' ? { filtros: null } : undefined}>
-              <Icono size={16} /> <span className="nav-txt">{label}</span>
-              {badge > 0 && <span className="nav-badge" aria-label={`${badge} pendientes`}>{badge}</span>}
-            </NavLink>
+          {grupos.map((g, k) => (
+            <div key={g.titulo || k} className="sidebar-grupo">
+              {g.titulo && <span className="sidebar-grupo-label">{g.titulo}</span>}
+              {g.items.map(({ to, icono: Icono, label, badge, activo }) => (
+                <NavLink key={label} to={to} className={({ isActive }) => navClass({ isActive: activo ?? isActive })} title={label} onClick={cerrarMenu}
+                  state={to === '/inventario' ? { filtros: null } : undefined}>
+                  <Icono size={16} /> <span className="nav-txt">{label}</span>
+                  {badge > 0 && <span className="nav-badge" aria-label={`${badge} pendientes`}>{badge}</span>}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
       </aside>
@@ -306,9 +357,7 @@ export default function App() {
     '/dashboard': [LayoutDashboard, 'Reportes'], '/gastos': [Wallet, 'Gastos'],
     '/catalogos': [ListChecks, 'Catálogos'], '/usuarios': [Users, 'Accesos'], '/integraciones': [Send, 'Integraciones'], '/gobernanza': [Scale, 'Gobernanza'], '/gobernanza/organizacion': [Network, 'Organización'], '/gobernanza/politicas': [Landmark, 'Políticas'], '/gobernanza/procesos': [Workflow, 'Procesos'], '/gobernanza/riesgos': [ShieldCheck, 'Riesgos y controles'], '/gobernanza/plan': [ListChecks, 'Plan de acción'], '/sistema': [Cpu, 'Sistema'], '/sistema/estandarizacion': [Hash, 'Estandarización e importación'], '/sistema/registro': [ScrollText, 'Registro técnico'],
   };
-  const pestana = pestanaDe(location.pathname);
   const [IconoSeccion, nombreSeccion] = SECCIONES[location.pathname]
-    || (pestana ? [Settings, esAdmin ? `Administración · ${pestana[1]}` : pestana[1]] : null)
     || (location.pathname.startsWith('/agentes/') ? [Armchair, 'Ficha del agente']
       : location.pathname.startsWith('/edificios/') ? [Building2, 'Edificios']
       : location.pathname.startsWith('/tickets/') ? [Ticket, 'Ticket']
@@ -318,6 +367,8 @@ export default function App() {
     <header className="app-topbar">
       <div className="topbar-izq">
         <span className="topbar-seccion"><IconoSeccion size={16} /> {nombreSeccion}</span>
+        {/* ¿Qué haces aquí? Una línea para quien entra por primera vez */}
+        {guiaDe(location.pathname) && <span className="topbar-guia" title={guiaDe(location.pathname)}>{guiaDe(location.pathname)}</span>}
       </div>
 
       {!esCredenciales && <button className="topbar-buscar" onClick={() => setBuscadorAbierto(true)} aria-label="Buscar (Ctrl+K)">
@@ -338,6 +389,7 @@ export default function App() {
             </select>
           </label>
         )}
+        {soloLectura && <span className="topbar-lectura" title="Puedes ver todo, pero no cambiar nada"><Eye size={13} /> Solo lectura</span>}
         {userBadge}
         <button className="btn-icon-neon" onClick={handleLogout} title="Cerrar sesión" aria-label="Cerrar sesión">
           <LogOut size={16} />
@@ -350,7 +402,7 @@ export default function App() {
   // barra superior angosta. "Hoy" (/inicio) también: es la entrada al
   // sistema y desde ahí se salta a cualquier módulo.
   const seccion = (contenido) => (
-    <div className="app-shell">
+    <div className={`app-shell ${soloLectura ? 'solo-lectura' : ''}`}>
       {sidebar}
       <div className="app-content">
         {topbar}
@@ -366,8 +418,8 @@ export default function App() {
     </div>
   );
 
-  // Pestañas de Administración: mismo marco, con su barra de pestañas
-  const adm = (contenido) => seccion(<Administracion esAdmin={esAdmin}>{contenido}</Administracion>);
+  // Módulos con pestañas internas: mismo marco, con su barra de pestañas
+  const adm = (contenido) => seccion(<Administracion>{contenido}</Administracion>);
 
   // El encargado de credenciales trabaja solo en Tickets
   const rutas = esCredenciales ? (
@@ -383,16 +435,16 @@ export default function App() {
       {rutas || <Routes>
         {/* Recorrido: Edificios › Edificio › Piso › Mesa (la ficha del agente es /agentes/:id) */}
         {['/edificios', '/edificios/:edificioId', '/edificios/:edificioId/pisos/:piso', '/edificios/:edificioId/pisos/:piso/mesas/:mesa'].map(path => (
-          <Route key={path} path={path} element={seccion(<Recorrido refresh={refresh} puedeCorreos={puedeCorreos} showToast={showToast} />)} />
+          <Route key={path} path={path} element={seccion(<Recorrido refresh={refresh} puedeCorreos={puedeCorreos} soloLectura={soloLectura} showToast={showToast} />)} />
         ))}
         <Route path="/ingresos" element={seccion(<IngresoAgentes rol={rol} refresh={refresh} showToast={showToast} />)} />
         <Route path="/entrada" element={<Navigate to="/edificios" replace />} />
         <Route path="/agentes" element={<Navigate to="/edificios" replace />} />
-        <Route path="/pendientes" element={seccion(
+        <Route path="/pendientes" element={adm(
           <Pendientes userInfo={userInfo} rol={rol} esAdmin={esAdmin} puedeCorreos={puedeCorreos} refresh={refresh} showToast={showToast} />
         )} />
         <Route path="/inicio" element={<Navigate to="/pendientes" replace />} />
-        <Route path="/dashboard" element={adm(
+        <Route path="/dashboard" element={!(esAdmin || esObservador) ? <Navigate to={inicio} replace /> : seccion(
           <Dashboard
             onNavigate={handleDashboardNav}
             onOpenEquipo={handleOpenEquipo}
@@ -407,10 +459,10 @@ export default function App() {
             externalFilters={location.state?.filtros ?? null} />
         )} />
         <Route path="/equipos/:id" element={seccion(<FichaEquipo showToast={showToast} rol={rol} refresh={refresh} />)} />
-        <Route path="/tareas" element={seccion(<Tareas rol={rol} miId={userInfo?.id} refresh={refresh} />)} />
+        <Route path="/tareas" element={adm(<Tareas rol={rol} miId={userInfo?.id} refresh={refresh} />)} />
         <Route path="/tickets" element={seccion(<ColaTickets rol={rol} miId={userInfo?.id} refresh={refresh} showToast={showToast} />)} />
         <Route path="/tickets/:id" element={seccion(<FichaTicket rol={rol} miId={userInfo?.id} showToast={showToast} />)} />
-        <Route path="/gastos" element={adm(
+        <Route path="/gastos" element={seccion(
           <Gastos rol={rol} esGlobal={esGlobal} edificioSel={edificioSel} edificios={edificios} refresh={refresh} showToast={showToast} />
         )} />
         <Route path="/bajas" element={<Navigate to="/inventario" replace state={{ filtros: { vista: 'baja' } }} />} />
@@ -418,32 +470,32 @@ export default function App() {
           <FichaAgente showToast={showToast} onOpenEquipo={handleOpenEquipo} puedeCorreos={puedeCorreos} />
         )} />
         <Route path="/correos" element={
-          puedeCorreos ? seccion(<Correos showToast={showToast} />) : <Navigate to="/pendientes" replace />
+          puedeCorreos ? seccion(<Correos showToast={showToast} />) : <Navigate to={inicio} replace />
         } />
         <Route path="/usuarios" element={
-          esAdmin ? adm(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to="/pendientes" replace />
+          puedeVerGobierno ? adm(<Usuarios miId={userInfo?.id} refresh={refresh} />) : <Navigate to={inicio} replace />
         } />
         <Route path="/integraciones" element={
-          esAdmin ? adm(<Telegram showToast={showToast} />) : <Navigate to="/pendientes" replace />
+          puedeVerGobierno ? adm(<Telegram showToast={showToast} />) : <Navigate to={inicio} replace />
         } />
         <Route path="/catalogos" element={
-          esAdmin ? adm(<Catalogos showToast={showToast} />) : <Navigate to="/pendientes" replace />
+          puedeVerGobierno ? adm(<Catalogos showToast={showToast} />) : <Navigate to={inicio} replace />
         } />
-        {/* Gobernanza y Sistema: solo admin */}
-        <Route path="/gobernanza" element={esAdmin ? adm(<InicioGobernanza />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/gobernanza/organizacion" element={esAdmin ? adm(<Organizacion showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/gobernanza/politicas" element={esAdmin ? adm(<Politicas showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/gobernanza/procesos" element={esAdmin ? adm(<ProcesosGob showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/gobernanza/riesgos" element={esAdmin ? adm(<RiesgosControles showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/gobernanza/plan" element={esAdmin ? adm(<PlanAccion showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/sistema" element={esAdmin ? adm(<InicioSistema />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/sistema/estandarizacion" element={esAdmin ? adm(<Estandarizacion showToast={showToast} />) : <Navigate to="/pendientes" replace />} />
-        <Route path="/sistema/registro" element={esAdmin ? adm(<RegistroTecnico />) : <Navigate to="/pendientes" replace />} />
+        {/* Gobernanza y Usuarios y sistema: admin (y el observador, solo lectura) */}
+        <Route path="/gobernanza" element={puedeVerGobierno ? adm(<InicioGobernanza />) : <Navigate to={inicio} replace /> } />
+        <Route path="/gobernanza/organizacion" element={puedeVerGobierno ? adm(<Organizacion showToast={showToast} />) : <Navigate to={inicio} replace /> } />
+        <Route path="/gobernanza/politicas" element={puedeVerGobierno ? adm(<Politicas showToast={showToast} />) : <Navigate to={inicio} replace /> } />
+        <Route path="/gobernanza/procesos" element={puedeVerGobierno ? adm(<ProcesosGob showToast={showToast} />) : <Navigate to={inicio} replace /> } />
+        <Route path="/gobernanza/riesgos" element={puedeVerGobierno ? adm(<RiesgosControles showToast={showToast} />) : <Navigate to={inicio} replace /> } />
+        <Route path="/gobernanza/plan" element={puedeVerGobierno ? adm(<PlanAccion showToast={showToast} />) : <Navigate to={inicio} replace /> } />
+        <Route path="/sistema" element={puedeVerGobierno ? adm(<InicioSistema />) : <Navigate to={inicio} replace /> } />
+        <Route path="/sistema/estandarizacion" element={puedeVerGobierno ? adm(<Estandarizacion showToast={showToast} />) : <Navigate to={inicio} replace /> } />
+        <Route path="/sistema/registro" element={puedeVerGobierno ? adm(<RegistroTecnico />) : <Navigate to={inicio} replace /> } />
         <Route path="/sgsi" element={<Navigate to="/gobernanza/organizacion" replace />} />
         <Route path="/seguridad" element={<Navigate to="/gobernanza/riesgos" replace />} />
         <Route path="/procesos" element={<Navigate to="/gobernanza/procesos" replace state={location.state} />} />
-        {/* Se entra siempre por el recorrido de edificios */}
-        <Route path="*" element={<Navigate to="/edificios" replace />} />
+        {/* Lo desconocido vuelve al inicio de cada rol */}
+        <Route path="*" element={<Navigate to={inicio} replace />} />
       </Routes>}
 
       {toast && (

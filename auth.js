@@ -52,6 +52,8 @@ function nivelCorreos(u) {
   if (esSuperAdmin(u.usuario, u.rol) || permisos.includes('gerente_correos')) return 'gerente';
   if (permisos.includes('gestor_correos')) return 'gestor';
   if (u.rol === 'it' && u.edificio_id != null) return 'it';
+  // Observador: mira Correos sin cambiar nada (su edificio, o todos si es global)
+  if (u.rol === 'observador') return 'observador';
   return null;
 }
 // El servidor no confía en el token para esto: lee el usuario en cada petición.

@@ -113,6 +113,20 @@ app.use('/api', (req, res, next) => {
   res.status(403).json({ error: 'Tu usuario solo gestiona credenciales de agentes' });
 });
 
+// El observador ve todo lo del admin (en su edificio si tiene uno fijo) pero
+// no cambia nada: cualquier escritura se rechaza aquí, antes de cada ruta.
+const LECTURA = new Set(['GET', 'HEAD', 'OPTIONS']);
+app.use('/api', (req, res, next) => {
+  if (req.user?.rol !== 'observador' || LECTURA.has(req.method)) return next();
+  res.status(403).json({ error: 'Tu rol es de solo lectura.' });
+});
+// Pantallas del admin que el observador puede mirar (solo GET)
+function leerAdmin(req, res, next) {
+  const rol = req.user?.rol;
+  if (rol === 'admin' || (rol === 'observador' && LECTURA.has(req.method))) return next();
+  return res.status(403).json({ error: 'No tienes permisos para esta acción' });
+}
+
 // Construye el WHERE + params de equipos a partir de los filtros de la
 // query string. Se comparte entre GET /api/equipos y GET /api/exportar
 // para que "exportar" respete exactamente los mismos filtros aplicados.
@@ -263,7 +277,7 @@ app.post('/api/agentes-registro', requireRol('admin', 'it'), async (req, res) =>
 // GET: vista previa — siglas por edificio, modelos con su tipo deducido y
 // cuántos equipos cambian de ID. POST: aplica (tipos corregidos por modelo
 // + renumeración), todo en una transacción y con historial.
-app.get('/api/activos/estandarizar', requireRol('admin'), async (req, res) => {
+app.get('/api/activos/estandarizar', leerAdmin, async (req, res) => {
   try {
     const { rows: edificios } = await pool.query('SELECT id, nombre, sigla FROM edificios ORDER BY nombre');
     const pend = await activos.pendientes(pool);
@@ -308,7 +322,7 @@ app.post('/api/activos/estandarizar', requireRol('admin'), async (req, res) => {
 // GET /api/equipos/papelera — equipos eliminados (solo admin)
 // IMPORTANTE: debe ir antes de /api/equipos/:id para que Express no
 // interprete "papelera" como un id
-app.get('/api/equipos/papelera', requireRol('admin'), async (req, res) => {
+app.get('/api/equipos/papelera', leerAdmin, async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const { params, add } = mkParams();
@@ -1634,7 +1648,7 @@ app.delete('/api/accesorios/:id', requireRol('admin', 'it'), async (req, res) =>
 });
 
 // ── Gestión de usuarios (solo admin) ─────────────────────────────────────────
-app.get('/api/usuarios', requireRol('admin'), async (req, res) => {
+app.get('/api/usuarios', leerAdmin, async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const params = [];
@@ -1697,7 +1711,7 @@ async function registrarPermisos(db, req, usuario, cambios) {
 
 // GET /api/usuarios/permisos — catálogo, cuáles puede cambiar quien pregunta
 // y el historial de cambios de permisos
-app.get('/api/usuarios/permisos', requireRol('admin'), async (req, res) => {
+app.get('/api/usuarios/permisos', leerAdmin, async (req, res) => {
   try {
     const { rows: historial } = await pool.query(
       'SELECT * FROM usuarios_permisos_historial ORDER BY created_at DESC, id DESC LIMIT 100');
@@ -1793,14 +1807,16 @@ app.use('/api/correos', require('./correos')({ pool, error500, usuarioActual, ni
 app.use('/api/fichas', fichaAgente({ pool, error500, esSuperAdmin, scopeEdificio }));
 app.use('/api/recorrido', require('./recorrido')({ pool, error500 }));
 app.use('/api/cola', require('./tickets')({ pool, error500, scopeEdificio, requireRol }));
-app.use('/api/gobernanza', requireRol('admin'), require('./gobernanza')({ pool, error500 }));
+app.use('/api/gobernanza', leerAdmin, require('./gobernanza')({ pool, error500 }));
 app.use('/api/inventario', require('./inventario')({ pool, error500, requireRol, scopeEdificio }));
 
 // ── Seguridad (riesgos, controles, activos, plan de acción, procedimientos) ─
-app.use('/api/seguridad', requireRol('admin'), require('./seguridad')({ pool, error500 }));
+app.use('/api/seguridad', leerAdmin, require('./seguridad')({ pool, error500 }));
 
 // ── Integraciones → Telegram (destinos, prueba, registro de mensajes) ─────
-app.use('/api/telegram', requireRol('admin'), telegramAvisos.router({ pool, error500 }));
+// /detectar lee (y consume) las novedades del bot en Telegram: solo admin
+app.use('/api/telegram/detectar', requireRol('admin'));
+app.use('/api/telegram', leerAdmin, telegramAvisos.router({ pool, error500 }));
 
 // ── Servir frontend compilado (producción) ────────────────────────────────────
 const DIST = path.join(__dirname, 'frontend', 'dist');

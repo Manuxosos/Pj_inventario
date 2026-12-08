@@ -1,24 +1,28 @@
-// Pestañas de Administración (las usan el menú, el título y la barra de pestañas)
-import { Scale, Users, Wallet, LayoutDashboard, Settings } from 'lucide-react';
+// Módulos con pestañas internas (vistas hermanas del mismo tema). Cada uno
+// es su propia entrada visible del menú; las pestañas solo agrupan lo que
+// trata de lo mismo. [ruta, etiqueta]
+export const HUBS = {
+  gobierno: {
+    label: 'Gobernanza 3D',
+    pestanas: [
+      ['/gobernanza', 'Resumen'], ['/gobernanza/organizacion', 'Organización'], ['/gobernanza/politicas', 'Políticas'],
+      ['/gobernanza/procesos', 'Procesos'], ['/gobernanza/riesgos', 'Riesgos y controles'], ['/gobernanza/plan', 'Plan de acción'],
+    ],
+  },
+  sistema: {
+    label: 'Usuarios y sistema',
+    pestanas: [
+      ['/usuarios', 'Usuarios y accesos'], ['/integraciones', 'Telegram'], ['/catalogos', 'Catálogos'],
+      ['/sistema/estandarizacion', 'Estandarización'], ['/sistema/registro', 'Registro técnico'], ['/sistema', 'Estado del sistema'],
+    ],
+  },
+  pendientes: {
+    label: 'Pendientes',
+    pestanas: [['/pendientes', 'Hoy'], ['/tareas', 'Todas las tareas']],
+  },
+};
 
-// Pestañas: [ruta base, etiqueta, ícono, solo admin, sub-pestañas]
-export const PESTANAS_ADMIN = [
-  ['/gobernanza', 'Gobernanza', Scale, true, [
-    ['/gobernanza', 'Resumen'], ['/gobernanza/organizacion', 'Organización'], ['/gobernanza/politicas', 'Políticas'],
-    ['/gobernanza/procesos', 'Procesos'], ['/gobernanza/riesgos', 'Riesgos y controles'], ['/gobernanza/plan', 'Plan de acción'],
-  ]],
-  ['/usuarios', 'Usuarios', Users, true, null],
-  ['/gastos', 'Gastos', Wallet, false, null],
-  ['/dashboard', 'Reportes', LayoutDashboard, false, null],
-  ['/sistema', 'Configuración', Settings, true, [
-    ['/sistema', 'Resumen'], ['/integraciones', 'Telegram'], ['/catalogos', 'Catálogos'],
-    ['/sistema/estandarizacion', 'Estandarización de IDs'], ['/sistema/registro', 'Registro técnico'],
-  ]],
-];
-
-const coincide = (ruta, path) => path === ruta || path.startsWith(`${ruta}/`);
-// Pestaña a la que pertenece una dirección (para el menú y el título)
-export function pestanaDe(path) {
-  return PESTANAS_ADMIN.find(([base, , , , subs]) => coincide(base, path) || subs?.some(([r]) => r === path)) || null;
+// Módulo con pestañas al que pertenece una dirección (o null)
+export function hubDe(path) {
+  return Object.entries(HUBS).find(([, h]) => h.pestanas.some(([r]) => r === path))?.[0] || null;
 }
-

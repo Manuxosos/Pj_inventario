@@ -89,7 +89,7 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGl
 
   const migas = (
     <Migas items={[
-      { label: rol === 'admin' ? 'Administración' : 'Gastos y reportes', icono: <Settings size={13} />, to: rol === 'admin' ? '/gobernanza' : '/gastos' },
+      { label: 'Activos y números', icono: <Settings size={13} /> },
       { label: 'Reportes' },
     ]} />
   );

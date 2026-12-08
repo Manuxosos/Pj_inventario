@@ -206,6 +206,16 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       const nivel = nivelCorreos(u);
       req.nivelCorreos = nivel;
       if (nivel === 'gerente') { req.alcance = null; return next(); }
+      if (nivel === 'observador') {
+        // Solo lectura: el GET principal, el historial y exportar. Si tiene
+        // edificio fijo, ve solo ese (igual que el IT).
+        if (req.method !== 'GET') return res.status(403).json({ error: 'Tu rol es de solo lectura.' });
+        if (u.edificio_id == null) { req.alcance = null; return next(); }
+        await asegurarEdificios(pool);
+        const { rows } = await pool.query('SELECT id FROM correo_oficinas WHERE edificio_id = $1', [u.edificio_id]);
+        req.alcance = { edificioId: u.edificio_id, oficinaIds: rows.map(o => o.id) };
+        return next();
+      }
       if (nivel === 'gestor') {
         if (!permitida(RUTAS_GESTOR, req)) return res.status(403).json({ error: 'Esto lo hace el gerente de correos' });
         req.alcance = null;
@@ -420,7 +430,7 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
         const { rows: [ed] } = await pool.query('SELECT nombre FROM edificios WHERE id = $1', [al.edificioId]);
         const pendMios = pendientes.filter(x => x.edificio_id === al.edificioId);
         return res.json({
-          modo: 'it',
+          modo: req.nivelCorreos === 'observador' ? 'observador' : 'it',
           limitado: { edificio_id: al.edificioId, edificio: ed?.nombre || '' },
           personas: personas.filter(p => al.oficinaIds.includes(p.oficina_id)).map(p => {
             const a = enlaces.get(p.id);
@@ -446,9 +456,10 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       }
       // Gestor: todos los edificios, pero de las cuentas admin solo el nombre
       // y la clasificación (sin correo admin, ZOID ni Client ID)
-      const gestor = req.nivelCorreos === 'gestor';
+      // El observador ve lo mismo que un gestor (sin datos de las cuentas admin)
+      const gestor = req.nivelCorreos === 'gestor' || req.nivelCorreos === 'observador';
       res.json({
-        modo: gestor ? 'gestor' : 'gerente',
+        modo: req.nivelCorreos === 'observador' ? 'observador' : gestor ? 'gestor' : 'gerente',
         personas: personas.map(p => {
           const a = enlaces.get(p.id);
           return {

@@ -686,3 +686,24 @@
 .nav-tab::before { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 3px; border-radius: 0 3px 3px 0;
   background: var(--neon-cyan); opacity: 0; transition: opacity var(--dur-rapida); }
 .nav-tab.active::before { opacity: 1; }
+
+/* ══ Menú en tres bloques ══ */
+.sidebar-nav { gap: 14px; }
+.sidebar-grupo { display: flex; flex-direction: column; gap: 3px; }
+.sidebar-grupo-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--text-muted);
+  opacity: .75; padding: 0 12px; margin-bottom: 2px; white-space: nowrap; }
+.app-sidebar.colapsada:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 4px; background: var(--glass-border); opacity: 1; }
+@media (max-width: 880px) {
+  .app-sidebar:not(.app-sidebar-abierta) .sidebar-grupo-label { font-size: 0; height: 1px; padding: 0; margin: 0 8px 4px; background: var(--glass-border); opacity: 1; }
+}
+
+/* ¿Qué haces aquí? (una línea junto al título de la barra) */
+.topbar-guia { font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@media (max-width: 1100px) { .topbar-guia { display: none; } }
+
+/* Solo lectura (observador): pastilla fija y sin botones de crear/editar/borrar */
+.topbar-lectura { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 700;
+  color: var(--neon-amber); background: color-mix(in srgb, var(--neon-amber) 12%, transparent); border: 1px solid color-mix(in srgb, var(--neon-amber) 40%, transparent); white-space: nowrap; }
+.solo-lectura .app-main .btn-primary:not(.lectura-ok),
+.solo-lectura .app-main .btn-danger,
+.solo-lectura .app-main [data-escritura] { display: none !important; }
