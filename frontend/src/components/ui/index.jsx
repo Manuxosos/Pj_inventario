@@ -251,3 +251,34 @@ export function Pestanas({ items, etiqueta, valor, onCambio }) {
     </nav>
   );
 }
+
+// Pipeline visual conectado: los pasos de un agente en una línea, unidos por
+// flechas, con de quién es cada paso y la acción ahí mismo.
+// nodos: [{ key, titulo, responsable, icono, tono, estado, detalle, accion: { label, onClick } }]
+export function FlujoAgente({ titulo, nodos, pie }) {
+  return (
+    <section className="card ui-flujo-agente" aria-label={titulo}>
+      <h3>{titulo}</h3>
+      <ol className="ui-fa-nodos">
+        {nodos.map((n, i) => {
+          const Icono = n.icono;
+          return (
+            <li key={n.key} className={`ui-fa-nodo ui-tono-${n.tono}`}>
+              <div className="ui-fa-cab">
+                <span className="ui-fa-num">{i + 1}</span>
+                {Icono && <Icono size={16} />}
+                <b>{n.titulo}</b>
+              </div>
+              {n.responsable && <small className="ui-fa-resp">Le toca a: {n.responsable}</small>}
+              <Indicador tono={n.tono}>{n.estado}</Indicador>
+              {n.detalle && <small className="ui-fa-det">{n.detalle}</small>}
+              {n.accion && <button type="button" className={`btn btn-sm ${n.tono === 'ok' ? 'btn-ghost' : 'btn-primary'}`} onClick={n.accion.onClick}>{n.accion.label}</button>}
+              {i < nodos.length - 1 && <ArrowRight size={18} className="ui-fa-flecha" aria-hidden="true" />}
+            </li>
+          );
+        })}
+      </ol>
+      {pie}
+    </section>
+  );
+}

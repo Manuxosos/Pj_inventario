@@ -707,3 +707,4 @@
 .solo-lectura .app-main .btn-primary:not(.lectura-ok),
 .solo-lectura .app-main .btn-danger,
 .solo-lectura .app-main [data-escritura] { display: none !important; }
+.topbar-seccion { flex-shrink: 0; }

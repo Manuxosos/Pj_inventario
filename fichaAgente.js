@@ -691,7 +691,7 @@ function fichaRouter({ pool, error500, esSuperAdmin, scopeEdificio }) {
       pool.query(`SELECT h.id, h.campo, h.valor_ant, h.valor_nuevo, h.nota, h.usuario_nombre, h.equipo_label, h.created_at AS cuando
                     FROM historial_equipos h WHERE h.equipo_id IN (SELECT id FROM equipos WHERE persona_id = $1)
                      AND h.created_at >= $2 ORDER BY h.created_at DESC LIMIT 300`, [id, desde || '1970-01-01']),
-      pool.query(`SELECT t.id, t.categoria, t.descripcion, t.resultado, t.nota, t.usuario_nombre, t.created_at AS cuando, tt.nombre AS tipo_nombre
+      pool.query(`SELECT t.id, t.categoria, t.descripcion, t.resultado, t.estado, t.activado_en, t.cerrado_en, t.nota, t.usuario_nombre, t.created_at AS cuando, tt.nombre AS tipo_nombre
                     FROM tickets t LEFT JOIN ticket_tipos tt ON tt.id = t.tipo_id WHERE t.persona_id = $1 ORDER BY t.created_at DESC LIMIT 200`, [id]),
     ]);
     const linea = [

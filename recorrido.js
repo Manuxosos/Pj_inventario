@@ -13,6 +13,19 @@ const { codigoAgente } = require('./personas');
 const SIN_PISO = 'SIN PISO';
 const SIN_MESA = 'Sin mesa';
 const EN_RECORRIDO = ['candidato', 'tomado', 'activo'];
+// Minutos para cargar credenciales / revocar accesos antes de marcarlo vencido
+const SLA_CRED = Number(process.env.SEGUIMIENTO_CREDENCIALES_MIN) || 60;
+const SLA_REV = Number(process.env.SEGUIMIENTO_REVOCACION_MIN) || 60;
+
+// De quién es el siguiente paso de un agente (para no tener que memorizar la leyenda)
+function turnoDe(a) {
+  if (a.en_baja) return { turno: 'Baja por cerrar', turno_de: 'IT y Credenciales', turno_tono: 'rojo' };
+  if (a.estado === 'candidato') return { turno: 'Candidato', turno_de: '', turno_tono: 'neutro' };
+  if (!a.equipos) return { turno: 'Falta equipo', turno_de: 'IT', turno_tono: 'rojo' };
+  if (a.correo !== 'ok') return { turno: 'Falta correo', turno_de: 'IT', turno_tono: a.correo === 'pedido' ? 'ambar' : 'rojo' };
+  if (a.sistemas < a.sistemas_total) return { turno: 'En credenciales', turno_de: 'Credenciales', turno_tono: a.vencido ? 'rojo' : 'ambar' };
+  return { turno: 'Listo', turno_de: '', turno_tono: 'ok' };
+}
 const CORREO_OK = ['Activo', 'Creado'];
 const CORREO_PEDIDO = ['Pendiente', 'Solicitado'];
 const SISTEMAS_INGRESO = ['crm', 'voiso', 'croco']; // ids de catalogosAgente.SISTEMAS
@@ -34,6 +47,7 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     if (edificioId != null) { params.push(edificioId); cond = 'AND o.edificio_id = $2'; }
     const { rows } = await pool.query(
       `SELECT p.id, p.nombre, p.nombre_real, p.jerarquia, p.area, p.equipo AS mesa, p.estado,
+              (p.estado = 'baja') AS en_baja,
               COALESCE(NULLIF(TRIM(p.piso), ''), '${SIN_PISO}') AS piso, o.edificio_id, p.team_leader_id,
               tl.nombre AS team_leader,
               (SELECT COUNT(*)::int FROM equipos q WHERE q.persona_id = p.id AND q.eliminado_en IS NULL) AS equipos,
@@ -41,23 +55,30 @@ module.exports = function recorridoRouter({ pool, error500 }) {
               (SELECT array_agg(c.estado) FROM correo_cuentas c WHERE c.persona_id = p.id AND c.estado <> 'Dado de baja') AS correos,
               (SELECT COUNT(DISTINCT pf.sistema)::int FROM persona_perfiles pf
                 WHERE pf.persona_id = p.id AND pf.estado = 'activo' AND pf.sistema = ANY($${params.length + 1}::text[])) AS sistemas,
-              (SELECT COUNT(*)::int FROM tickets t WHERE t.persona_id = p.id AND t.resultado <> 'resuelto') AS tickets_abiertos
+              (SELECT COUNT(*)::int FROM tickets t WHERE t.persona_id = p.id AND t.resultado <> 'resuelto') AS tickets_abiertos,
+              EXISTS (SELECT 1 FROM tickets t WHERE t.persona_id = p.id AND t.estado NOT IN ('resuelto', 'esperando_correo')
+                       AND ((t.categoria = 'credenciales' AND COALESCE(t.activado_en, t.created_at) < NOW() - make_interval(mins => ${SLA_CRED}))
+                         OR (t.categoria = 'revocacion' AND t.created_at < NOW() - make_interval(mins => ${SLA_REV})))) AS vencido
          FROM correo_personas p
          JOIN correo_oficinas o ON o.id = p.oficina_id
          LEFT JOIN correo_personas tl ON tl.id = p.team_leader_id
-        WHERE p.estado = ANY($1::text[]) AND o.edificio_id IS NOT NULL ${cond}`,
+        WHERE (p.estado = ANY($1::text[])
+               -- Las bajas que siguen cerrándose se ven en el plano, marcadas como salida
+               OR (p.estado = 'baja' AND p.baja_iniciada_en IS NOT NULL AND p.baja_cerrada_en IS NULL))
+          AND o.edificio_id IS NOT NULL ${cond}`,
       [...params, SISTEMAS_INGRESO]);
     return rows.map(a => {
       const correos = a.correos || [];
-      return {
+      const ag = {
         id: a.id, codigo: codigoAgente(a.id), nombre: a.nombre, nombre_real: a.nombre_real, jerarquia: a.jerarquia,
         area: a.area || '', mesa: a.mesa || SIN_MESA, piso: a.piso, edificio_id: a.edificio_id, estado: a.estado,
         team_leader: a.team_leader || '',
         equipos: a.equipos, en_revision: a.en_revision,
         correo: correos.some(e => CORREO_OK.includes(e)) ? 'ok' : correos.some(e => CORREO_PEDIDO.includes(e)) ? 'pedido' : 'falta',
         sistemas: a.sistemas, sistemas_total: SISTEMAS_INGRESO.length,
-        tickets_abiertos: a.tickets_abiertos,
+        tickets_abiertos: a.tickets_abiertos, en_baja: a.en_baja, vencido: a.vencido,
       };
+      return { ...ag, ...turnoDe(ag) };
     });
   }
 
@@ -68,6 +89,8 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     const add = (key, tono, lista, uno, varios, accion) => {
       if (lista.length) l.push({ key, tono, n: lista.length, titulo: lista.length === 1 ? uno : `${lista.length} ${varios}`, accion, ids: lista.map(a => a.id) });
     };
+    const enBaja = agentes.filter(a => a.en_baja);
+    agentes = agentes.filter(a => !a.en_baja);
     const trabajando = agentes.filter(a => a.estado !== 'candidato');
     add('ingreso', 'ambar', agentes.filter(a => a.estado === 'tomado'), '1 agente en ingreso', 'agentes en ingreso', 'Completar ingreso');
     add('sin_equipo', 'rojo', trabajando.filter(a => a.equipos === 0), '1 agente sin equipo', 'agentes sin equipo', 'Asignar equipo');
@@ -75,6 +98,9 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     add('correo_pedido', 'ambar', trabajando.filter(a => a.correo === 'pedido'), '1 correo pedido sin crear', 'correos pedidos sin crear', 'Ver pedidos');
     add('tickets', 'ambar', agentes.filter(a => a.tickets_abiertos > 0), '1 agente con tickets abiertos', 'agentes con tickets abiertos', 'Atender');
     add('candidatos', 'neutro', agentes.filter(a => a.estado === 'candidato'), '1 candidato por decidir', 'candidatos por decidir', 'Decidir');
+    add('vencidos', 'rojo', [...enBaja, ...agentes].filter(a => a.vencido), '1 ticket de alta o baja vencido', 'tickets de alta o baja vencidos', 'Atender ya');
+    // En el piso y la mesa las bajas salen de los mismos agentes (en el edificio llegan aparte)
+    if (!extra.bajas) add('bajas', 'rojo', enBaja, `Baja por cerrar: ${enBaja[0]?.nombre}`, 'bajas por cerrar', 'Suspender correo y recuperar equipo');
     if (extra.equiposRevision) l.push({ key: 'revision', tono: 'ambar', n: extra.equiposRevision, titulo: `${extra.equiposRevision} ${extra.equiposRevision === 1 ? 'equipo en revisión' : 'equipos en revisión'}`, accion: 'Ver equipos', ids: [] });
     // Bajas que siguen abiertas: al IT le toca suspender el correo y recuperar el equipo
     if (extra.bajas?.length) {
@@ -86,7 +112,9 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     return l;
   }
 
-  const resumenDe = (agentes) => ({
+  const resumenDe = (todos) => {
+    const agentes = todos.filter(a => !a.en_baja);
+    return {
     agentes: agentes.filter(a => a.estado !== 'candidato').length,
     candidatos: agentes.filter(a => a.estado === 'candidato').length,
     en_ingreso: agentes.filter(a => a.estado === 'tomado').length,
@@ -95,7 +123,13 @@ module.exports = function recorridoRouter({ pool, error500 }) {
     // Listos para trabajar: con equipo, correo y las credenciales de los tres
     // sistemas (sin credenciales todavía no puede trabajar)
     listos: agentes.filter(a => a.estado !== 'candidato' && a.equipos > 0 && a.correo === 'ok' && a.sistemas >= a.sistemas_total).length,
-  });
+    // Para las etiquetas del mapa: "2 esperan correo", "1 baja por cerrar"
+    esperan_correo: agentes.filter(a => a.estado !== 'candidato' && a.correo !== 'ok').length,
+    en_credenciales: agentes.filter(a => a.turno === 'En credenciales').length,
+    vencidos: todos.filter(a => a.vencido).length,
+    bajas: todos.filter(a => a.en_baja).length,
+  };
+  };
 
   async function equiposDe(edificioId, piso) {
     const params = [edificioId];

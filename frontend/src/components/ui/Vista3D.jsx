@@ -3,6 +3,7 @@
 // mesas y puestos. Son quietos (sin animaciones en bucle) y cada pieza se
 // puede tocar o elegir con el teclado. El color dice el estado:
 // verde = listo, ámbar = a medias, rojo = falta, gris = candidato/vacío.
+import { Indicador } from './index';
 import './vista3d.css';
 
 const COS = 0.866, SIN = 0.5;
@@ -21,9 +22,15 @@ function Caja({ x, y, z = 0, w, d, h, className = '' }) {
   );
 }
 
-const elegible = (fn) => fn ? {
-  role: 'button', tabIndex: 0, onClick: fn,
-  onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } },
+// `parar`: un puesto dentro de una mesa no debe activar también la mesa
+const elegible = (fn, parar) => fn ? {
+  role: 'button', tabIndex: 0,
+  onClick: (e) => { if (parar) e.stopPropagation(); fn(); },
+  onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (parar) e.stopPropagation(); fn(); } },
+} : {};
+// Inspector: pasar el cursor o llegar con el teclado muestra el detalle antes de entrar
+const inspeccionable = (fn) => fn ? {
+  onMouseEnter: fn, onFocus: fn,
 } : {};
 
 function caja2d(puntos, margen = 14) {
@@ -33,8 +40,9 @@ function caja2d(puntos, margen = 14) {
 }
 
 // ── Torre: un bloque por piso, de abajo hacia arriba ────────────────────────
-// pisos (de arriba hacia abajo): [{ key, nombre, tono, detalle }]
-export function TorrePisos({ pisos, onElegir }) {
+// pisos (de arriba hacia abajo): [{ key, nombre, tono, detalle, alertas, alertaTono }]
+// onVer(key): al pasar el cursor o enfocar; `activo`: el piso que se está mirando
+export function TorrePisos({ pisos, onElegir, onVer, activo }) {
   const W = 150, D = 80, H = 24, GAP = 14;
   const deAbajo = [...pisos].reverse();
   const alto = deAbajo.length * (H + GAP);
@@ -47,12 +55,24 @@ export function TorrePisos({ pisos, onElegir }) {
         // Etiqueta a la derecha de la esquina más saliente, sin pisar el bloque
         const [tx, ty] = iso(W, 0, z + H / 2);
         return (
-          <g key={p.key} className={`v3d-pieza ui-tono-${p.tono}`} {...elegible(onElegir && (() => onElegir(p.key)))}
-            aria-label={`${p.nombre}: ${p.detalle}`}>
+          <g key={p.key} className={`v3d-pieza ui-tono-${p.tono} ${activo === p.key ? 'v3d-activo' : ''}`} {...elegible(onElegir && (() => onElegir(p.key)))}
+            {...inspeccionable(onVer && (() => onVer(p.key)))}
+            aria-label={`${p.nombre}: ${p.detalle}${p.alertas ? ` · ${p.alertas} pendientes` : ''}`}>
             <title>{`${p.nombre} · ${p.detalle}`}</title>
             <Caja x={0} y={0} z={z} w={W} d={D} h={H} />
             <text className="v3d-etq" x={tx + 14} y={ty - 1}>{p.nombre}</text>
             <text className="v3d-etq-sub" x={tx + 14} y={ty + 13}>{p.detalle}</text>
+            {/* Pin con lo que falta en ese piso, pegado al bloque */}
+            {p.alertas > 0 && (() => {
+              const [bx, by] = iso(0, D, z + H / 2);
+              const txt = `${p.alertas}`;
+              return (
+                <g className={`v3d-pin ui-tono-${p.alertaTono || 'ambar'}`}>
+                  <rect x={bx - 30 - txt.length * 6} y={by - 10} width={22 + txt.length * 6} height={20} rx={10} />
+                  <text x={bx - 19 - txt.length * 3} y={by + 4}>{txt}</text>
+                </g>
+              );
+            })()}
           </g>
         );
       })}
@@ -61,9 +81,11 @@ export function TorrePisos({ pisos, onElegir }) {
 }
 
 // ── Planta: mesas (islas) con sus puestos alrededor ─────────────────────────
-// grupos: [{ key, nombre, tono, puestos: [{ key, tono, titulo, sigla }] }]
+// grupos: [{ key, nombre, tono, puestos: [{ key, tono, titulo, sigla, salida, atenuado }] }]
 // Con un solo grupo (una mesa) los puestos se ven grandes y con su sigla.
-export function PlantaIso({ grupos, onGrupo, onPuesto }) {
+// `salida`: agente en baja (borde punteado); `atenuado`: no coincide con el modo foco.
+// onVerGrupo / onVerPuesto: inspector al pasar el cursor o enfocar.
+export function PlantaIso({ grupos, onGrupo, onPuesto, onVerGrupo, onVerPuesto, activo }) {
   const sola = grupos.length === 1;
   const S = sola ? 22 : 11;                 // tamaño del puesto
   const PASO = S + (sola ? 12 : 5);         // separación entre puestos
@@ -96,7 +118,8 @@ export function PlantaIso({ grupos, onGrupo, onPuesto }) {
         };
         const asientos = isla.puestos.map(asiento);
         const pintar = (a) => (
-          <g key={a.p.key} className={`v3d-puesto ui-tono-${a.p.tono}`} {...elegible(onPuesto && (() => onPuesto(a.p.key)))}
+          <g key={a.p.key} className={`v3d-puesto ui-tono-${a.p.tono} ${a.p.salida ? 'v3d-salida' : ''} ${a.p.atenuado ? 'v3d-atenuado' : ''} ${activo === a.p.key ? 'v3d-activo' : ''}`}
+            {...elegible(onPuesto && (() => onPuesto(a.p.key)), true)} {...inspeccionable(onVerPuesto && ((e) => { e?.stopPropagation?.(); onVerPuesto(a.p.key); }))}
             aria-label={a.p.titulo}>
             <title>{a.p.titulo}</title>
             <Caja x={a.x} y={a.y} w={S} d={S} h={S * 0.8} />
@@ -104,7 +127,8 @@ export function PlantaIso({ grupos, onGrupo, onPuesto }) {
           </g>
         );
         return (
-          <g key={isla.key} className={`v3d-isla ${onGrupo ? 'v3d-pieza' : ''} ui-tono-${isla.tono}`} {...elegible(onGrupo && (() => onGrupo(isla.key)))}
+          <g key={isla.key} className={`v3d-isla ${onGrupo ? 'v3d-pieza' : ''} ui-tono-${isla.tono} ${activo === isla.key ? 'v3d-activo' : ''}`}
+            {...elegible(onGrupo && (() => onGrupo(isla.key)))} {...inspeccionable(onVerGrupo && (() => onVerGrupo(isla.key)))}
             aria-label={`${isla.nombre}: ${isla.puestos.length} puestos`}>
             {onGrupo && <title>{`${isla.nombre} · ${isla.puestos.length} puestos`}</title>}
             {asientos.filter(a => a.atras).map(pintar)}
@@ -119,5 +143,57 @@ export function PlantaIso({ grupos, onGrupo, onPuesto }) {
         return <text key={isla.key} className="v3d-etq v3d-etq-centro" x={lx} y={ly}>{isla.nombre}</text>;
       })}
     </svg>
+  );
+}
+
+// ── Escenario 3D + panel de acción (60/40) ──────────────────────────────────
+// A la izquierda el modelo con sus filtros de foco y la leyenda en una línea;
+// a la derecha la acción principal, "Atención ahora" y el inspector. En
+// pantallas angostas, el modelo arriba y el panel debajo.
+// filtros: [[clave, etiqueta, contador]] · leyenda: [[tono, texto]] (tono 'salida' = en baja)
+export function Escenario3D({ icono: Icono, titulo, filtros, filtro, onFiltro, leyenda, escena, panel }) {
+  return (
+    <div className="v3d-escenario">
+      <section className="card v3d-marco" aria-label={titulo}>
+        <div className="v3d-marco-cab">
+          <h3>{Icono && <Icono size={16} />} {titulo}</h3>
+          {filtros && (
+            <div className="ui-pestanas v3d-filtros" role="group" aria-label="Modo foco">
+              {filtros.map(([k, label, n]) => (
+                <button key={k} type="button" aria-pressed={filtro === k} className={`ui-pestana ${filtro === k ? 'activa' : ''}`} onClick={() => onFiltro(k)}>
+                  {label}{n > 0 && <span className="ui-contador">{n}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {escena}
+        {leyenda && (
+          <div className="v3d-leyenda">
+            {leyenda.map(([tono, txt]) => <span key={txt} className={tono === 'salida' ? 'v3d-ley-salida' : `ui-tono-${tono}`}><i />{txt}</span>)}
+          </div>
+        )}
+      </section>
+      <div className="v3d-panel">{panel}</div>
+    </div>
+  );
+}
+
+// "Atención ahora": hasta 3 avisos, los rojos primero. Sin nada: un chip verde.
+const PESO = { rojo: 0, ambar: 1, info: 2, neutro: 3, ok: 4 };
+export function AtencionAhora({ items, onElegir, activo }) {
+  if (!items?.length) return <Indicador tono="ok">Todo en orden</Indicador>;
+  const top = [...items].sort((a, b) => (PESO[a.tono] ?? 5) - (PESO[b.tono] ?? 5)).slice(0, 3);
+  return (
+    <section className="card v3d-inspector" aria-label="Atención ahora">
+      <h4>Atención ahora{items.length > 3 && <span className="ui-contador">+{items.length - 3}</span>}</h4>
+      <div className="ui-pendientes">
+        {top.map(it => (
+          <button key={it.key} type="button" className={`ui-pendiente ui-tono-${it.tono} ${activo === it.key ? 'activo' : ''}`} onClick={() => onElegir?.(it)}>
+            <span>{it.titulo}</span>{it.accion && <em>{it.accion}</em>}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }

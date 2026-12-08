@@ -174,3 +174,4 @@
 .sg-tabs button:hover { color: var(--text); transform: translateY(-1px); }
 .sg-tabs button.activo { color: var(--neon-cyan); background: rgba(0,245,255,.1); box-shadow: inset 0 0 0 1px rgba(0,245,255,.4), 0 0 14px rgba(0,245,255,.12); }
 .sg-tab-n { font-size: 10.5px; font-weight: 700; min-width: 18px; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.08); color: var(--text); }
+.sg-pir-activa polygon { stroke: #fff; stroke-width: 1.8; }

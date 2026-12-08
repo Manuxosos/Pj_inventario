@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Network, Users, UserX, ClipboardList, Sparkles, FileStack, Plus, Pencil, ListTree, Building, ArrowUp, ArrowDown, ListChecks } from 'lucide-react';
 import { Pagina, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha, Indicador } from '../ui';
 import { Organigrama, FichaRol, LeyendaSensibilidad } from '../SGSI';
+import { Escenario3D, AtencionAhora } from '../ui/Vista3D';
 import { getRolesSgsi, getAreasSgsi, getSeguridadProcedimientos, getPlanAcciones } from '../../api';
 import { Filtros, Cargando } from './piezas';
 import { RUTAS_GOB, SENSIBILIDAD, ESTADOS_DOC, completitudRol, TOTAL_CAMPOS_ROL, listaComas, iniciales, useFiltros, fmtFecha, rutaDoc } from './comun';
@@ -80,6 +81,31 @@ export default function Organizacion({ showToast }) {
         subtitulo={<><span>Áreas de la empresa, sus roles, quién ocupa cada uno y a quién reporta.</span><span>Los procesos, políticas y acciones se asignan a estos roles.</span></>}
         acciones={<button className="btn btn-primary btn-sm" onClick={() => setFicha({ area: f.area && f.area !== '__sin' ? f.area : '' })}><Plus size={14} /> Nuevo rol</button>} />
 
+
+      {/* Organigrama en primer plano (60%) con la ficha del rol al lado (40%) */}
+      {organigrama && (
+        <Escenario3D icono={Network} titulo="Jerarquías (organigrama)"
+          filtros={[['', 'Todas las áreas'], ...listaAreas.map(a => [a || '__sin', a || 'Sin área', roles.filter(r => (r.area || '') === a).length])]}
+          filtro={f.area || ''} onFiltro={v => poner({ area: v })}
+          escena={<>
+            <Filtros etiqueta="Mostrar" valor={f.filtro || ''} onCambiar={v => poner({ filtro: v })}
+              opciones={[{ valor: '', label: 'Todos' }, ...Object.entries(FILTROS).map(([k, x]) => ({ valor: k, label: x.label, n: cuenta(k) }))]} />
+            <LeyendaSensibilidad />
+            {visibles.length === 0 ? <p className="gob-vacio">No hay roles con este filtro.</p>
+              : <Organigrama roles={visibles} onAbrir={r => poner({ rol: r.id })} />}
+          </>}
+          panel={<>
+            <Filtros opciones={[{ valor: '', label: 'Organigrama' }, { valor: 'area', label: 'Lista por área' }]} valor="" onCambiar={v => poner({ vista: v })} />
+            {sel
+              ? <FichaDelRol rol={sel} porId={porId} roles={roles} docs={docsDe(sel.id)} acciones={accionesDe(sel.id)}
+                  onElegir={(id) => poner({ rol: id })} onCerrar={() => poner({ rol: null })} onEditar={() => setFicha(sel)} />
+              : <>
+                  <AtencionAhora items={pendientes} onElegir={elegirPendiente} />
+                  <section className="card v3d-inspector"><p className="v3d-inspector-vacio">Toca un rol del organigrama para ver aquí su ficha: a quién reporta, quién le reporta, sus documentos y acciones.</p></section>
+                </>}
+          </>} />
+      )}
+
       <TarjetasResumen items={[
         { key: 'roles', icono: Users, etiqueta: 'Roles', valor: roles.length, onClick: () => poner({ filtro: null, area: null }) },
         { key: 'areas', icono: Building, etiqueta: 'Áreas con roles', valor: new Set(roles.map(r => r.area).filter(Boolean)).size, onClick: () => poner({ filtro: null, area: null }) },
@@ -89,10 +115,10 @@ export default function Organizacion({ showToast }) {
         { key: 'docs', icono: FileStack, etiqueta: 'Procesos sin rol responsable', valor: sinRol, tono: sinRol ? 'ambar' : 'ok', onClick: () => navigate(`${RUTAS_GOB.procesos}?filtro=sin_rol`) },
       ]} />
 
-      {sel && <FichaDelRol rol={sel} porId={porId} roles={roles} docs={docsDe(sel.id)} acciones={accionesDe(sel.id)}
+      {!organigrama && sel && <FichaDelRol rol={sel} porId={porId} roles={roles} docs={docsDe(sel.id)} acciones={accionesDe(sel.id)}
         onElegir={(id) => poner({ rol: id })} onCerrar={() => poner({ rol: null })} onEditar={() => setFicha(sel)} />}
 
-      <Seccion icono={organigrama ? Network : ListTree} titulo={organigrama ? 'Jerarquías (organigrama)' : 'Roles por área'} contador={visibles.length}
+      {!organigrama && <Seccion icono={ListTree} titulo={organigrama ? 'Jerarquías (organigrama)' : 'Roles por área'} contador={visibles.length}
         acciones={
           <Filtros opciones={[{ valor: '', label: 'Organigrama' }, { valor: 'area', label: 'Lista por área' }]} valor={organigrama ? '' : 'area'} onCambiar={v => poner({ vista: v })} />
         }
@@ -101,13 +127,8 @@ export default function Organizacion({ showToast }) {
           opciones={[{ valor: '', label: 'Todas', n: roles.length }, ...listaAreas.map(a => ({ valor: a || '__sin', label: a || 'Sin área', n: roles.filter(r => (r.area || '') === a).length }))]} />
         <Filtros etiqueta="Mostrar" valor={f.filtro || ''} onCambiar={v => poner({ filtro: v })}
           opciones={[{ valor: '', label: 'Todos' }, ...Object.entries(FILTROS).map(([k, x]) => ({ valor: k, label: x.label, n: cuenta(k) }))]} />
-        {organigrama && (
-          <LeyendaSensibilidad />
-        )}
         {visibles.length === 0 && <p className="gob-vacio">No hay roles con este filtro.</p>}
-        {organigrama
-          ? visibles.length > 0 && <Organigrama roles={visibles} onAbrir={r => poner({ rol: r.id })} />
-          : listaAreas.filter(a => !f.area || (a || '__sin') === f.area).map(a => {
+        {listaAreas.filter(a => !f.area || (a || '__sin') === f.area).map(a => {
             const deArea = visibles.filter(r => (r.area || '') === a);
             if (!deArea.length) return null;
             return (
@@ -117,11 +138,13 @@ export default function Organizacion({ showToast }) {
               </div>
             );
           })}
-      </Seccion>
+      </Seccion>}
 
-      <Seccion icono={ClipboardList} titulo="Qué falta aquí" contador={pendientes.length || null}>
-        <ListaPendientes items={pendientes} onElegir={elegirPendiente} vacio="Todos los roles tienen titular y están completos." />
-      </Seccion>
+      {!organigrama && (
+        <Seccion icono={ClipboardList} titulo="Qué falta aquí" contador={pendientes.length || null}>
+          <ListaPendientes items={pendientes} onElegir={elegirPendiente} vacio="Todos los roles tienen titular y están completos." />
+        </Seccion>
+      )}
 
       {ficha && (
         <FichaRol key={ficha.id || 'nuevo'} rol={ficha} roles={roles} areas={areas} toast={toast}

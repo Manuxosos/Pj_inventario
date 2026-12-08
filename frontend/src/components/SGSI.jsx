@@ -109,20 +109,21 @@ const COS = 0.866, SIN = 0.5;
 const iso = (x, y, z) => [(x - y) * COS, (x + y) * SIN - z];
 const pts = (...ps) => ps.map(p => p.join(',')).join(' ');
 
-export function Piramide({ capas, onElegir }) {
+export function Piramide({ capas, onElegir, onVer, activo }) {
   // capas: de abajo hacia arriba [{ key, nombre, n, ok, color, Icono }]
   const ALTO = 26, SEP = 14, BASE = 230, PASO = 40;
   const total = capas.length * (ALTO + SEP);
   return (
-    <svg className="sg-pir" viewBox={`-212 ${-total + 20} 590 ${total + BASE}`} role="group" aria-label="Pirámide del SGSI">
+    <svg className="sg-pir" viewBox={`-212 ${-total + 20} 640 ${total + BASE}`} role="group" aria-label="Pirámide del SGSI">
       {capas.map((c, i) => {
         const w = BASE - i * PASO, o = (BASE - w) / 2;
         const z0 = i * (ALTO + SEP), z1 = z0 + ALTO;
         const a = o, b = o + w;
         const [lx, ly] = iso(b, (a + b) / 2, (z0 + z1) / 2);
         return (
-          <g key={c.key} className="sg-pir-capa" style={{ '--c': c.color, '--i': i }} role="button" tabIndex={0}
+          <g key={c.key} className={`sg-pir-capa ${activo === c.key ? 'sg-pir-activa' : ''}`} style={{ '--c': c.color, '--i': i }} role="button" tabIndex={0}
             onClick={() => onElegir(c.key)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && onElegir(c.key)}
+            onMouseEnter={onVer && (() => onVer(c.key))} onFocus={onVer && (() => onVer(c.key))}
             aria-label={`${c.nombre}: ${c.n}`}>
             <polygon className="sg-pir-izq" points={pts(iso(a, b, z0), iso(b, b, z0), iso(b, b, z1), iso(a, b, z1))} />
             <polygon className="sg-pir-der" points={pts(iso(b, a, z0), iso(b, b, z0), iso(b, b, z1), iso(b, a, z1))} />

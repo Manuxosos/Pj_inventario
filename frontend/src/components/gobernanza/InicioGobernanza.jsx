@@ -4,9 +4,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Scale, Landmark, Workflow, AlertTriangle, FileCheck2, AlarmClock, UserX, Network, ShieldCheck, ListChecks, Users, Wallet, ClipboardList, Compass, Layers,
+  Scale, Landmark, Workflow, AlertTriangle, FileCheck2, AlarmClock, UserX, Network, ShieldCheck, ListChecks, Users, Wallet, Compass, Layers,
 } from 'lucide-react';
-import { Pagina, CabeceraFicha, TarjetasResumen, Seccion, ListaPendientes, FilaFicha } from '../ui';
+import { Pagina, CabeceraFicha, TarjetasResumen, Seccion, FilaFicha, Indicador } from '../ui';
+import { Escenario3D, AtencionAhora } from '../ui/Vista3D';
 import { getGobernanzaResumen } from '../../api';
 import { Cargando } from './piezas';
 import { RUTAS_GOB } from './comun';
@@ -18,6 +19,7 @@ export default function InicioGobernanza() {
   const navigate = useNavigate();
   const [r, setR] = useState(null);
   const [error, setError] = useState('');
+  const [capaVista, setCapaVista] = useState(null);
   useEffect(() => { getGobernanzaResumen().then(setR).catch(() => setError('No se pudo cargar el resumen de Gobernanza.')); }, []);
   if (!r) return <Cargando error={error} />;
 
@@ -61,6 +63,29 @@ export default function InicioGobernanza() {
       <CabeceraFicha icono={Scale} titulo="Gobernanza"
         subtitulo={<><span>Cómo se organiza la empresa y cómo se protege: quién hace qué, qué reglas hay, qué riesgos se corren y qué se está haciendo al respecto.</span></>} />
 
+      {/* SGSI en 3D (60%) + panel: qué falta y el detalle de la capa que se mira */}
+      <Escenario3D icono={Layers} titulo="SGSI en 3D"
+        leyenda={[['info', 'Abajo: quién lo hace'], ['info', 'Arriba: lo que se exige']]}
+        escena={<Piramide capas={capas} onElegir={ruta => navigate(ruta)} onVer={setCapaVista} activo={capaVista} />}
+        panel={<>
+          <button className="btn btn-primary" onClick={() => navigate(RUTAS_GOB.plan)}><ListChecks size={15} /> Ir al plan de acción</button>
+          <AtencionAhora items={pendientes} onElegir={p => navigate(p.ruta)} />
+          {(() => {
+            const c = capas.find(x => x.key === capaVista);
+            if (!c) return <section className="card v3d-inspector"><p className="v3d-inspector-vacio">Pasa el cursor (o usa Tab) sobre una capa de la pirámide para ver qué falta ahí antes de entrar.</p></section>;
+            const suyos = pendientes.filter(p => p.ruta.startsWith(c.key));
+            return (
+              <section className="card v3d-inspector" aria-live="polite">
+                <h4>{c.nombre}</h4>
+                <span className="gob-nota">{c.n} · {c.ok}</span>
+                {suyos.length === 0 ? <Indicador tono="ok">Nada pendiente en esta capa</Indicador>
+                  : suyos.map(p => <Indicador key={p.key} tono={p.tono}>{p.titulo}</Indicador>)}
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate(c.key)}>Entrar a {c.nombre}</button>
+              </section>
+            );
+          })()}
+        </>} />
+
       <TarjetasResumen items={[
         { key: 'pol', icono: Landmark, etiqueta: 'Políticas por aprobar', valor: porAprobar, tono: porAprobar ? 'ambar' : 'ok', onClick: ir(`${RUTAS_GOB.politicas}?estado=pendientes`) },
         { key: 'ra', icono: AlertTriangle, etiqueta: 'Riesgos altos abiertos', valor: r.riesgos.altos_abiertos, tono: r.riesgos.altos_abiertos ? 'rojo' : 'ok', onClick: ir(`${RUTAS_GOB.riesgos}?ver=riesgos&filtro=altos`) },
@@ -69,15 +94,6 @@ export default function InicioGobernanza() {
         { key: 'pr', icono: Workflow, etiqueta: 'Procesos sin responsable', valor: r.procesos.sin_rol, tono: r.procesos.sin_rol ? 'ambar' : 'ok', onClick: ir(`${RUTAS_GOB.procesos}?filtro=sin_rol`) },
         { key: 'rt', icono: UserX, etiqueta: 'Roles sin titular', valor: r.roles.sin_titular, tono: r.roles.sin_titular ? 'ambar' : 'ok', onClick: ir(`${RUTAS_GOB.organizacion}?filtro=sin_titular`) },
       ]} />
-
-      <div className="gob-portada">
-        <Seccion icono={Layers} titulo="SGSI en 3D" ayuda="Toca una capa para entrar. Abajo quién lo hace (roles y jerarquías), arriba lo que se exige (políticas).">
-          <Piramide capas={capas} onElegir={ruta => navigate(ruta)} />
-        </Seccion>
-        <Seccion icono={ClipboardList} titulo="Qué falta" contador={pendientes.length || null}>
-          <ListaPendientes items={pendientes} onElegir={p => navigate(p.ruta)} vacio="Gobernanza al día: nada pendiente." />
-        </Seccion>
-      </div>
 
       <Seccion icono={Compass} titulo="Secciones">
         <div className="ui-lista">

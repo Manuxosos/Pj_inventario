@@ -30,3 +30,37 @@
 /* Modelo + lista lado a lado; en pantallas angostas, uno debajo del otro */
 .v3d-con-lista { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 18px; align-items: start; }
 @media (max-width: 900px) { .v3d-con-lista { grid-template-columns: 1fr; } }
+
+/* Pieza que se está mirando en el inspector */
+.v3d-activo .v3d-sup { stroke: #fff; stroke-width: 1.8; }
+.v3d-isla.v3d-activo .v3d-escritorio .v3d-sup { stroke: #fff; stroke-width: 1.8; }
+/* Pin de pendientes junto a cada piso */
+.v3d-pin rect { fill: color-mix(in srgb, var(--t) 22%, var(--bg)); stroke: var(--t); stroke-width: 1.2; }
+.v3d-pin text { fill: var(--text); font-size: 11px; font-weight: 700; text-anchor: middle; stroke-width: 0; }
+/* Agente en baja: marca de salida (borde punteado rosa) */
+.v3d-salida .v3d-sup, .v3d-salida .v3d-izq, .v3d-salida .v3d-der { stroke: var(--neon-pink); stroke-dasharray: 3 2; stroke-width: 1.6; }
+/* Modo foco: lo que no coincide queda casi transparente */
+.v3d-puesto { transition: opacity var(--dur-rapida); }
+.v3d-atenuado { opacity: .18; }
+
+/* ══ Escenario 3D + panel de acción (60/40) ══ */
+.v3d-escenario { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 14px; align-items: start; }
+@media (max-width: 1023px) { .v3d-escenario { grid-template-columns: 1fr; } }
+.v3d-marco { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.v3d-marco-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.v3d-marco-cab h3 { margin: 0 auto 0 0; font-size: var(--fs-lg); display: flex; align-items: center; gap: 8px; }
+.v3d-leyenda { display: flex; gap: 12px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--text-muted); }
+.v3d-leyenda span { display: inline-flex; align-items: center; gap: 5px; }
+.v3d-leyenda i { width: 9px; height: 9px; border-radius: 2px; background: var(--t); }
+.v3d-leyenda .v3d-ley-salida i { background: transparent; border: 1.5px dashed var(--neon-pink); }
+.v3d-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.v3d-panel .btn-primary { justify-content: center; padding: 11px 16px; font-size: var(--fs-md); }
+.v3d-inspector { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-height: 120px; }
+.v3d-inspector h4 { margin: 0; font-size: var(--fs-lg); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.v3d-inspector-vacio { color: var(--text-muted); font-size: var(--fs-sm); margin: 0; }
+.v3d-inspector .ui-lista { gap: 4px; }
+.v3d-inspector .ui-fila { padding: 8px 12px; }
+.v3d-inspector .ui-fila-icono { width: 30px; height: 30px; }
+.v3d-inspector .ui-fila-txt b { font-size: var(--fs-md); }
+.v3d-filtros { margin: 0; width: auto; }
+.v3d-filtros .ui-pestana { padding: 4px 10px; font-size: var(--fs-xs); }

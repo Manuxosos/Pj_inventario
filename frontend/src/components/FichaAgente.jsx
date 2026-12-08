@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   IdCard, UserCheck, UserX, UserMinus, RotateCcw, History, Building2, KeyRound, Mail, Laptop, Ticket,
-  CheckCircle2, Circle, MinusCircle, Plus, Pencil, Save, X, AlertTriangle, Upload, Eye, Trash2, Users, Headphones,
+  CheckCircle2, Circle, MinusCircle, Plus, Pencil, Save, X, AlertTriangle, Upload, Eye, Trash2, Users, Headphones, Lock, Flag,
 } from 'lucide-react';
 import {
   getFicha, getFichaCatalogos, editarFicha, cambiarEstadoFicha, marcarPasoIngreso, crearEventoFicha, borrarEventoFicha,
@@ -10,7 +10,7 @@ import {
   subirDocumentoFicha, verDocumentoFicha, borrarDocumentoFicha, buscarAntecedente, getUbicacionAgente,
 } from '../api';
 import EnlaceFicha, { EstadoAgente, Antecedente } from './EnlaceFicha';
-import { Migas, CabeceraFicha, SiguientePaso, Checks, Progreso, Pagina } from './ui';
+import { Migas, CabeceraFicha, SiguientePaso, Checks, Pagina, FlujoAgente } from './ui';
 import { migasDe } from '../recorrido';
 import PedirCorreo from './PedirCorreo';
 import TicketsDe from './tickets/TicketsDe';
@@ -26,6 +26,65 @@ const SISTEMAS_INGRESO = ['crm', 'voiso', 'croco'];
 const TONO_ESTADO = { candidato: 'neutro', tomado: 'ambar', activo: 'ok', no_tomado: 'neutro', baja: 'rojo' };
 
 const irA = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+const SLA_MIN = 60;
+const minutosDesde = (iso) => (iso ? Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000)) : null);
+const haceTxt = (min) => (min == null ? '' : min < 60 ? `${min} min` : min < 1440 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`);
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+// Los 4 pasos del agente como un solo camino: alta (equipo › correo ›
+// credenciales › listo) o, si está de baja, el offboarding
+function nodosDelAgente({ d, p, r, accesorios, puedeCorreos, navigate, onPedirCorreo }) {
+  const editar = d.permisos.editar;
+  const verTicket = (t) => t && t.resultado !== 'resuelto' && { label: `Ver ticket #${t.id}`, onClick: () => navigate(`/tickets/${t.id}`) };
+  if (p.estado === 'baja' && d.pendientesBaja) {
+    const pb = d.pendientesBaja;
+    const ticketBaja = d.tickets.find(t => t.categoria === 'revocacion');
+    const definitiva = p.estado_nombre === 'Baja definitiva';
+    return { titulo: 'Offboarding: cerrar la baja', nodos: [
+      { key: 'eq', titulo: 'Devolver equipo', responsable: 'IT', icono: Laptop, tono: pb.equipos.length ? 'rojo' : 'ok',
+        estado: pb.equipos.length ? `${plural(pb.equipos.length, 'equipo', 'equipos')} por recuperar` : 'Devuelto',
+        detalle: pb.equipos.map(e => e.id_activo || e.numero_serie).filter(Boolean).join(', '),
+        accion: pb.equipos.length && editar ? { label: 'Ver qué recuperar', onClick: () => irA('sec-baja') } : null },
+      { key: 'co', titulo: 'Suspender correo', responsable: 'IT', icono: Mail, tono: pb.correos.length ? 'rojo' : 'ok',
+        estado: pb.correos.length ? `${plural(pb.correos.length, 'correo', 'correos')} por suspender` : 'Suspendido',
+        detalle: pb.correos.map(c => c.direccion).filter(Boolean).join(', '),
+        accion: pb.correos.length && puedeCorreos ? { label: 'Ir a Correos', onClick: () => navigate('/correos') } : null },
+      { key: 'si', titulo: 'Revocar 3 sistemas', responsable: 'Credenciales', icono: KeyRound, tono: pb.perfiles.length ? 'rojo' : 'ok',
+        estado: pb.perfiles.length ? `${plural(pb.perfiles.length, 'acceso', 'accesos')} por revocar` : 'Revocados',
+        detalle: ticketBaja ? `Ticket #${ticketBaja.id}` : '', accion: pb.perfiles.length ? verTicket(ticketBaja) : null },
+      { key: 'fin', titulo: 'Baja definitiva', icono: Flag, tono: definitiva ? 'ok' : 'neutro',
+        estado: definitiva ? 'Cerrada' : 'Esperando los pasos 1 a 3', detalle: definitiva ? 'No le quedan equipos, correos ni accesos.' : '' },
+    ] };
+  }
+  const ticketAlta = d.tickets.find(t => t.categoria === 'credenciales');
+  const correoTxt = r.correos.map(c => c.direccion).filter(Boolean).join(', ');
+  const minCred = ticketAlta && ticketAlta.resultado !== 'resuelto' && ticketAlta.estado !== 'esperando_correo' ? minutosDesde(ticketAlta.activado_en || ticketAlta.cuando) : null;
+  const listo = d.equipos.length > 0 && r.correo === 'ok' && r.sistemas >= r.nSistemas;
+  const faltan = [!d.equipos.length && 'equipo', r.correo !== 'ok' && 'correo', r.sistemas < r.nSistemas && 'credenciales'].filter(Boolean);
+  return { titulo: 'Camino del alta', nodos: [
+    { key: 'eq', titulo: 'Puesto y equipo', responsable: 'IT', icono: Laptop, tono: d.equipos.length ? 'ok' : r.trabajando ? 'rojo' : 'neutro',
+      estado: d.equipos.length ? 'Asignado' : 'Sin equipo',
+      detalle: [d.equipos.map(e => [e.id_activo || e.numero_serie, e.marca_modelo].filter(Boolean).join(' ')).join(', '),
+        accesorios.length ? `Accesorios: ${accesorios.join(', ')}` : null, p.equipo ? `Mesa ${p.equipo}` : null].filter(Boolean).join(' · '),
+      accion: !d.equipos.length && editar ? { label: 'Asignar equipo', onClick: () => irA('sec-equipos') } : null },
+    { key: 'co', titulo: 'Correo (Zoho/Google)', responsable: 'IT', icono: Mail,
+      tono: { ok: 'ok', pedido: 'ambar', falta: r.trabajando ? 'rojo' : 'neutro' }[r.correo],
+      estado: { ok: 'Creado', pedido: 'Pedido, falta crearlo', falta: 'Sin correo' }[r.correo], detalle: correoTxt,
+      accion: r.correo === 'pedido' && puedeCorreos ? { label: 'Cargar correo aquí', onClick: () => irA('sec-correo') }
+        : r.correo === 'falta' && editar ? { label: 'Pedir correo', onClick: onPedirCorreo } : null },
+    r.sistemas >= r.nSistemas
+      ? { key: 'si', titulo: 'Credenciales', responsable: 'Credenciales', icono: KeyRound, tono: 'ok', estado: 'CRM · CROCO · Voiso listos' }
+      : r.correo !== 'ok'
+        ? { key: 'si', titulo: 'Credenciales', responsable: 'Credenciales', icono: Lock, tono: 'neutro', estado: 'Esperando correo',
+            detalle: 'Se activa solo cuando el correo esté creado.' }
+        : { key: 'si', titulo: 'Credenciales', responsable: 'Credenciales', icono: KeyRound, tono: minCred > SLA_MIN ? 'rojo' : 'ambar',
+            estado: `${r.sistemas} de ${r.nSistemas} sistemas`,
+            detalle: ticketAlta ? `Ticket #${ticketAlta.id}${minCred != null ? ` · con correo hace ${haceTxt(minCred)}${minCred > SLA_MIN ? ' (vencido)' : ''}` : ''}` : 'Sin ticket abierto',
+            accion: verTicket(ticketAlta) },
+    { key: 'fin', titulo: 'Listo para trabajar', icono: Flag, tono: listo ? 'ok' : 'neutro', estado: listo ? 'Listo' : 'Todavía no',
+      detalle: listo ? '' : `Falta: ${faltan.join(', ')}` },
+  ] };
+}
 
 // Estado del agente en 2–4 palabras por tema (para tarjetas y siguiente paso)
 function resumenDe(d, cat) {
@@ -105,7 +164,6 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
     { key: 'hi', icono: History, label: 'Historia', onClick: () => irA('sec-historia'),
       detalle: `${d.linea.length} registros`, tono: 'info' },
   ];
-  const listo = [p.doc_numero, d.equipos.length, r.correo === 'ok', r.sistemas >= r.nSistemas].filter(Boolean).length;
 
   return (
     <Pagina>
@@ -136,13 +194,21 @@ export default function FichaAgente({ showToast, onOpenEquipo, puedeCorreos }) {
 
       <Siguiente d={d} r={r} puedeEditar={d.permisos.editar} puedeCorreos={puedeCorreos} onAccion={setDialogo} navigate={navigate} onPedirCorreo={ctx.onPedirCorreo} />
 
-      <section className="card ui-listo">
-        <div className="ui-listo-cab">
-          <h3>{r.trabajando ? 'Listo para trabajar' : 'Su estado'}</h3>
-          {r.trabajando && <Progreso valor={listo} total={4} etiqueta="listo" />}
-        </div>
-        <Checks grande items={estadoVisual} />
-      </section>
+      {/* Pipeline conectado: de quién es el turno y la acción ahí mismo */}
+      {(r.trabajando || (p.estado === 'baja' && d.pendientesBaja)) ? (() => {
+        const flujo = nodosDelAgente({ d, p, r, accesorios, puedeCorreos, navigate, onPedirCorreo: ctx.onPedirCorreo });
+        return (
+          <FlujoAgente titulo={flujo.titulo} nodos={flujo.nodos}
+            pie={<Checks items={estadoVisual.filter(x => ['id', 'ti', 'hi'].includes(x.key))} grande />} />
+        );
+      })() : (
+        <section className="card ui-listo">
+          <div className="ui-listo-cab">
+            <h3>Su estado</h3>
+          </div>
+          <Checks grande items={estadoVisual} />
+        </section>
+      )}
 
       {d.pendientesBaja && <div id="sec-baja" className="fa-ancla"><PendientesBaja ctx={ctx} /></div>}
       {p.estado === 'tomado' && <div id="sec-ingreso" className="fa-ancla"><ChecklistIngreso ctx={ctx} /></div>}
