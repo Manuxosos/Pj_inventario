@@ -302,3 +302,6 @@ export const verClaveCredencial  = (ticketId, sistema) => api.post(`/cola/${tick
 // ── Subir agentes desde Excel (una fila = un agente) ──
 // data: { nombre, archivo (base64), aplicar }. Con aplicar=false es la vista previa.
 export const subirAgentesExcel   = (data)             => api.post('/importar-agentes', data).then(r => r.data);
+// Prueba de todos los avisos de Telegram
+export const getTelegramMuestras  = ()         => api.get('/telegram/muestras').then(r => r.data);
+export const enviarTelegramMuestras = (eventos) => api.post('/telegram/muestras/enviar', { eventos }, { timeout: 600000 }).then(r => r.data);

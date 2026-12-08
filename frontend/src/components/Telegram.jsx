@@ -6,6 +6,7 @@ import {
   getTelegramMensajes, getEdificios,
 } from '../api';
 import ConfirmModal from './ConfirmModal';
+import PruebaAvisos from './PruebaAvisos';
 import { Pagina, Migas, CabeceraFicha, Seccion } from './ui';
 import './Telegram.css';
 
@@ -179,6 +180,8 @@ export default function Telegram({ showToast }) {
           </table>
         </div>
       </Seccion>
+
+      <PruebaAvisos tipos={estado?.tipos || {}} onEnviado={cargarMensajes} showToast={showToast} />
 
       <Seccion icono={MessageSquare} titulo="Registro de mensajes" contador={mensajes.length}
         acciones={(

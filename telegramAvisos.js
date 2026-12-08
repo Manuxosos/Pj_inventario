@@ -62,6 +62,28 @@ const EVENTOS_POR_TIPO = {
 // Eventos que siguen el hilo del pedido "agente_tomado" de la misma persona
 const DE_SEGUIMIENTO = new Set(['agente_paso_completado', 'agente_listo', 'credenciales_listas', 'agente_no_tomado', 'agente_baja', 'baja_cerrada', 'seguimiento_vencido']);
 
+// Datos inventados para probar cada aviso (nadie real; "AG-0000")
+const AG = { persona_id: null, nombre: 'Agente de Prueba', codigo: 'AG-0000', edificio: 'Edificio de prueba', piso: 'PISO 1', mesa: 'Mesa 1' };
+const MUESTRAS = {
+  agente_tomado: { ...AG, team_leader: 'Líder de Prueba', correo: 'agente.prueba@dominio-ejemplo.com', equipo: 'LAP-0000 · Equipo de prueba', ticket_id: 1234 },
+  credenciales_listas: { ...AG, sistemas: [{ nombre: 'CRM', usuario: 'agente.prueba' }, { nombre: 'CROCO', usuario: 'agente.prueba' }, { nombre: 'Voiso', usuario: 'agente.prueba', extension: '1000' }], duracion: '25 min', ticket_id: 1234 },
+  agente_paso_completado: { ...AG, paso: 'Capacitación' },
+  agente_listo: { ...AG },
+  agente_no_tomado: { ...AG, motivo: 'No se presentó' },
+  agente_baja: { ...AG, motivo: 'Renuncia voluntaria', ticket_id: 1234, correos: ['agente.prueba@dominio-ejemplo.com'], equipos: ['LAP-0000'] },
+  baja_cerrada: { ...AG, duracion: '45 min' },
+  seguimiento_vencido: { ...AG, que: 'credenciales', ticket_id: 1234, duracion: '1 h 10 min' },
+  ticket_creado: { ticket_id: 1234, edificio: AG.edificio, tipo: 'Entrega de mouse + Entrega de audífonos', agente: 'AG-0000 Agente de Prueba', equipo: 'LAP-0000', resultado: 'Abierto · prioridad media' },
+  ticket_resuelto: { ticket_id: 1234, edificio: AG.edificio, tipo: 'Entrega de mouse', agente: 'AG-0000 Agente de Prueba', equipo: 'LAP-0000', duracion: '12 min', nota: 'Entregado en el puesto' },
+  agente_actualizado: { ...AG, cambios: [{ campo: 'Jerarquía', antes: 'Agente', despues: 'Team Leader' }, { campo: 'Mesa', antes: 'Mesa 1', despues: 'Mesa 2' }] },
+  agente_sistema: { ...AG, sistema: 'Theatlant', accion: 'acceso agregado', usuario_sistema: 'agente.prueba', estado: 'Activo' },
+  equipo_asignado: { ...AG, equipo: 'LAP-0000 · Equipo de prueba' },
+  equipo_devuelto: { ...AG, equipo: 'LAP-0000 · Equipo de prueba', destino: 'En bodega, disponible' },
+  correo_pedido: { ...AG, direccion: 'agente.prueba@dominio-ejemplo.com' },
+  alertas_registro: { edificio: AG.edificio, items: [{ titulo: '3 responsables del inventario sin ficha', detalle: 'Ejemplo de alerta' }] },
+};
+const ENCABEZADO_PRUEBA = '🧪 <b>PRUEBA</b> — no es un aviso real\n\n';
+
 const HORA_RX = /^([01]\d|2[0-3]):[0-5]\d$/;
 const CHAT_RX = /^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/;
 const ZONA = process.env.TELEGRAM_ZONA_HORARIA || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -518,6 +540,44 @@ function router({ pool, error500 }) {
       const usuario = req.user?.nombre || req.user?.usuario || null;
       const m = await avisos().enviarA(d, 'prueba', plantilla('prueba', d.tipo, { usuario }), { usuario });
       res.json(m);
+    } catch (err) { error500(res, err); }
+  });
+
+  // GET /muestras — cómo se ve cada aviso y qué destinos lo reciben (no envía nada)
+  r.get('/muestras', async (req, res) => {
+    try {
+      const { rows: destinos } = await pool.query('SELECT id, nombre, tipo, edificio_id, eventos, activo FROM telegram_destinos ORDER BY id');
+      const usuario = req.user?.nombre || req.user?.usuario || null;
+      res.json(Object.keys(EVENTOS).map(ev => ({
+        evento: ev, nombre: EVENTOS[ev],
+        destinos: destinos.filter(d => d.activo && (d.eventos || []).includes(ev)).map(d => ({ id: d.id, nombre: d.nombre, tipo: d.tipo })),
+        // Texto tal como le llega a cada tipo de destino (cambia según el tipo)
+        textos: Object.keys(TIPOS).map(t => ({ tipo: t, texto: plantilla(ev, t, { ...MUESTRAS[ev], usuario }) })).filter(x => x.texto),
+      })));
+    } catch (err) { error500(res, err); }
+  });
+
+  // POST /muestras/enviar — manda a Telegram un mensaje de PRUEBA por cada
+  // aviso que tiene marcado cada destino activo. Solo admin. Entre mensajes
+  // al mismo chat se espera ~1,1 s (límite de Telegram por grupo).
+  r.post('/muestras/enviar', async (req, res) => {
+    try {
+      if (req.user?.rol !== 'admin') return res.status(403).json({ error: 'Solo un administrador puede enviar la prueba' });
+      const pedidos = Array.isArray(req.body?.eventos) && req.body.eventos.length ? req.body.eventos.filter(x => EVENTOS[x]) : Object.keys(EVENTOS);
+      const { rows: destinos } = await pool.query('SELECT * FROM telegram_destinos WHERE activo ORDER BY id');
+      const usuario = req.user?.nombre || req.user?.usuario || null;
+      const resultados = [];
+      for (const d of destinos) {
+        for (const ev of pedidos) {
+          if (!(d.eventos || []).includes(ev)) { resultados.push({ evento: ev, destino_id: d.id, destino: d.nombre, estado: 'no_suscrito' }); continue; }
+          const texto = plantilla(ev, d.tipo, { ...MUESTRAS[ev], usuario });
+          if (!texto) { resultados.push({ evento: ev, destino_id: d.id, destino: d.nombre, estado: 'sin_texto' }); continue; }
+          const m = await avisos().enviarA(d, 'prueba', ENCABEZADO_PRUEBA + texto, { usuario });
+          resultados.push({ evento: ev, destino_id: d.id, destino: d.nombre, estado: m?.estado || 'error', error: m?.error || null });
+          await new Promise(r2 => setTimeout(r2, 1100));
+        }
+      }
+      res.json({ modo: telegram.modo(), destinos: destinos.length, resultados });
     } catch (err) { error500(res, err); }
   });
 
