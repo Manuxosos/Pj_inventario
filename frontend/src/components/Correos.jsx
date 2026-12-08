@@ -2260,7 +2260,7 @@ function PanelImportar({ onClose, onHecho, toast }) {
     setCargando(true);
     try {
       const res = await importarCorreos({ nombre: archivo.nombre, archivo: archivo.base64, aplicar: true });
-      toast(`Importado: ${res.personasNuevas.length} personas nuevas, ${res.correosNuevos.length} correos nuevos, ${res.actualizados.length} actualizados`);
+      toast(`Importado: ${res.personasNuevas.length} personas nuevas, ${res.correosNuevos.length} correos nuevos, ${res.actualizados.length} actualizados${res.clavesNuevas?.length ? `, ${res.clavesNuevas.length} contraseñas` : ''}`);
       onHecho(); onClose();
     } catch (e) { setError(errorDe(e, 'No se pudo importar')); setCargando(false); }
   };
@@ -2271,6 +2271,10 @@ function PanelImportar({ onClose, onHecho, toast }) {
     <Modal titulo="Importar correos" onClose={onClose} ancho={720}>
       <div className="correos-importar">
         <p className="correos-ayuda">Acepta el Excel que exporta esta sección (con País oficina, Oficina, Área, Equipo, Jerarquía, Nombre, Correo, Proveedor, Dominio y País) o el CSV de usuarios exportado desde Zoho Mail. Antes de aplicar verás qué va a cambiar; nunca se borra nada.</p>
+        <p className="correos-ayuda">
+          <a className="btn btn-ghost" href="/plantillas/plantilla-importar-oficina.xlsx" download><Download size={14} /> Descargar plantilla</a>
+          {' '}Para cargar una oficina completa: trae todas las columnas (incluida Contraseña, que se guarda cifrada) y una hoja con instrucciones.
+        </p>
         <label className="correos-archivo"
           onDragOver={e => e.preventDefault()}
           onDrop={e => { e.preventDefault(); leer(e.dataTransfer.files[0]); }}>
@@ -2290,6 +2294,7 @@ function PanelImportar({ onClose, onHecho, toast }) {
               <li><b>{previa.sinCambios}</b> sin cambios</li>
               {previa.serviciosNuevos.length > 0 && <li><b>{previa.serviciosNuevos.length}</b> servicios nuevos: {previa.serviciosNuevos.join(', ')}</li>}
               {previa.oficinasNuevas.length > 0 && <li><b>{previa.oficinasNuevas.length}</b> oficinas nuevas: {previa.oficinasNuevas.join(', ')}</li>}
+              {previa.clavesNuevas?.length > 0 && <li><b>{previa.clavesNuevas.length}</b> {previa.clavesNuevas.length === 1 ? 'contraseña se guardará cifrada' : 'contraseñas se guardarán cifradas'}</li>}
             </ul>
             {previa.errores.length > 0 && <div className="correos-error">{previa.errores.map(e => <div key={e}>{e}</div>)}</div>}
             <details open={previa.actualizados.length <= 15}>
@@ -2306,7 +2311,7 @@ function PanelImportar({ onClose, onHecho, toast }) {
             </details>
             <div className="correos-form-pie">
               <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-              <button className="btn btn-primary" onClick={aplicar} disabled={!previa.personasNuevas.length && !previa.correosNuevos.length && !previa.actualizados.length}>
+              <button className="btn btn-primary" onClick={aplicar} disabled={!previa.personasNuevas.length && !previa.correosNuevos.length && !previa.actualizados.length && !previa.clavesNuevas?.length}>
                 <Upload size={14} /> Aplicar importación
               </button>
             </div>

@@ -148,6 +148,8 @@ function interpretar(filas) {
     nota: idx('NOTA'), correo: idx('CORREO', 'EMAIL', 'DIRECCION'), dominio: idx('DOMINIO'),
     servicio: idx('SERVICIO'), oficina: idx('OFICINA'), estado: idx('ESTADO'),
     proveedor: idx('PROVEEDOR'), pais: idx('PAIS'), paisOficina: idx('PAIS OFICINA'), piso: idx('PISO'),
+    // Ñ se normaliza a N: CONTRASEÑA llega como CONTRASENA
+    clave: idx('CONTRASENA', 'CLAVE', 'PASSWORD'),
   };
   return {
     formato: 'Excel de Correos',
@@ -161,6 +163,7 @@ function interpretar(filas) {
         oficina: val(f, c.oficina), estado: est || '',
         proveedor: PROVEEDORES.find(p => normNombre(p) === normNombre(val(f, c.proveedor))) || '',
         pais: val(f, c.pais), paisOficina: val(f, c.paisOficina), piso: val(f, c.piso).toUpperCase(),
+        clave: val(f, c.clave), // tal cual (respeta mayúsculas); nunca vuelve en la respuesta
       };
     }).filter(r => r.nombre),
   };
@@ -1382,7 +1385,9 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
       const oficinaPorNombre = new Map(oficinas.map(o => [normNombre(o.nombre), o]));
       let orden = Math.max(0, ...personas.map(p => p.orden));
 
-      const resumen = { formato, filas: registros.length, personasNuevas: [], correosNuevos: [], actualizados: [], sinCambios: 0, errores: [], serviciosNuevos: [], oficinasNuevas: [], fueraDeCatalogo: [] };
+      const resumen = { formato, filas: registros.length, personasNuevas: [], correosNuevos: [], actualizados: [], sinCambios: 0, errores: [], serviciosNuevos: [], oficinasNuevas: [], fueraDeCatalogo: [],
+        // Correos a los que se les guardará contraseña (nunca el texto de la clave)
+        clavesNuevas: [] };
       const vistos = new Set();
       // Valores de área, mesa y piso que no están en los catálogos: no frenan
       // la importación, se informan en la vista previa para que el admin los
@@ -1418,6 +1423,8 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
         const fila = i + 2;
         if (reg.direccion && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.direccion)) { resumen.errores.push(`Fila ${fila}: el correo "${reg.direccion}" no es válido`); continue; }
         if (reg.direccion && vistos.has(reg.direccion)) { resumen.errores.push(`Fila ${fila}: el correo ${reg.direccion} está repetido en el archivo`); continue; }
+        if (reg.clave && !reg.direccion) { resumen.errores.push(`Fila ${fila}: la contraseña necesita un correo`); continue; }
+        if (reg.clave && reg.clave.length > 200) { resumen.errores.push(`Fila ${fila}: la contraseña es demasiado larga`); continue; }
         if (reg.direccion) vistos.add(reg.direccion);
 
         const servicio = await servicioPara(reg.dominio || dominioDe(reg.direccion), reg);
@@ -1489,12 +1496,21 @@ module.exports = function correosRouter({ pool, error500, usuarioActual, nivelCo
             }
           }
         }
+        // Contraseña: se guarda cifrada igual que en PUT /cuentas/:id/clave.
+        // Vacía = no se toca la actual. El historial nunca guarda la clave.
+        if (reg.clave && reg.direccion) {
+          if (aplicar && cuenta?.id) {
+            await client.query('UPDATE correo_cuentas SET clave_cifrada = $1, clave_actualizada = NOW() WHERE id = $2', [cifrar(reg.clave), cuenta.id]);
+            await registrar(client, req, { persona_id: cuenta.persona_id, cuenta_id: cuenta.id, persona_nombre: persona.nombre, campo: 'clave', nuevo: 'Contraseña cargada desde Excel' });
+          }
+          resumen.clavesNuevas.push(reg.direccion);
+        }
         const padrePiso = edificioOficina.get(oficina?.id ?? persona.oficina_id) ?? '';
         aRevisar.push({ campo: 'area', tipo: 'area', valor: reg.area, fila },
                       { campo: 'equipo', tipo: 'mesa', valor: reg.equipo, fila },
                       { campo: 'piso', tipo: 'piso', valor: reg.piso, padre: padrePiso, fila });
         if (cambios.length) resumen.actualizados.push({ nombre: persona.nombre, correo: reg.direccion, cambios });
-        else if (persona.id && cuenta?.id) resumen.sinCambios++;
+        else if (persona.id && cuenta?.id && !reg.clave) resumen.sinCambios++;
       }
 
       resumen.fueraDeCatalogo = await catalogos.desconocidos(client, aRevisar);
