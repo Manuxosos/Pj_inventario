@@ -99,10 +99,11 @@ async function login(usuario, password) {
   }
 
   return jwt.sign(
-    // permisos, correos y super_admin solo sirven para mostrar u ocultar
-    // menús; el servidor los vuelve a leer de la BD en cada petición.
+    // permisos, correos, super_admin y puede_wipe solo sirven para mostrar u
+    // ocultar menús; el servidor los vuelve a leer de la BD en cada petición.
     { id: user.id, usuario: user.usuario, rol: user.rol, nombre: user.nombre, edificio_id: user.edificio_id,
-      permisos: permisosVigentes(user), correos: nivelCorreos(user), super_admin: nivelCorreos(user) === 'gerente' },
+      permisos: permisosVigentes(user), correos: nivelCorreos(user), super_admin: nivelCorreos(user) === 'gerente',
+      puede_wipe: user.puede_wipe },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES, algorithm: JWT_ALGORITHM }
   );

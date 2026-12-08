@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getUsuarios, createUsuario, updateUsuario, deleteUsuario, getEdificios, createEdificio, getPermisosUsuarios, setMarcaEdificio } from '../api';
-import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus, KeyRound, History, Users, Settings } from 'lucide-react';
+import { UserPlus, Pencil, Trash2, ShieldCheck, Wrench, Eye, Building2, Plus, KeyRound, History, Users, Settings, Zap } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { GrupoChip } from './Etiquetas';
 import { Pagina, Migas, CabeceraFicha, Seccion } from './ui';
@@ -9,7 +9,7 @@ import './Usuarios.css';
 const ROL_LABEL = { admin: 'Admin', it: 'IT', observador: 'Observador', credenciales: 'Credenciales' };
 const ROL_CLASS = { admin: 'rol-admin', it: 'rol-it', observador: 'rol-obs', credenciales: 'rol-cred' };
 
-const emptyForm = { nombre: '', usuario: '', password: '', rol: 'it', activo: true, edificio_id: '', permisos: [] };
+const emptyForm = { nombre: '', usuario: '', password: '', rol: 'it', activo: true, edificio_id: '', permisos: [], puede_wipe: false };
 // Permisos de área que ya no corresponden al rol elegido se quitan solos
 const permisosParaRol = (permisos, rol, catalogo) => (permisos || []).filter(id => catalogo.find(p => p.id === id)?.roles.includes(rol));
 
@@ -121,6 +121,7 @@ export default function Usuarios({ miId, refresh }) {
                         {u.rol === 'credenciales' && <KeyRound size={11} />}
                         {ROL_LABEL[u.rol]}
                       </span>
+                      {u.puede_wipe && <span className="rol-badge" title="Puede usar el Botón Mágico (wipe remoto)"><Zap size={11} /> Wipe</span>}
                     </td>
                     <td className="text-muted">
                       {u.edificio_id == null ? 'Todos (global)' : nombreEdificio(u.edificio_id)}
@@ -140,7 +141,7 @@ export default function Usuarios({ miId, refresh }) {
                         className="btn btn-ghost btn-sm"
                         title="Editar"
                         aria-label={`Editar a ${u.nombre}`}
-                        onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '', permisos: u.permisos || [] } })}
+                        onClick={() => setModal({ mode: 'edit', data: { ...u, password: '', edificio_id: u.edificio_id ?? '', permisos: u.permisos || [], puede_wipe: !!u.puede_wipe } })}
                       >
                         <Pencil size={14} />
                       </button>
@@ -334,6 +335,16 @@ function UsuarioModal({ mode, data, edificios, permisos, onClose, onSaved }) {
                       <option key={ed.id} value={ed.id}>{ed.nombre}</option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {form.rol !== 'admin' && (
+                <div className="form-group">
+                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="checkbox" checked={!!form.puede_wipe} onChange={e => set('puede_wipe', e.target.checked)} />
+                    <Zap size={13} /> Puede usar el Botón Mágico (wipe remoto)
+                  </label>
+                  <span className="usr-hint">Reservado a quien de verdad deba poder formatear equipos de forma remota.</span>
                 </div>
               )}
 

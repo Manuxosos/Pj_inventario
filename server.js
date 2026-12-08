@@ -18,6 +18,7 @@ const { construirWorkbookGastos } = require('./excelGastos');
 const { construirWorkbookBajas } = require('./excelBajas');
 const { emitir } = require('./eventos');
 const telegramAvisos = require('./telegramAvisos');
+const action1 = require('./action1');
 
 const app = express();
 
@@ -38,6 +39,23 @@ function requireRol(...roles) {
     }
     next();
   };
+}
+
+// Permiso de "Botón Mágico" (wipe remoto): admin siempre, o una cuenta
+// puntual marcada con puede_wipe. Se revisa siempre contra la base de datos
+// en el momento, no contra el JWT (que puede durar hasta 8hs desactualizado),
+// porque esto dispara un borrado irreversible de un equipo real.
+async function requirePuedeWipe(req, res, next) {
+  try {
+    const { rows } = await pool.query('SELECT rol, puede_wipe, activo FROM usuarios WHERE id = $1', [req.user.id]);
+    const u = rows[0];
+    if (!u || !u.activo || (u.rol !== 'admin' && !u.puede_wipe)) {
+      return res.status(403).json({ error: 'No tienes permisos para esta acción' });
+    }
+    next();
+  } catch (err) {
+    error500(res, err);
+  }
 }
 
 // ── Alcance por edificio (Fase 2) ─────────────────────────────────────────────
@@ -118,6 +136,10 @@ app.use('/api', (req, res, next) => {
 const LECTURA = new Set(['GET', 'HEAD', 'OPTIONS']);
 app.use('/api', (req, res, next) => {
   if (req.user?.rol !== 'observador' || LECTURA.has(req.method)) return next();
+  // Excepción puntual: "Botón Mágico" permite que una cuenta observadora
+  // marcada con puede_wipe dispare un wipe (POST) — requirePuedeWipe valida
+  // el permiso real contra la base antes de hacer nada.
+  if (req.path === '/boton-magico/wipe') return next();
   res.status(403).json({ error: 'Tu rol es de solo lectura.' });
 });
 // Pantallas del admin que el observador puede mirar (solo GET)
@@ -551,23 +573,47 @@ app.get('/api/exportar', requireRol('admin', 'observador'), async (req, res) => 
 });
 
 // ── Historial de equipos ──────────────────────────────────────────────────────
+// ?desde / ?hasta (YYYY-MM-DD) son opcionales — sin ellos, el comportamiento
+// de siempre (últimos N). Con ellos, es la base del historial ampliado que
+// se abre desde "Actividad reciente" en Reportes; se permite un límite más
+// alto porque ahí se busca un rango concreto, no un feed corto.
 app.get('/api/historial', async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit) || 100, 200);
+    const { desde, hasta } = req.query;
+    const hayRango = /^\d{4}-\d{2}-\d{2}$/.test(desde || '') || /^\d{4}-\d{2}-\d{2}$/.test(hasta || '');
+    const limit = Math.min(parseInt(req.query.limit) || 100, hayRango ? 2000 : 200);
     const scope = scopeEdificio(req);
-    const params = [];
-    let cond = '';
-    if (scope != null) { params.push(scope); cond = `WHERE h.edificio_id = $${params.length}`; }
-    params.push(limit);
+    const { params, add } = mkParams();
+    let cond = 'WHERE 1=1';
+    if (scope != null) cond += ` AND h.edificio_id = ${add(scope)}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(desde)) cond += ` AND h.created_at >= ${add(desde)}::date`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(hasta)) cond += ` AND h.created_at < (${add(hasta)}::date + INTERVAL '1 day')`;
     const { rows } = await pool.query(
       `SELECT h.*, e.piso AS equipo_piso, e.marca_modelo AS equipo_modelo, e.numero_serie AS equipo_serie
        FROM historial_equipos h
        LEFT JOIN equipos e ON e.id = h.equipo_id
        ${cond}
-       ORDER BY h.created_at DESC LIMIT $${params.length}`,
+       ORDER BY h.created_at DESC LIMIT ${add(limit)}`,
       params
     );
     res.json(rows);
+  } catch (err) {
+    error500(res, err);
+  }
+});
+
+// GET /api/historial/rango — fecha del registro más antiguo (para que el
+// historial ampliado sepa hasta cuándo puede retroceder el filtro de fechas)
+app.get('/api/historial/rango', async (req, res) => {
+  try {
+    const scope = scopeEdificio(req);
+    const { params, add } = mkParams();
+    let cond = '';
+    if (scope != null) { cond = `WHERE edificio_id = ${add(scope)}`; }
+    const { rows } = await pool.query(
+      `SELECT MIN(created_at) AS desde FROM historial_equipos ${cond}`, params
+    );
+    res.json({ desde: rows[0]?.desde || null });
   } catch (err) {
     error500(res, err);
   }
@@ -1154,6 +1200,166 @@ app.get('/api/bajas/exportar', requireRol('admin', 'observador'), async (req, re
   }
 });
 
+// ── Botón Mágico: estado en vivo de Action1 + wipe remoto ─────────────────────
+// Reservado a admin y a cuentas con puede_wipe=true (ver requirePuedeWipe).
+// El frontend nunca habla directo con Action1: todo pasa por acá, para que
+// las credenciales nunca salgan del servidor y cada wipe quede auditado.
+function normalizarSerie(s) {
+  return (s || '').trim().toUpperCase();
+}
+
+// GET /api/boton-magico/estado — cruza nuestro inventario con los equipos
+// gestionados en Action1 (por número de serie), para ver su estado en vivo.
+app.get('/api/boton-magico/estado', requirePuedeWipe, async (req, res) => {
+  try {
+    if (!action1.configurado()) {
+      return res.status(503).json({ error: 'Action1 no está configurado en este servidor (faltan variables de entorno).' });
+    }
+    const scope = scopeEdificio(req);
+    const { params, add } = mkParams();
+    let q = `SELECT eq.*, e.nombre AS edificio_nombre FROM equipos eq JOIN edificios e ON e.id = eq.edificio_id WHERE eq.eliminado_en IS NULL`;
+    if (scope != null) q += ` AND eq.edificio_id = ${add(scope)}`;
+    q += ' ORDER BY e.nombre, eq.marca_modelo';
+    const { rows: equipos } = await pool.query(q, params);
+
+    const endpoints = await action1.listarEndpoints();
+    const porSerie = new Map();
+    for (const ep of endpoints) {
+      const key = normalizarSerie(ep.serial);
+      if (key) porSerie.set(key, ep);
+    }
+
+    const resultado = equipos.map(eq => {
+      const ep = eq.numero_serie ? porSerie.get(normalizarSerie(eq.numero_serie)) : null;
+      return {
+        equipo_id: eq.id, id_activo: eq.id_activo, marca_modelo: eq.marca_modelo,
+        numero_serie: eq.numero_serie, responsable: eq.responsable,
+        edificio_id: eq.edificio_id, edificio_nombre: eq.edificio_nombre,
+        action1: ep ? {
+          endpoint_id: ep.id, nombre: ep.name || ep.device_name, status: ep.status,
+          last_seen: ep.last_seen, OS: ep.OS, missing_updates: ep.missing_updates,
+          vulnerabilities: ep.vulnerabilities,
+        } : null,
+      };
+    });
+    res.json(resultado);
+  } catch (err) {
+    error500(res, err);
+  }
+});
+
+// POST /api/boton-magico/wipe — dispara el wipe remoto. body:
+// { modo: 'equipo', equipo_id, confirmacion } — confirmacion debe ser EXACTAMENTE
+//   el número de serie del equipo.
+// { modo: 'edificio', edificio_id, confirmacion } — confirmacion debe ser EXACTAMENTE
+//   el nombre del edificio; se dispara sobre todos sus equipos con agente de Action1.
+app.post('/api/boton-magico/wipe', requirePuedeWipe, async (req, res) => {
+  try {
+    if (!action1.configurado()) {
+      return res.status(503).json({ error: 'Action1 no está configurado en este servidor (faltan variables de entorno).' });
+    }
+    const { modo, confirmacion } = req.body;
+    const scope = scopeEdificio(req);
+    let equiposObjetivo, nombreLote;
+
+    if (modo === 'equipo') {
+      const equipoId = parseInt(req.body.equipo_id);
+      if (!Number.isInteger(equipoId)) return res.status(400).json({ error: 'Falta equipo_id' });
+      const params = [equipoId];
+      let q = 'SELECT * FROM equipos WHERE id = $1 AND eliminado_en IS NULL';
+      if (scope != null) { params.push(scope); q += ' AND edificio_id = $2'; }
+      const { rows } = await pool.query(q, params);
+      if (!rows[0]) return res.status(404).json({ error: 'Equipo no encontrado' });
+      if (confirmacion !== rows[0].numero_serie) {
+        return res.status(400).json({ error: 'La confirmación no coincide con el número de serie del equipo.' });
+      }
+      equiposObjetivo = rows;
+      nombreLote = `Wipe equipo ${rows[0].id_activo || rows[0].numero_serie}`;
+    } else if (modo === 'edificio') {
+      const edificioId = parseInt(req.body.edificio_id);
+      if (!Number.isInteger(edificioId)) return res.status(400).json({ error: 'Falta edificio_id' });
+      if (scope != null && scope !== edificioId) {
+        return res.status(403).json({ error: 'No tienes permisos sobre ese edificio' });
+      }
+      const { rows: edRows } = await pool.query('SELECT * FROM edificios WHERE id = $1', [edificioId]);
+      if (!edRows[0]) return res.status(404).json({ error: 'Edificio no encontrado' });
+      if (confirmacion !== edRows[0].nombre) {
+        return res.status(400).json({ error: 'La confirmación no coincide con el nombre del edificio.' });
+      }
+      const { rows } = await pool.query('SELECT * FROM equipos WHERE edificio_id = $1 AND eliminado_en IS NULL', [edificioId]);
+      equiposObjetivo = rows;
+      nombreLote = `Wipe edificio ${edRows[0].nombre}`;
+    } else {
+      return res.status(400).json({ error: 'modo inválido (debe ser "equipo" o "edificio")' });
+    }
+
+    const endpoints = await action1.listarEndpoints();
+    const porSerie = new Map();
+    for (const ep of endpoints) {
+      const key = normalizarSerie(ep.serial);
+      if (key) porSerie.set(key, ep);
+    }
+
+    const conAgente = [];
+    const sinAgente = [];
+    for (const eq of equiposObjetivo) {
+      const ep = eq.numero_serie ? porSerie.get(normalizarSerie(eq.numero_serie)) : null;
+      if (ep) conAgente.push({ equipo: eq, endpoint: ep });
+      else sinAgente.push({ equipo_id: eq.id, id_activo: eq.id_activo, numero_serie: eq.numero_serie });
+    }
+
+    if (conAgente.length === 0) {
+      return res.status(400).json({ error: 'Ninguno de los equipos seleccionados tiene agente de Action1 instalado.' });
+    }
+
+    const loteId = conAgente.length > 1 ? require('crypto').randomUUID() : null;
+    const usuarioNombre = req.user.nombre || req.user.usuario;
+
+    let instanceId = null, errorDisparo = null;
+    try {
+      const r = await action1.dispararWipe(conAgente.map(c => c.endpoint.id), nombreLote);
+      instanceId = r?.id || null;
+    } catch (err) {
+      errorDisparo = err.message;
+    }
+
+    for (const { equipo, endpoint } of conAgente) {
+      await pool.query(
+        `INSERT INTO wipes (edificio_id, equipo_id, numero_serie, endpoint_id, nombre_equipo, lote_id, action1_instance_id, estado, detalle_error, usuario_id, usuario_nombre)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [equipo.edificio_id, equipo.id, equipo.numero_serie, endpoint.id, endpoint.name || endpoint.device_name,
+         loteId, instanceId, errorDisparo ? 'error' : 'disparado', errorDisparo,
+         req.user.id, usuarioNombre]
+      );
+    }
+
+    if (errorDisparo) {
+      return res.status(502).json({ error: `Action1 rechazó la ejecución: ${errorDisparo}`, sinAgente });
+    }
+    res.json({
+      ok: true, disparados: conAgente.length, sinAgente, instance_id: instanceId,
+      equipos: conAgente.map(c => ({ equipo_id: c.equipo.id, id_activo: c.equipo.id_activo, numero_serie: c.equipo.numero_serie })),
+    });
+  } catch (err) {
+    error500(res, err);
+  }
+});
+
+// GET /api/boton-magico/historial — auditoría de wipes disparados
+app.get('/api/boton-magico/historial', requirePuedeWipe, async (req, res) => {
+  try {
+    const scope = scopeEdificio(req);
+    const { params, add } = mkParams();
+    let q = `SELECT w.*, e.nombre AS edificio_nombre FROM wipes w JOIN edificios e ON e.id = w.edificio_id WHERE 1=1`;
+    if (scope != null) q += ` AND w.edificio_id = ${add(scope)}`;
+    q += ' ORDER BY w.created_at DESC';
+    const { rows } = await pool.query(q, params);
+    res.json(rows);
+  } catch (err) {
+    error500(res, err);
+  }
+});
+
 // ── Usuarios asignables (para dropdown de tareas) ─────────────────────────────
 app.get('/api/usuarios/asignables', async (req, res) => {
   try {
@@ -1663,7 +1869,7 @@ app.get('/api/usuarios', leerAdmin, async (req, res) => {
   try {
     const scope = scopeEdificio(req);
     const params = [];
-    let q = 'SELECT id, nombre, usuario, rol, activo, edificio_id, permisos, created_at FROM usuarios';
+    let q = 'SELECT id, nombre, usuario, rol, activo, edificio_id, permisos, puede_wipe, created_at FROM usuarios';
     if (scope != null) { params.push(scope); q += ` WHERE edificio_id = $${params.length}`; }
     q += ' ORDER BY created_at';
     const { rows } = await pool.query(q, params);
@@ -1732,7 +1938,7 @@ app.get('/api/usuarios/permisos', leerAdmin, async (req, res) => {
 
 app.post('/api/usuarios', requireRol('admin'), async (req, res) => {
   try {
-    const { nombre, usuario, password, rol, edificio_id } = req.body;
+    const { nombre, usuario, password, rol, edificio_id, puede_wipe } = req.body;
     if (!nombre || !usuario || !password || !rol) {
       return res.status(400).json({ error: 'Todos los campos son obligatorios' });
     }
@@ -1747,8 +1953,8 @@ app.post('/api/usuarios', requireRol('admin'), async (req, res) => {
     const edificioIdFinal = rol === 'admin' ? null : (edificio_id || null);
     const hash = bcrypt.hashSync(password, 10);
     const { rows } = await pool.query(
-      'INSERT INTO usuarios (nombre, usuario, password_hash, rol, edificio_id, permisos) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
-      [nombre, usuario, hash, rol, edificioIdFinal, perm.permisos]
+      'INSERT INTO usuarios (nombre, usuario, password_hash, rol, edificio_id, permisos, puede_wipe) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+      [nombre, usuario, hash, rol, edificioIdFinal, perm.permisos, !!puede_wipe]
     );
     await registrarPermisos(pool, req, { id: rows[0].id, nombre, usuario }, perm.cambios);
     res.status(201).json({ id: rows[0].id });
@@ -1760,7 +1966,7 @@ app.post('/api/usuarios', requireRol('admin'), async (req, res) => {
 
 app.put('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
   try {
-    const { nombre, usuario, password, rol, activo, edificio_id } = req.body;
+    const { nombre, usuario, password, rol, activo, edificio_id, puede_wipe } = req.body;
     if (rol === 'it' && !edificio_id) {
       return res.status(400).json({ error: 'Las cuentas IT deben tener un edificio asignado' });
     }
@@ -1779,13 +1985,13 @@ app.put('/api/usuarios/:id', requireRol('admin'), async (req, res) => {
     if (password) {
       const hash = bcrypt.hashSync(password, 10);
       await pool.query(
-        'UPDATE usuarios SET nombre=$1, usuario=$2, password_hash=$3, rol=$4, activo=$5, edificio_id=$6, permisos=$7 WHERE id=$8',
-        [nombre, usuario, hash, rol, activo, edificioIdFinal, perm.permisos, req.params.id]
+        'UPDATE usuarios SET nombre=$1, usuario=$2, password_hash=$3, rol=$4, activo=$5, edificio_id=$6, permisos=$7, puede_wipe=$8 WHERE id=$9',
+        [nombre, usuario, hash, rol, activo, edificioIdFinal, perm.permisos, !!puede_wipe, req.params.id]
       );
     } else {
       await pool.query(
-        'UPDATE usuarios SET nombre=$1, usuario=$2, rol=$3, activo=$4, edificio_id=$5, permisos=$6 WHERE id=$7',
-        [nombre, usuario, rol, activo, edificioIdFinal, perm.permisos, req.params.id]
+        'UPDATE usuarios SET nombre=$1, usuario=$2, rol=$3, activo=$4, edificio_id=$5, permisos=$6, puede_wipe=$7 WHERE id=$8',
+        [nombre, usuario, rol, activo, edificioIdFinal, perm.permisos, !!puede_wipe, req.params.id]
       );
     }
     await registrarPermisos(pool, req, { id: actual.id, nombre, usuario }, perm.cambios);

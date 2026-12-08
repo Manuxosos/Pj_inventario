@@ -61,9 +61,12 @@ export const deleteUsuario    = (id)       => api.delete(`/usuarios/${id}`).then
 export const getPermisosUsuarios = ()      => api.get('/usuarios/permisos').then(r => r.data);
 
 // Historial de equipos
-export const getHistorial       = (limit)    => api.get('/historial', { params: { limit } }).then(r => r.data);
-export const getHistorialEquipo = (id)       => api.get(`/historial/equipo/${id}`).then(r => r.data);
-export const updateNota         = (id, nota) => api.put(`/historial/${id}/nota`, { nota }).then(r => r.data);
+export const getHistorial         = (limit)        => api.get('/historial', { params: { limit } }).then(r => r.data);
+export const getHistorialEquipo   = (id)           => api.get(`/historial/equipo/${id}`).then(r => r.data);
+export const updateNota           = (id, nota)     => api.put(`/historial/${id}/nota`, { nota }).then(r => r.data);
+// Historial ampliado (modal "Ver historial completo" desde Reportes)
+export const getHistorialRango    = ()             => api.get('/historial/rango').then(r => r.data);
+export const getHistorialCompleto = (desde, hasta) => api.get('/historial', { params: { desde, hasta, limit: 2000 } }).then(r => r.data);
 
 // Tareas IT
 export const getTareas   = ()         => api.get('/tareas').then(r => r.data);
@@ -122,6 +125,12 @@ export const createBaja    = (data)       => api.post('/bajas', { ...data, edifi
 export const deleteBaja    = (id)         => api.delete(`/bajas/${id}`).then(r => r.data);
 export const exportarBajas = (params)     => api.get('/bajas/exportar', { params, responseType: 'blob' }).then(r => r.data);
 export const getBajasResumenMensual = ()  => api.get('/bajas/resumen-mensual').then(r => r.data);
+
+// Botón Mágico: estado en vivo (Action1) + wipe remoto. Reservado a admin y
+// a cuentas con puede_wipe=true.
+export const getBotonMagicoEstado    = ()     => api.get('/boton-magico/estado').then(r => r.data);
+export const getBotonMagicoHistorial = ()     => api.get('/boton-magico/historial').then(r => r.data);
+export const dispararWipe            = (data) => api.post('/boton-magico/wipe', data).then(r => r.data);
 
 // Tablero de agentes por piso/mesa
 // `edificio` (opcional) fija el edificio de la consulta; sin él se usa el activo.

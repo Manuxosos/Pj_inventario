@@ -9,6 +9,7 @@ import {
 } from 'recharts';
 import { Laptop, Headphones, Monitor, Smartphone, ArrowRight, Layers, MemoryStick, BarChart3, History, Package, Settings } from 'lucide-react';
 import PisoAgentesModal from './PisoAgentesModal';
+import HistorialCompletoModal from './HistorialCompletoModal';
 import AccesorioCard from './AccesorioCard';
 import { AUDIFONO_TIPOS } from '../accesorioConfig';
 import { CAMPO_LABEL } from '../campoLabel';
@@ -50,7 +51,7 @@ const CustomLegend = ({ payload }) => (
   </ul>
 );
 
-function fmtDate(iso) {
+export function fmtDate(iso) {
   return new Date(iso).toLocaleString('es-CL', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
@@ -64,6 +65,7 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGl
   const [loading,   setLoading]   = useState(true);
   const [actividad, setActividad] = useState([]);
   const [pisoSeleccionado, setPisoSeleccionado] = useState(null);
+  const [historialAbierto, setHistorialAbierto] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -213,7 +215,8 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGl
           </ResponsiveContainer>
         </Seccion>
 
-        <Seccion icono={History} titulo="Actividad reciente" contador={actividad.length || null} ayuda="Los últimos cambios en equipos. Toca uno para abrir su ficha.">
+        <Seccion icono={History} titulo="Actividad reciente" contador={actividad.length || null} ayuda="Los últimos cambios en equipos. Toca uno para abrir su ficha."
+          acciones={<button className="btn btn-ghost btn-sm" onClick={() => setHistorialAbierto(true)}>Ver historial completo</button>}>
           {actividad.length === 0
             ? <p className="ui-ayuda">Sin actividad registrada aún.</p>
             : (
@@ -236,6 +239,9 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGl
       {pisoSeleccionado && (
         <PisoAgentesModal piso={pisoSeleccionado} agentes={agentesPiso} onClose={() => setPisoSeleccionado(null)} />
       )}
+      {historialAbierto && (
+        <HistorialCompletoModal onClose={() => setHistorialAbierto(false)} onOpenEquipo={onOpenEquipo} />
+      )}
     </Pagina>
   );
 }
@@ -243,8 +249,9 @@ export default function Dashboard({ onNavigate, onOpenEquipo, refresh, rol, esGl
 const CAMPOS_EVENTO = { creacion: 'disponible', restauracion: 'disponible', eliminacion: 'baja' };
 
 // Una línea del historial: campo + valor anterior (tachado) → valor nuevo.
-// Los cambios de estado se muestran con su etiqueta de estado.
-function FeedCambio({ h }) {
+// Los cambios de estado se muestran con su etiqueta de estado. Se exporta
+// porque HistorialCompletoModal.jsx reusa el mismo formato.
+export function FeedCambio({ h }) {
   if (CAMPOS_EVENTO[h.campo]) {
     return <span className="dash-feed-evento" style={{ '--c': `var(--estado-${CAMPOS_EVENTO[h.campo]})` }}>{h.valor_nuevo}</span>;
   }
